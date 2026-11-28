@@ -206,12 +206,13 @@ describe('useHostedVoiceChannel', () => {
         expect.arrayContaining([
           '[voice-join] click room=guild',
           '[voice-join] refresh-config room=guild',
-          '[voice-join] audio-session room=guild',
           '[voice-join] connect room=guild',
-          '[voice-join] mic-on room=guild',
-          '[voice-join] connected room=guild',
+          '[voice-join] audio-session room=guild',
         ]),
       );
+      expect(
+        stages.some((s) => s.startsWith('[voice-join] connected room=guild')),
+      ).toBe(true);
       log.mockRestore();
     });
 

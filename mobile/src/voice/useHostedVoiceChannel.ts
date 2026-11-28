@@ -6,7 +6,7 @@ import {
   Platform,
 } from 'react-native';
 import { AudioSession } from '@livekit/react-native';
-import { callAudioTypeOptions } from './voiceAudioProfile';
+import { androidVoiceAudioConfig } from './voiceAudioProfile';
 import {
   Room,
   RoomEvent,
@@ -735,26 +735,9 @@ export function useHostedVoiceChannel(
         );
       }
 
-      // Call-style audio routing (speaker/earpiece/bluetooth, Android
-      // VOICE_COMMUNICATION mode). LiveKit RN needs this started explicitly.
-      // Explicit preferredOutputList — without it some OEM builds treat
-      // LiveKit's stock "voiceCall" stream type as an actual phone call and
-      // pop their own call UI on top of the app the instant this applies,
-      // which reads as "the app went to background" right on Join. Same fix
-      // already applied to the self-hosted (mediasoup) path's identical
-      // AudioSession.configureAudio call — see useSelfHostedVoiceChannel.
-      console.log(`[voice-join] audio-session room=${voiceRoom}`);
-      try {
-        await AudioSession.configureAudio({
-          android: {
-            preferredOutputList: ['speaker', 'bluetooth', 'headset', 'earpiece'],
-            audioTypeOptions: callAudioTypeOptions(),
-          },
-        });
-        await AudioSession.startAudioSession();
-      } catch (err) {
-        console.warn('AudioSession setup failed (continuing):', err);
-      }
+      // Minimal Join path: connect → show in-call UI → mic later.
+      // AudioSession + immediate mic publish were killing the process on some
+      // OEMs mid-Join — user only ever saw the Join lobby again after reopen.
       console.log(`[voice-join] connect room=${voiceRoom}`);
       await room.connect(connectUrl, connectToken);
       if (roomRef.current !== room) {
@@ -769,26 +752,63 @@ export function useHostedVoiceChannel(
         roomStateRef.current = initial;
         setRoomState(initial);
       }
-      // Joined while muted by a host (the token has no publish right): stay
-      // silent instead of failing the whole join on the mic publish.
-      const startMuted = room.localParticipant.permissions?.canPublish === false;
-      isHostMutedRef.current = startMuted;
-      setIsHostMuted(startMuted);
-      if (!startMuted) {
+
+      // Host-muted (no publish right) OR Android: enter muted so WebRTC does
+      // not open AudioRecord during the fragile connect window. Android unmutes
+      // a moment later once the in-call screen is up and AppState is active.
+      const hostMuted = room.localParticipant.permissions?.canPublish === false;
+      const enterMuted = hostMuted || Platform.OS === 'android';
+      isHostMutedRef.current = hostMuted;
+      setIsHostMuted(hostMuted);
+      setIsMuted(enterMuted);
+      syncParticipants(room);
+      setStatus('connected');
+      console.log(`[voice-join] connected room=${voiceRoom} muted=${enterMuted}`);
+      void logVoiceJoin(voiceRoom, 'connected');
+      preloadVoiceCues();
+      cuesArmedRef.current = true;
+
+      // Soft audio routing after UI is connected — never block Join on this.
+      console.log(`[voice-join] audio-session room=${voiceRoom}`);
+      void (async () => {
+        try {
+          await AudioSession.configureAudio({
+            android: androidVoiceAudioConfig(),
+          });
+          await AudioSession.startAudioSession();
+          await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+        } catch (err) {
+          console.warn('AudioSession setup failed (continuing):', err);
+        }
+      })();
+
+      if (!hostMuted && Platform.OS === 'android') {
+        // Delay mic until the activity is foreground again — opening AudioRecord
+        // during OEM overlays was the silent process kill after Join.
+        setTimeout(() => {
+          if (roomRef.current !== room) return;
+          if (AppState.currentState !== 'active') {
+            console.log(`[voice-join] mic-deferred-inactive room=${voiceRoom}`);
+            return;
+          }
+          console.log(`[voice-join] mic-on room=${voiceRoom}`);
+          room.localParticipant
+            .setMicrophoneEnabled(true)
+            .then(() => {
+              if (roomRef.current === room) {
+                setIsMuted(false);
+                attachVoiceChanger();
+              }
+            })
+            .catch((err) => console.warn('delayed mic failed:', err));
+        }, 1200);
+      } else if (!hostMuted) {
         console.log(`[voice-join] mic-on room=${voiceRoom}`);
         await room.localParticipant.setMicrophoneEnabled(true);
         attachVoiceChanger();
       } else {
         console.log(`[voice-join] mic-skipped-host-muted room=${voiceRoom}`);
       }
-      syncParticipants(room);
-      setIsMuted(startMuted);
-      setStatus('connected');
-      console.log(`[voice-join] connected room=${voiceRoom}`);
-      void logVoiceJoin(voiceRoom, 'connected');
-      // Decode both clips now so the first arrival isn't silent.
-      preloadVoiceCues();
-      cuesArmedRef.current = true;
       // Late roster sync: LiveKit can still be hydrating remoteParticipants
       // right after connect on older phones.
       setTimeout(() => {

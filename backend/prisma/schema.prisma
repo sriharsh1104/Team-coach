@@ -132,35 +132,36 @@ model User {
   passwordResetCode     PasswordResetCode?
   authSessions          AuthSession[]
 
-  memberships        Membership[]
-  guildMemberships   GuildMembership[]
-  guildInvites       GuildMembership[]   @relation("GuildInvites")
-  guildJoinRequests  GuildJoinRequest[]  @relation("GuildJoinRequests")
-  guildJoinDecisions GuildJoinRequest[]  @relation("GuildJoinDecisions")
-  devices            Device[]
-  gameProfiles       UserGameProfile[]
-  mediaPosts         MediaPost[]
-  chatMessages       ChatMessage[]
-  chatReadStates     ChatReadState[]
-  chatDeliveryStates ChatDeliveryState[]
-  chatMutes          ChatMute[]
-  chatStars          ChatStar[]
-  chatReactions      ChatReaction[]
-  chatClears         ChatClear[]
-  chatPins           ChatPin[]
-  chatReminders      ChatReminder[]
-  chatNicknamesGiven    ChatNickname[] @relation("ChatNicknamesGiven")
-  chatNicknamesReceived ChatNickname[] @relation("ChatNicknamesReceived")
-  scrimEvents        ScrimEvent[]
-  statExtractions    StatExtraction[]
-  playerStats        PlayerStat[]
-  announcements      Announcement[]
-  announcementReads  AnnouncementRead[]
-  gameMatchResults   GameMatchPlayer[]
-  healthGoal         HealthGoal?
-  dailyHealthSamples DailyHealthSample[]
-  routineItems       RoutineItem[]
-  routineCompletions RoutineCompletion[]
+  memberships           Membership[]
+  guildMemberships      GuildMembership[]
+  guildInvites          GuildMembership[]   @relation("GuildInvites")
+  guildJoinRequests     GuildJoinRequest[]  @relation("GuildJoinRequests")
+  guildJoinDecisions    GuildJoinRequest[]  @relation("GuildJoinDecisions")
+  devices               Device[]
+  gameProfiles          UserGameProfile[]
+  mediaPosts            MediaPost[]
+  chatMessages          ChatMessage[]
+  chatReadStates        ChatReadState[]
+  chatDeliveryStates    ChatDeliveryState[]
+  chatMutes             ChatMute[]
+  chatStars             ChatStar[]
+  chatReactions         ChatReaction[]
+  chatClears            ChatClear[]
+  chatPins              ChatPin[]
+  chatReminders         ChatReminder[]
+  chatNicknamesGiven    ChatNickname[]      @relation("ChatNicknamesGiven")
+  chatNicknamesReceived ChatNickname[]      @relation("ChatNicknamesReceived")
+  scrimEvents           ScrimEvent[]
+  statExtractions       StatExtraction[]
+  playerStats           PlayerStat[]
+  announcements         Announcement[]
+  announcementReads     AnnouncementRead[]
+  gameMatchResults      GameMatchPlayer[]
+  healthGoal            HealthGoal?
+  dailyHealthSamples    DailyHealthSample[]
+  stepBadges            StepBadge[]
+  routineItems          RoutineItem[]
+  routineCompletions    RoutineCompletion[]
 }
 
 // One outstanding signup-verification code per user — a resend overwrites
@@ -281,19 +282,19 @@ model Device {
 /// mentions, stats OCR, and the post-login gate — writing FREE_FIRE also
 /// mirrors onto User.inGameName / inGameUid / roles. Other games are optional.
 model UserGameProfile {
-  id         String   @id @default(cuid())
-  userId     String
+  id                String   @id @default(cuid())
+  userId            String
   /// FREE_FIRE | BGMI | MOBILE_LEGENDS | LOL
-  game       String
-  inGameName String?
-  inGameUid  String?
+  game              String
+  inGameName        String?
+  inGameUid         String?
   /// One role tag for this game (game-specific vocabulary).
-  role       String?
+  role              String?
   /// Peer visibility — own /users/me always returns the real values.
-  showNameToMembers Boolean @default(true)
-  showUidToMembers  Boolean @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  showNameToMembers Boolean  @default(true)
+  showUidToMembers  Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -354,20 +355,20 @@ model Org {
 // Guild trophy shelf — tournaments where the org reached grand finals.
 // Everyone in the guild can read; only the org owner can add/remove.
 model OrgAchievement {
-  id             String   @id @default(cuid())
-  orgId          String
+  id                 String   @id @default(cuid())
+  orgId              String
   // Tournament / event name.
-  name           String
+  name               String
   // Day of the grand final (or the finish date).
-  playedAt       DateTime
+  playedAt           DateTime
   // Optional VOD / bracket / stream link.
-  grandFinalLink String?
+  grandFinalLink     String?
   // Placement text — "1st", "2nd", "Champion", etc.
-  standing       String
+  standing           String
   // Optional points-table screenshot (Cloudinary / local fileKey).
   pointsTableFileKey String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   org Org @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -971,30 +972,57 @@ model GameMatchPlayer {
 
 // Personal habit tracker — steps / heart-points goals (one row per user).
 model HealthGoal {
-  userId    String   @id
-  stepGoal  Int      @default(10000)
-  heartGoal Int      @default(30)
-  updatedAt DateTime @updatedAt
+  userId        String   @id
+  stepGoal      Int      @default(10000)
+  heartGoal     Int      @default(30)
+  /// Body weight in kg, user-set — powers the calorie-burned estimate.
+  weightKg      Float?
+  /// Consecutive local days the step goal has been met, up to today.
+  currentStreak Int      @default(0)
+  longestStreak Int      @default(0)
+  /// Last local day ("YYYY-MM-DD") counted into currentStreak.
+  lastStreakDay String?
+  updatedAt     DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // One synced health sample per local calendar day.
 model DailyHealthSample {
-  id          String   @id @default(cuid())
-  userId      String
+  id            String   @id @default(cuid())
+  userId        String
   /// Local calendar day "YYYY-MM-DD" (device timezone).
-  day         String
-  steps       Int
-  heartPoints Int      @default(0)
-  source      String?
-  syncedAt    DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  day           String
+  steps         Int
+  heartPoints   Int      @default(0)
+  source        String?
+  /// Whether this day already counted toward currentStreak — set once,
+  /// so repeated syncs on the same day never increment the streak twice.
+  streakCounted Boolean  @default(false)
+  /// Highest goal-percent threshold (0/50/75/100) already pushed today —
+  /// stops the frequent foreground/focus re-sync from re-notifying.
+  notifiedPct   Int      @default(0)
+  syncedAt      DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, day])
   @@index([userId, day])
+}
+
+/// A streak milestone earned once and kept permanently, even if the streak
+/// later resets.
+model StepBadge {
+  id        String   @id @default(cuid())
+  userId    String
+  /// Streak length in days this badge represents: 7, 30, 90, 180, 365.
+  milestone Int
+  earnedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, milestone])
 }
 
 // Recurring daily timed habit (alarm time is local HH:mm).
@@ -1007,6 +1035,11 @@ model RoutineItem {
   alarmEnabled Boolean  @default(true)
   active       Boolean  @default(true)
   sortOrder    Int      @default(0)
+  /// Weekdays this routine repeats on: 0=Sun .. 6=Sat. All 7 = every day.
+  daysOfWeek   Int[]    @default([0, 1, 2, 3, 4, 5, 6])
+  /// Local calendar day ("YYYY-MM-DD") this routine starts applying from —
+  /// it won't show as due on any day before this one.
+  startDate    String   @default("1970-01-01")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

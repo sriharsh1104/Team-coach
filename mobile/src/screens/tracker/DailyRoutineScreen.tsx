@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   Switch,
   Text,
   TextInput,
@@ -47,6 +48,38 @@ function timeToDate(timeLocal: string): Date {
   return d;
 }
 
+function dayToDate(day: string): Date {
+  const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!parsed) return new Date();
+  return new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]));
+}
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const WEEKDAY_CHIP_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY_NAMES = [
+  'Sun',
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+];
+
+function sameDaySet(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort().join(',');
+  const sb = [...b].sort().join(',');
+  return sa === sb;
+}
+
+function daysOfWeekLabel(days: number[]): string {
+  if (sameDaySet(days, ALL_DAYS)) return 'Every day';
+  if (sameDaySet(days, WEEKDAYS)) return 'Weekdays';
+  return [...days].sort().map((d) => WEEKDAY_NAMES[d]).join(', ');
+}
+
 /**
  * Daily timed habits — create/edit routines, ring via Android AlarmManager
  * (notification fallback), and mark each item done for today.
@@ -54,7 +87,7 @@ function timeToDate(timeLocal: string): Date {
 export function DailyRoutineScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { timeFormat, formatTime } = useDateTimeFormat();
+  const { timeFormat, formatTime, formatDate } = useDateTimeFormat();
   const use24Hour = timeFormat === 'h24';
   const [rows, setRows] = useState<RoutineRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,8 +100,11 @@ export function DailyRoutineScreen() {
     title: string;
     timeLocal: string;
     alarmEnabled: boolean;
+    daysOfWeek: number[];
+    startDate: string;
   }>(null);
   const [showPicker, setShowPicker] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -116,6 +152,8 @@ export function DailyRoutineScreen() {
       title: '',
       timeLocal: '08:00',
       alarmEnabled: true,
+      daysOfWeek: ALL_DAYS,
+      startDate: localDay(),
     });
   };
 
@@ -125,6 +163,8 @@ export function DailyRoutineScreen() {
       title: row.title,
       timeLocal: row.timeLocal,
       alarmEnabled: row.alarmEnabled,
+      daysOfWeek: row.daysOfWeek.length ? row.daysOfWeek : ALL_DAYS,
+      startDate: row.startDate || localDay(),
     });
   };
 
@@ -142,17 +182,22 @@ export function DailyRoutineScreen() {
           title,
           timeLocal: editor.timeLocal,
           alarmEnabled: editor.alarmEnabled,
+          daysOfWeek: editor.daysOfWeek,
+          startDate: editor.startDate,
         });
       } else {
         await createRoutine({
           title,
           timeLocal: editor.timeLocal,
           alarmEnabled: editor.alarmEnabled,
+          daysOfWeek: editor.daysOfWeek,
+          startDate: editor.startDate,
         });
       }
       const enabledAlarm = editor.alarmEnabled;
       setEditor(null);
       setShowPicker(false);
+      setShowDatePicker(false);
       await refresh();
       if (enabledAlarm) {
         if (canUseExactAlarms()) {
@@ -239,7 +284,7 @@ export function DailyRoutineScreen() {
           </Text>
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
+          <View style={[styles.row, !item.dueToday && styles.rowNotDue]}>
             <Pressable
               style={styles.checkHit}
               onPress={() => void toggleDone(item)}
@@ -265,6 +310,9 @@ export function DailyRoutineScreen() {
               <Text style={styles.rowMeta}>
                 {formatTime(timeToDate(item.timeLocal))}
                 {item.alarmEnabled ? ' · Alarm on' : ' · Alarm off'}
+                {' · '}
+                {daysOfWeekLabel(item.daysOfWeek)}
+                {!item.dueToday ? ' · not today' : ''}
               </Text>
             </Pressable>
             <Pressable
@@ -286,81 +334,221 @@ export function DailyRoutineScreen() {
       >
         <Pressable style={styles.modalBackdrop} onPress={() => setEditor(null)}>
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>
-              {editor?.id ? 'Edit Routine' : 'New Routine'}
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="What to do"
-              placeholderTextColor={colors.textDim}
-              value={editor?.title ?? ''}
-              onChangeText={(title) =>
-                setEditor((prev) => (prev ? { ...prev, title } : prev))
-              }
-              maxLength={80}
-            />
-            <SoftPressable
-              style={styles.timeBtn}
-              onPress={() => setShowPicker(true)}
+            <ScrollView
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
             >
-              <AppIcon name="alarm-outline" size={18} color={colors.icon} />
-              <Text style={styles.timeBtnText}>
-                {editor
-                  ? formatTime(timeToDate(editor.timeLocal))
-                  : formatTime(timeToDate('08:00'))}
+              <Text style={styles.modalTitle}>
+                {editor?.id ? 'Edit Routine' : 'New Routine'}
               </Text>
-            </SoftPressable>
-            {showPicker && editor ? (
-              <DateTimePicker
-                value={timeToDate(editor.timeLocal)}
-                mode="time"
-                is24Hour={use24Hour}
-                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                onChange={(_e, date) => {
-                  if (Platform.OS === 'android') setShowPicker(false);
-                  if (!date) return;
-                  setEditor((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          timeLocal: formatTimeLocal(
-                            date.getHours(),
-                            date.getMinutes(),
-                          ),
-                        }
-                      : prev,
-                  );
-                }}
-              />
-            ) : null}
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>Alarm</Text>
-              <Switch
-                value={editor?.alarmEnabled ?? true}
-                onValueChange={(alarmEnabled) =>
-                  setEditor((prev) => (prev ? { ...prev, alarmEnabled } : prev))
+              <TextInput
+                style={styles.input}
+                placeholder="What to do"
+                placeholderTextColor={colors.textDim}
+                value={editor?.title ?? ''}
+                onChangeText={(title) =>
+                  setEditor((prev) => (prev ? { ...prev, title } : prev))
                 }
-                trackColor={{
-                  false: colors.border,
-                  true: colors.link,
-                }}
+                maxLength={80}
               />
-            </View>
-            <View style={styles.modalActions}>
               <SoftPressable
-                style={styles.cancelBtn}
-                onPress={() => setEditor(null)}
+                style={styles.timeBtn}
+                onPress={() => setShowPicker(true)}
               >
-                <Text style={styles.cancelText}>Cancel</Text>
+                <AppIcon name="alarm-outline" size={18} color={colors.icon} />
+                <Text style={styles.timeBtnText}>
+                  {editor
+                    ? formatTime(timeToDate(editor.timeLocal))
+                    : formatTime(timeToDate('08:00'))}
+                </Text>
               </SoftPressable>
+              {showPicker && editor ? (
+                <DateTimePicker
+                  value={timeToDate(editor.timeLocal)}
+                  mode="time"
+                  is24Hour={use24Hour}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={(_e, date) => {
+                    if (Platform.OS === 'android') setShowPicker(false);
+                    if (!date) return;
+                    setEditor((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            timeLocal: formatTimeLocal(
+                              date.getHours(),
+                              date.getMinutes(),
+                            ),
+                          }
+                        : prev,
+                    );
+                  }}
+                />
+              ) : null}
+
               <SoftPressable
-                style={styles.saveBtn}
-                onPress={() => void saveEditor()}
-                disabled={busy}
+                style={styles.timeBtn}
+                onPress={() => setShowDatePicker(true)}
               >
-                <Text style={styles.saveText}>{busy ? 'Saving…' : 'Save'}</Text>
+                <AppIcon name="flag-outline" size={18} color={colors.icon} />
+                <Text style={styles.timeBtnText}>
+                  Starts {editor ? formatDate(dayToDate(editor.startDate)) : ''}
+                </Text>
               </SoftPressable>
-            </View>
+              {showDatePicker && editor ? (
+                <DateTimePicker
+                  value={dayToDate(editor.startDate)}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={(_e, date) => {
+                    if (Platform.OS === 'android') setShowDatePicker(false);
+                    if (!date) return;
+                    setEditor((prev) =>
+                      prev ? { ...prev, startDate: localDay(date) } : prev,
+                    );
+                  }}
+                />
+              ) : null}
+
+              <View style={styles.repeatSection}>
+                <Text style={styles.switchLabel}>Repeat</Text>
+                <View style={styles.repeatPresetRow}>
+                  {(
+                    [
+                      { label: 'Every day', days: ALL_DAYS },
+                      { label: 'Weekdays', days: WEEKDAYS },
+                    ] as const
+                  ).map((preset) => {
+                    const active = sameDaySet(
+                      editor?.daysOfWeek ?? [],
+                      preset.days,
+                    );
+                    return (
+                      <SoftPressable
+                        key={preset.label}
+                        style={[
+                          styles.presetChip,
+                          active && styles.presetChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditor((prev) =>
+                            prev
+                              ? { ...prev, daysOfWeek: [...preset.days] }
+                              : prev,
+                          )
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.presetChipText,
+                            active && styles.presetChipTextActive,
+                          ]}
+                        >
+                          {preset.label}
+                        </Text>
+                      </SoftPressable>
+                    );
+                  })}
+                  <SoftPressable
+                    style={[
+                      styles.presetChip,
+                      !sameDaySet(editor?.daysOfWeek ?? [], ALL_DAYS) &&
+                        !sameDaySet(editor?.daysOfWeek ?? [], WEEKDAYS) &&
+                        styles.presetChipActive,
+                    ]}
+                    onPress={() =>
+                      setEditor((prev) => {
+                        if (!prev) return prev;
+                        const isPreset =
+                          sameDaySet(prev.daysOfWeek, ALL_DAYS) ||
+                          sameDaySet(prev.daysOfWeek, WEEKDAYS);
+                        return isPreset
+                          ? { ...prev, daysOfWeek: [new Date().getDay()] }
+                          : prev;
+                      })
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        !sameDaySet(editor?.daysOfWeek ?? [], ALL_DAYS) &&
+                          !sameDaySet(editor?.daysOfWeek ?? [], WEEKDAYS) &&
+                          styles.presetChipTextActive,
+                      ]}
+                    >
+                      Custom
+                    </Text>
+                  </SoftPressable>
+                </View>
+                <View style={styles.weekdayRow}>
+                  {WEEKDAY_CHIP_LABELS.map((label, idx) => {
+                    const active = (editor?.daysOfWeek ?? []).includes(idx);
+                    return (
+                      <Pressable
+                        key={idx}
+                        style={[
+                          styles.weekdayChip,
+                          active && styles.weekdayChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditor((prev) => {
+                            if (!prev) return prev;
+                            const has = prev.daysOfWeek.includes(idx);
+                            const next = has
+                              ? prev.daysOfWeek.filter((d) => d !== idx)
+                              : [...prev.daysOfWeek, idx];
+                            // Always keep at least one day selected.
+                            return next.length
+                              ? { ...prev, daysOfWeek: next }
+                              : prev;
+                          })
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.weekdayChipText,
+                            active && styles.weekdayChipTextActive,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>Alarm</Text>
+                <Switch
+                  value={editor?.alarmEnabled ?? true}
+                  onValueChange={(alarmEnabled) =>
+                    setEditor((prev) => (prev ? { ...prev, alarmEnabled } : prev))
+                  }
+                  trackColor={{
+                    false: colors.border,
+                    true: colors.link,
+                  }}
+                />
+              </View>
+              <View style={styles.modalActions}>
+                <SoftPressable
+                  style={styles.cancelBtn}
+                  onPress={() => setEditor(null)}
+                >
+                  <Text style={styles.cancelText}>Cancel</Text>
+                </SoftPressable>
+                <SoftPressable
+                  style={styles.saveBtn}
+                  onPress={() => void saveEditor()}
+                  disabled={busy}
+                >
+                  <Text style={styles.saveText}>
+                    {busy ? 'Saving…' : 'Save'}
+                  </Text>
+                </SoftPressable>
+              </View>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -470,6 +658,9 @@ function makeStyles(c: ThemeColors) {
       color: c.textDim,
       fontSize: 13,
     },
+    rowNotDue: {
+      opacity: 0.55,
+    },
     modalBackdrop: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.55)',
@@ -482,6 +673,9 @@ function makeStyles(c: ThemeColors) {
       borderWidth: 1,
       borderColor: c.border,
       padding: 16,
+      maxHeight: '90%' as const,
+    },
+    modalScrollContent: {
       gap: 12,
     },
     modalTitle: {
@@ -523,6 +717,58 @@ function makeStyles(c: ThemeColors) {
       color: c.text,
       fontSize: 15,
       fontWeight: '600' as const,
+    },
+    repeatSection: {
+      gap: 8,
+    },
+    repeatPresetRow: {
+      flexDirection: 'row' as const,
+      flexWrap: 'wrap' as const,
+      gap: 8,
+    },
+    presetChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    presetChipActive: {
+      borderColor: c.chrome,
+      backgroundColor: c.chrome,
+    },
+    presetChipText: {
+      color: c.textMuted,
+      fontSize: 13,
+      fontWeight: '600' as const,
+    },
+    presetChipTextActive: {
+      color: c.chromeInk,
+    },
+    weekdayRow: {
+      flexDirection: 'row' as const,
+      gap: 6,
+    },
+    weekdayChip: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      borderWidth: 1,
+      borderColor: c.border,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+    },
+    weekdayChipActive: {
+      borderColor: c.link,
+      backgroundColor: c.link,
+    },
+    weekdayChipText: {
+      color: c.textMuted,
+      fontSize: 13,
+      fontWeight: '700' as const,
+    },
+    weekdayChipTextActive: {
+      color: c.chromeInk,
     },
     modalActions: {
       flexDirection: 'row' as const,

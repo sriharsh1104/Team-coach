@@ -123,7 +123,12 @@ const expoConfig: ExpoConfig = {
       '@livekit/react-native-expo-plugin',
       {
         android: {
-          audioType: 'communication',
+          // NOT "communication" — that bakes MODE_IN_COMMUNICATION +
+          // STREAM_VOICE_CALL into WebRTC's AudioDeviceModule at app start.
+          // On Xiaomi/Oppo/Vivo that overlays the dialer on Join (app goes
+          // to background) and crashes when returning. JS AudioSession
+          // cannot override the ADM; only this native flag can.
+          audioType: 'media',
           enableScreenShareService: true,
         },
       },
@@ -183,6 +188,10 @@ const expoConfig: ExpoConfig = {
     // "Could not get unknown property 'release' for SoftwareComponent container"
     // with Gradle 8.x + expo-modules-core <=2.2.3 (Expo SDK 52).
     './plugins/withPatchExpoModulesCore',
+    // Native crash reporting — catches process-level crashes (e.g. a native
+    // module throwing outside the JS try/catch) that AppErrorBoundary can
+    // never see. No-ops at runtime if SENTRY_DSN isn't set.
+    '@sentry/react-native',
   ],
   extra: {
     apiBaseUrl: process.env.API_BASE_URL ?? 'http://localhost:3000',
@@ -190,6 +199,7 @@ const expoConfig: ExpoConfig = {
     googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID,
     googleAndroidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID,
     googleIosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
+    sentryDsn: process.env.SENTRY_DSN,
     // Set after `eas init` / first EAS build — required for Expo push tokens
     // on standalone APKs (Expo Go can work without it).
     eas: {

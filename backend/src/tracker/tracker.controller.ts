@@ -49,6 +49,11 @@ export class TrackerController {
     return this.tracker.updateGoals(user.userId, dto);
   }
 
+  @Get('health/badges')
+  listBadges(@CurrentUser() user: { userId: string }) {
+    return this.tracker.listBadges(user.userId);
+  }
+
   @Get('health/today')
   getToday(
     @CurrentUser() user: { userId: string },

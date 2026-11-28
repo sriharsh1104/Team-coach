@@ -56,7 +56,7 @@ export function openExactAlarmSettings(): void {
 function toScheduleItems(routines: RoutineRow[]): AlarmScheduleItem[] {
   const out: AlarmScheduleItem[] = [];
   for (const r of routines) {
-    if (!r.alarmEnabled || r.doneToday) continue;
+    if (!r.alarmEnabled || r.doneToday || !r.dueToday) continue;
     const t = parseTimeLocal(r.timeLocal);
     if (!t) continue;
     out.push({

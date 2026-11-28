@@ -1,7 +1,11 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -28,6 +32,13 @@ export class UpdateHealthGoalsDto {
   @Min(1)
   @Max(500)
   heartGoal?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(20)
+  @Max(400)
+  weightKg?: number;
 }
 
 export class HealthTodayQueryDto {
@@ -74,6 +85,23 @@ export class CreateRoutineDto {
   @IsOptional()
   @IsBoolean()
   alarmEnabled?: boolean;
+
+  /** 0=Sun .. 6=Sat. Omit for every day. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(7)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  daysOfWeek?: number[];
+
+  /** Local calendar day "YYYY-MM-DD" — omit to start immediately. */
+  @IsOptional()
+  @IsString()
+  @Matches(DAY_RE)
+  startDate?: string;
 }
 
 export class UpdateRoutineDto {
@@ -95,6 +123,21 @@ export class UpdateRoutineDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(7)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  daysOfWeek?: number[];
+
+  @IsOptional()
+  @IsString()
+  @Matches(DAY_RE)
+  startDate?: string;
 }
 
 export class RoutinesQueryDto {

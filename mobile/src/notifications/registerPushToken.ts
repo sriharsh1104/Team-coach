@@ -90,6 +90,12 @@ async function doRegister() {
         name: 'Guild announcements',
         ...channel,
       });
+      // Step-goal progress pushes (50% / 75% / goal hit) — its own channel so
+      // these can be muted independently of chat/voice/announcements.
+      await Notifications.setNotificationChannelAsync('health', {
+        name: 'Step goal progress',
+        ...channel,
+      });
     }
 
     // Inline Reply on the notification shade (DM pushes set categoryId).

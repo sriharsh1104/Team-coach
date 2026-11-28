@@ -4,7 +4,7 @@ import { Device, types as mediasoupTypes } from 'mediasoup-client';
 import { Socket } from 'socket.io-client';
 import { mediaDevices } from '@livekit/react-native-webrtc';
 import { AudioSession } from '@livekit/react-native';
-import { callAudioTypeOptions } from './voiceAudioProfile';
+import { androidVoiceAudioConfig } from './voiceAudioProfile';
 import { connectVoiceSocket, logVoiceJoin, VoiceRoomKind } from '../api/voice';
 import { emitToast } from '../ui/toastBus';
 import {
@@ -515,24 +515,14 @@ export function useSelfHostedVoiceChannel(
     setErrorMessage(undefined);
     setStatus('connecting');
     try {
-      // Route audio like a call (speaker/earpiece/bluetooth handling,
-      // VOICE_COMMUNICATION mode on Android) — without this the remote audio
-      // can come out of the earpiece at phone-call volume.
-      try {
-        await AudioSession.configureAudio({
-          android: { audioTypeOptions: callAudioTypeOptions() },
-        });
-        await AudioSession.startAudioSession();
-      } catch (err) {
-        console.warn('AudioSession setup failed (continuing):', err);
-      }
-
       // Mic first: a denied permission should fail fast, before we have a
       // socket + server-side transports to clean up. Explicit constraints —
       // without echoCancellation the loudspeaker's own output gets picked
       // back up by the mic and bounces back to everyone else in the room.
       // @livekit/react-native-webrtc's MediaTrackConstraints typing hasn't
       // caught up with these (standard WebRTC) constraints — cast past it.
+      // AudioSession starts AFTER connected (same as hosted) — starting it
+      // here used to overlay OEM dialer UI and crash on return to Join.
       const stream = await mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -544,8 +534,6 @@ export function useSelfHostedVoiceChannel(
       });
       micStreamRef.current = stream as unknown as typeof micStreamRef.current;
       const track = stream.getAudioTracks()[0] as unknown as MediaStreamTrack;
-      // WebRTC's audio pipeline exists now — hook the voice changer in.
-      attachVoiceChanger();
 
       // Keep-alive FGS starts from the AppState effect after connected —
       // not here on Join (that was minimizing the app mid-connect).
@@ -649,6 +637,21 @@ export function useSelfHostedVoiceChannel(
       preloadVoiceCues();
       cuesArmedRef.current = true;
       if (wasReconnecting) emitToast('Back in the voice call');
+
+      // Media AudioSession after the socket/media path is up — avoids OEM
+      // dialer overlay mid-Join. Speaker forced so media mode isn't earpiece.
+      try {
+        await AudioSession.configureAudio({
+          android: androidVoiceAudioConfig(),
+        });
+        await AudioSession.startAudioSession();
+        await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+      } catch (err) {
+        console.warn('AudioSession setup failed (continuing):', err);
+      }
+      setTimeout(() => {
+        if (socketRef.current === socket) attachVoiceChanger();
+      }, 300);
     } catch (err: any) {
       // Never leave half a session behind: close whatever got created so
       // "Try Again" starts clean and the mic LED goes off.

@@ -3,6 +3,9 @@ import { apiClient } from './client';
 export type HealthGoals = {
   stepGoal: number;
   heartGoal: number;
+  weightKg: number | null;
+  currentStreak: number;
+  longestStreak: number;
 };
 
 export type HealthToday = HealthGoals & {
@@ -11,8 +14,15 @@ export type HealthToday = HealthGoals & {
   heartPoints: number;
   source: string | null;
   syncedAt: string | null;
+  calories: number | null;
   stepsRemaining: number;
   heartRemaining: number;
+};
+
+export type StepBadge = {
+  /** Streak length in days this badge represents: 7, 30, 90, 180, 365. */
+  milestone: number;
+  earnedAt: string;
 };
 
 export type RoutineRow = {
@@ -21,6 +31,12 @@ export type RoutineRow = {
   timeLocal: string;
   alarmEnabled: boolean;
   sortOrder: number;
+  /** 0=Sun .. 6=Sat. All 7 = every day. */
+  daysOfWeek: number[];
+  /** Local calendar day "YYYY-MM-DD" this routine starts applying from. */
+  startDate: string;
+  /** Whether today's weekday + startDate make this routine apply today. */
+  dueToday: boolean;
   doneToday: boolean;
   completedAt: string | null;
 };
@@ -50,9 +66,17 @@ export function upsertHealthDay(body: {
     .then((res) => res.data);
 }
 
-export function updateHealthGoals(body: Partial<HealthGoals>) {
+export function updateHealthGoals(
+  body: Partial<Pick<HealthGoals, 'stepGoal' | 'heartGoal' | 'weightKg'>>,
+) {
   return apiClient
     .patch<HealthGoals>('/tracker/health/goals', body)
+    .then((res) => res.data);
+}
+
+export function listStepBadges() {
+  return apiClient
+    .get<StepBadge[]>('/tracker/health/badges')
     .then((res) => res.data);
 }
 
@@ -66,6 +90,8 @@ export function createRoutine(body: {
   title: string;
   timeLocal: string;
   alarmEnabled?: boolean;
+  daysOfWeek?: number[];
+  startDate?: string;
 }) {
   return apiClient
     .post<RoutineRow>('/tracker/routines', body)
@@ -79,6 +105,8 @@ export function updateRoutine(
     timeLocal?: string;
     alarmEnabled?: boolean;
     active?: boolean;
+    daysOfWeek?: number[];
+    startDate?: string;
   },
 ) {
   return apiClient

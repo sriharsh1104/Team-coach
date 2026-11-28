@@ -88,8 +88,26 @@ jest.mock('@livekit/react-native', () => ({
     configureAudio: jest.fn().mockResolvedValue(undefined),
     startAudioSession: jest.fn().mockResolvedValue(undefined),
     stopAudioSession: jest.fn().mockResolvedValue(undefined),
+    selectAudioOutput: jest.fn().mockResolvedValue(undefined),
   },
-  AndroidAudioTypePresets: { communication: {}, media: {} },
+  AndroidAudioTypePresets: {
+    communication: {
+      manageAudioFocus: true,
+      audioMode: 'inCommunication',
+      audioFocusMode: 'gain',
+      audioStreamType: 'voiceCall',
+      audioAttributesUsageType: 'voiceCommunication',
+      audioAttributesContentType: 'speech',
+    },
+    media: {
+      manageAudioFocus: true,
+      audioMode: 'normal',
+      audioFocusMode: 'gain',
+      audioStreamType: 'music',
+      audioAttributesUsageType: 'media',
+      audioAttributesContentType: 'unknown',
+    },
+  },
 }));
 
 jest.mock('mediasoup-client', () => ({

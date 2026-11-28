@@ -3,8 +3,19 @@ import { TrackerService } from './tracker.service';
 
 describe('TrackerService', () => {
   const prisma = {
-    healthGoal: { findUnique: jest.fn(), upsert: jest.fn() },
-    dailyHealthSample: { findUnique: jest.fn(), upsert: jest.fn() },
+    healthGoal: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+      update: jest.fn(),
+    },
+    dailyHealthSample: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+      update: jest.fn(),
+    },
+    stepBadge: { createMany: jest.fn() },
+    user: { findUnique: jest.fn() },
+    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     routineItem: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -18,11 +29,16 @@ describe('TrackerService', () => {
       deleteMany: jest.fn(),
     },
   };
+  const pushNotifications = {
+    tokensFor: jest.fn(() => []),
+    send: jest.fn(),
+  };
   let service: TrackerService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new TrackerService(prisma as any);
+    pushNotifications.tokensFor.mockReturnValue([]);
+    service = new TrackerService(prisma as any, pushNotifications as any);
   });
 
   describe('getGoals / getToday', () => {
@@ -31,7 +47,43 @@ describe('TrackerService', () => {
       await expect(service.getGoals('u1')).resolves.toEqual({
         stepGoal: 10000,
         heartGoal: 30,
+        weightKg: null,
+        currentStreak: 0,
+        longestStreak: 0,
       });
+    });
+
+    it('computes calories burned from steps and the user-set weight', async () => {
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 30,
+        weightKg: 70,
+      });
+      prisma.dailyHealthSample.findUnique.mockResolvedValue({
+        steps: 10000,
+        heartPoints: 0,
+        source: 'phone',
+        syncedAt: new Date(),
+      });
+
+      const today = await service.getToday('u1', '2026-11-26');
+      expect(today.calories).toBe(Math.round(10000 * 70 * 0.0005));
+    });
+
+    it('omits calories when no weight has been set', async () => {
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 30,
+      });
+      prisma.dailyHealthSample.findUnique.mockResolvedValue({
+        steps: 5000,
+        heartPoints: 0,
+        source: 'phone',
+        syncedAt: new Date(),
+      });
+
+      const today = await service.getToday('u1', '2026-11-26');
+      expect(today.calories).toBeNull();
     });
 
     it('computes remaining steps and heart points from the synced sample', async () => {
@@ -84,6 +136,154 @@ describe('TrackerService', () => {
       expect(result.steps).toBe(100);
       expect(result.stepsRemaining).toBe(9900);
     });
+
+    it('extends the streak once per day and awards the 7-day badge', async () => {
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-27',
+        steps: 10000,
+        heartPoints: 0,
+        streakCounted: false,
+        notifiedPct: 0,
+      });
+      prisma.healthGoal.findUnique
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 6, longestStreak: 6 })
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 7, longestStreak: 7 });
+      prisma.dailyHealthSample.findUnique
+        .mockResolvedValueOnce({ streakCounted: true }) // yesterday
+        .mockResolvedValueOnce({
+          steps: 10000,
+          heartPoints: 0,
+          source: 'deviceA',
+          syncedAt: new Date(),
+        }); // final getToday read
+      prisma.dailyHealthSample.update.mockResolvedValue({});
+      prisma.healthGoal.upsert.mockResolvedValue({});
+      prisma.stepBadge.createMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.upsertDay('u1', {
+        day: '2026-11-27',
+        steps: 10000,
+        source: 'deviceA',
+      });
+
+      expect(prisma.healthGoal.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ currentStreak: 7, longestStreak: 7 }),
+        }),
+      );
+      expect(prisma.stepBadge.createMany).toHaveBeenCalledWith({
+        data: [{ userId: 'u1', milestone: 7 }],
+        skipDuplicates: true,
+      });
+      expect(result.currentStreak).toBe(7);
+    });
+
+    it('resets the streak to 1 after a missed day', async () => {
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-27',
+        steps: 10000,
+        heartPoints: 0,
+        streakCounted: false,
+        notifiedPct: 0,
+      });
+      prisma.healthGoal.findUnique
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 6, longestStreak: 6 })
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 1, longestStreak: 6 });
+      prisma.dailyHealthSample.findUnique
+        .mockResolvedValueOnce(null) // no sample yesterday — gap in the streak
+        .mockResolvedValueOnce({
+          steps: 10000,
+          heartPoints: 0,
+          source: 'deviceA',
+          syncedAt: new Date(),
+        });
+      prisma.dailyHealthSample.update.mockResolvedValue({});
+      prisma.healthGoal.upsert.mockResolvedValue({});
+      prisma.stepBadge.createMany.mockResolvedValue({ count: 0 });
+
+      await service.upsertDay('u1', { day: '2026-11-27', steps: 10000 });
+
+      expect(prisma.healthGoal.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ currentStreak: 1, longestStreak: 6 }),
+        }),
+      );
+    });
+
+    it('does not re-count the streak on a second sync for the same day', async () => {
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-27',
+        steps: 10500,
+        heartPoints: 0,
+        streakCounted: true, // already counted earlier today
+        notifiedPct: 100,
+      });
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 30,
+        currentStreak: 7,
+        longestStreak: 7,
+      });
+      prisma.dailyHealthSample.findUnique.mockResolvedValue({
+        steps: 10500,
+        heartPoints: 0,
+        source: 'deviceA',
+        syncedAt: new Date(),
+      });
+
+      await service.upsertDay('u1', { day: '2026-11-27', steps: 10500 });
+
+      expect(prisma.healthGoal.upsert).not.toHaveBeenCalled();
+      expect(prisma.stepBadge.createMany).not.toHaveBeenCalled();
+    });
+
+    it('pushes exactly one notification per newly crossed threshold, never twice', async () => {
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-27',
+        steps: 5000,
+        heartPoints: 0,
+        streakCounted: false,
+        notifiedPct: 0,
+      });
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 30,
+        currentStreak: 0,
+        longestStreak: 0,
+      });
+      prisma.dailyHealthSample.findUnique.mockResolvedValue({
+        steps: 5000,
+        heartPoints: 0,
+        source: 'deviceA',
+        syncedAt: new Date(),
+      });
+      prisma.dailyHealthSample.update.mockResolvedValue({});
+      prisma.user.findUnique.mockResolvedValue({ expoPushToken: 'tok1' });
+      pushNotifications.tokensFor.mockReturnValue(['tok1']);
+
+      await service.upsertDay('u1', { day: '2026-11-27', steps: 5000 });
+
+      expect(prisma.dailyHealthSample.update).toHaveBeenCalledWith({
+        where: { userId_day: { userId: 'u1', day: '2026-11-27' } },
+        data: { notifiedPct: 50 },
+      });
+      expect(pushNotifications.send).toHaveBeenCalledTimes(1);
+      expect(pushNotifications.send).toHaveBeenCalledWith([
+        expect.objectContaining({ to: 'tok1', title: 'Halfway there' }),
+      ]);
+
+      // A second sync still sitting at 50% must not notify again.
+      pushNotifications.send.mockClear();
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-27',
+        steps: 5050,
+        heartPoints: 0,
+        streakCounted: false,
+        notifiedPct: 50,
+      });
+      await service.upsertDay('u1', { day: '2026-11-27', steps: 5050 });
+      expect(pushNotifications.send).not.toHaveBeenCalled();
+    });
   });
 
   describe('routines', () => {
@@ -95,6 +295,8 @@ describe('TrackerService', () => {
           timeLocal: '07:00',
           alarmEnabled: true,
           sortOrder: 0,
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          startDate: '1970-01-01',
           completions: [{ completedAt: new Date('2026-11-26T07:05:00Z') }],
         },
         {
@@ -103,6 +305,8 @@ describe('TrackerService', () => {
           timeLocal: '21:00',
           alarmEnabled: false,
           sortOrder: 1,
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          startDate: '1970-01-01',
           completions: [],
         },
       ]);
@@ -111,6 +315,36 @@ describe('TrackerService', () => {
       expect(list[0].doneToday).toBe(true);
       expect(list[1].doneToday).toBe(false);
       expect(list[1].title).toBe('Read');
+    });
+
+    it('marks a routine not due today when its weekday or start date excludes it', async () => {
+      prisma.routineItem.findMany.mockResolvedValue([
+        {
+          id: 'r1',
+          title: 'Weekend hike',
+          timeLocal: '08:00',
+          alarmEnabled: true,
+          sortOrder: 0,
+          daysOfWeek: [6], // Saturday only
+          startDate: '1970-01-01',
+          completions: [],
+        },
+        {
+          id: 'r2',
+          title: 'Starts next month',
+          timeLocal: '08:00',
+          alarmEnabled: true,
+          sortOrder: 1,
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          startDate: '2099-01-01',
+          completions: [],
+        },
+      ]);
+
+      // 2026-11-26 is a Thursday — not Saturday.
+      const list = await service.listRoutines('u1', '2026-11-26');
+      expect(list[0].dueToday).toBe(false);
+      expect(list[1].dueToday).toBe(false);
     });
 
     it('rejects creating more than 40 active routines', async () => {

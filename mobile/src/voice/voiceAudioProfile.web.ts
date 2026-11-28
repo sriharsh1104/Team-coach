@@ -10,3 +10,7 @@ export {
 export function callAudioTypeOptions() {
   return undefined;
 }
+
+export function androidVoiceAudioConfig() {
+  return undefined;
+}
