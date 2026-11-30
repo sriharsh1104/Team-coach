@@ -382,7 +382,6 @@ form.addEventListener('submit', (e) => {
   const trackBtn = document.getElementById('submit-btn');
   
   trackBtn.addEventListener('click', () => {
-    console.log('Analytics Event: Submit clicked');
   });
 </script>
 ```
