@@ -180,7 +180,10 @@ export function SideDrawer({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   // Sync expand state when the drawer opens or active section changes —
-  // collapsed-by-default sections stay shut unless they hold the active item.
+  // collapsed-by-default sections stay shut unless they hold the active
+  // item, EVERY time the drawer opens — a section visited earlier in the
+  // session (which forces it open while active) must not stay stuck open
+  // once it's no longer where the user is.
   useEffect(() => {
     if (!open) return;
     setExpanded((prev) => {
@@ -189,8 +192,10 @@ export function SideDrawer({
         const hasActive = section.items.some((item) => item.active);
         if (hasActive) {
           next[section.key] = true;
+        } else if (section.collapsedByDefault) {
+          next[section.key] = false;
         } else if (next[section.key] === undefined) {
-          next[section.key] = !section.collapsedByDefault;
+          next[section.key] = true;
         }
       }
       return next;
