@@ -1025,6 +1025,12 @@ model StepBadge {
   @@unique([userId, milestone])
 }
 
+/// Whether a day-planner item was completed or skipped for a given day.
+enum RoutineDayStatus {
+  DONE
+  SKIPPED
+}
+
 // Recurring daily timed habit (alarm time is local HH:mm).
 model RoutineItem {
   id           String   @id @default(cuid())
@@ -1050,12 +1056,13 @@ model RoutineItem {
 }
 
 model RoutineCompletion {
-  id            String   @id @default(cuid())
+  id            String           @id @default(cuid())
   routineItemId String
   userId        String
   /// Local calendar day "YYYY-MM-DD".
   day           String
-  completedAt   DateTime @default(now())
+  status        RoutineDayStatus @default(DONE)
+  completedAt   DateTime         @default(now())
 
   routineItem RoutineItem @relation(fields: [routineItemId], references: [id], onDelete: Cascade)
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)

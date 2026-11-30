@@ -15,7 +15,9 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import {
   CompleteRoutineDto,
   CreateRoutineDto,
+  HealthHistoryQueryDto,
   HealthTodayQueryDto,
+  RoutineHistoryQueryDto,
   RoutinesQueryDto,
   UpdateHealthGoalsDto,
   UpdateRoutineDto,
@@ -65,12 +67,28 @@ export class TrackerController {
     );
   }
 
+  @Get('health/history')
+  listHealthHistory(
+    @CurrentUser() user: { userId: string },
+    @Query() query: HealthHistoryQueryDto,
+  ) {
+    return this.tracker.listHealthHistory(user.userId, query.days ?? 30);
+  }
+
   @Put('health/day')
   upsertDay(
     @CurrentUser() user: { userId: string },
     @Body() dto: UpsertHealthDayDto,
   ) {
     return this.tracker.upsertDay(user.userId, dto);
+  }
+
+  @Get('routines/history')
+  listRoutineHistory(
+    @CurrentUser() user: { userId: string },
+    @Query() query: RoutineHistoryQueryDto,
+  ) {
+    return this.tracker.listRoutineHistory(user.userId, query.days ?? 14);
   }
 
   @Get('routines')

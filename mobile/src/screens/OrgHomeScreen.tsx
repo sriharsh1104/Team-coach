@@ -151,6 +151,7 @@ export function OrgHomeScreen({ navigation }: Props) {
         key: 'arena',
         label: 'Esports Arena',
         split: true,
+        collapsedByDefault: true,
         items: arenaItems,
       },
     ];
@@ -162,6 +163,7 @@ export function OrgHomeScreen({ navigation }: Props) {
       key: 'guild',
       label: 'Guild',
       split: true,
+      collapsedByDefault: true,
       items: [
         announcementsItem(navigation, 'OrgHome', unreadAnnouncements),
         achievementsItem(navigation, 'OrgHome'),

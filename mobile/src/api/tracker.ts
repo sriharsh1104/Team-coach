@@ -25,6 +25,27 @@ export type StepBadge = {
   earnedAt: string;
 };
 
+export type HealthHistoryDay = {
+  day: string;
+  steps: number;
+  heartPoints: number;
+  source: string | null;
+  syncedAt: string;
+  calories: number | null;
+  stepGoal: number;
+  heartGoal: number;
+};
+
+export type RoutineHistoryDay = {
+  day: string;
+  due: number;
+  done: number;
+  skipped: number;
+  pending: number;
+};
+
+export type RoutineDayStatus = 'DONE' | 'SKIPPED';
+
 export type RoutineRow = {
   id: string;
   title: string;
@@ -37,7 +58,10 @@ export type RoutineRow = {
   startDate: string;
   /** Whether today's weekday + startDate make this routine apply today. */
   dueToday: boolean;
+  /** Mark for the requested day, if any. */
+  statusToday: RoutineDayStatus | null;
   doneToday: boolean;
+  skippedToday: boolean;
   completedAt: string | null;
 };
 
@@ -77,6 +101,18 @@ export function updateHealthGoals(
 export function listStepBadges() {
   return apiClient
     .get<StepBadge[]>('/tracker/health/badges')
+    .then((res) => res.data);
+}
+
+export function listHealthHistory(days = 30) {
+  return apiClient
+    .get<HealthHistoryDay[]>('/tracker/health/history', { params: { days } })
+    .then((res) => res.data);
+}
+
+export function listRoutineHistory(days = 14) {
+  return apiClient
+    .get<RoutineHistoryDay[]>('/tracker/routines/history', { params: { days } })
     .then((res) => res.data);
 }
 
@@ -120,22 +156,32 @@ export function deleteRoutine(id: string) {
     .then((res) => res.data);
 }
 
-export function completeRoutine(id: string, day = localDay()) {
+export function completeRoutine(
+  id: string,
+  day = localDay(),
+  status: RoutineDayStatus = 'DONE',
+) {
   return apiClient
     .post<{
       routineItemId: string;
       day: string;
+      status: RoutineDayStatus;
       completedAt: string;
+      statusToday: RoutineDayStatus;
       doneToday: boolean;
-    }>(`/tracker/routines/${id}/complete`, { day })
+      skippedToday: boolean;
+    }>(`/tracker/routines/${id}/complete`, { day, status })
     .then((res) => res.data);
 }
 
 export function uncompleteRoutine(id: string, day = localDay()) {
   return apiClient
-    .delete<{ routineItemId: string; day: string; doneToday: boolean }>(
-      `/tracker/routines/${id}/complete`,
-      { data: { day } },
-    )
+    .delete<{
+      routineItemId: string;
+      day: string;
+      statusToday: null;
+      doneToday: boolean;
+      skippedToday: boolean;
+    }>(`/tracker/routines/${id}/complete`, { data: { day } })
     .then((res) => res.data);
 }

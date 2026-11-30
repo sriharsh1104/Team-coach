@@ -20,6 +20,7 @@ import {
   deleteRoutine,
   listRoutines,
   localDay,
+  RoutineDayStatus,
   RoutineRow,
   uncompleteRoutine,
   updateRoutine,
@@ -40,6 +41,7 @@ import {
   parseTimeLocal,
   syncRoutineAlarms,
 } from '../../tracker/routineAlarms';
+import { DayPlannerHistoryPanel } from './DayPlannerHistoryPanel';
 
 function timeToDate(timeLocal: string): Date {
   const parsed = parseTimeLocal(timeLocal) ?? { hour: 8, minute: 0 };
@@ -52,6 +54,23 @@ function dayToDate(day: string): Date {
   const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   if (!parsed) return new Date();
   return new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]));
+}
+
+function shiftDay(day: string, delta: number): string {
+  const d = dayToDate(day);
+  d.setDate(d.getDate() + delta);
+  return localDay(d);
+}
+
+/** True once the item's scheduled local time has passed on `day`. */
+function hasTimePassed(timeLocal: string, day: string, now = new Date()): boolean {
+  const today = localDay(now);
+  if (day < today) return true;
+  if (day > today) return false;
+  const parsed = parseTimeLocal(timeLocal);
+  if (!parsed) return true;
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  return nowMins >= parsed.hour * 60 + parsed.minute;
 }
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -81,14 +100,16 @@ function daysOfWeekLabel(days: number[]): string {
 }
 
 /**
- * Daily timed habits — create/edit routines, ring via Android AlarmManager
- * (notification fallback), and mark each item done for today.
+ * Day planner — timed habits with alarms, Done / Skipped marks after the
+ * scheduled time, and browsable per-day history.
  */
 export function DailyRoutineScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { timeFormat, formatTime, formatDate } = useDateTimeFormat();
   const use24Hour = timeFormat === 'h24';
+  const today = localDay();
+  const [selectedDay, setSelectedDay] = useState(today);
   const [rows, setRows] = useState<RoutineRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,15 +127,21 @@ export function DailyRoutineScreen() {
   const [showPicker, setShowPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [markingId, setMarkingId] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const isToday = selectedDay === today;
+  const isFuture = selectedDay > today;
+
+  const refresh = useCallback(async (day: string) => {
     try {
-      const list = await listRoutines(localDay());
+      const list = await listRoutines(day);
       setRows(list);
-      const sync = await syncRoutineAlarms(list);
-      setAlarmMode(sync.mode);
+      if (day === localDay()) {
+        const sync = await syncRoutineAlarms(list);
+        setAlarmMode(sync.mode);
+      }
     } catch {
-      emitToast('Could not load routines');
+      emitToast('Could not load day planner');
     } finally {
       setLoading(false);
     }
@@ -123,27 +150,51 @@ export function DailyRoutineScreen() {
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      void refresh();
-    }, [refresh]),
+      void refresh(selectedDay);
+    }, [refresh, selectedDay]),
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refresh();
+    await refresh(selectedDay);
     setRefreshing(false);
   };
 
-  const toggleDone = async (row: RoutineRow) => {
-    const day = localDay();
+  const setStatus = async (row: RoutineRow, status: RoutineDayStatus) => {
+    if (!row.dueToday) return;
+    if (isFuture) {
+      emitToast('Cannot mark future days');
+      return;
+    }
+    if (isToday && !hasTimePassed(row.timeLocal, selectedDay)) {
+      emitToast('Wait until the scheduled time');
+      return;
+    }
+    setMarkingId(row.id);
     try {
-      if (row.doneToday) {
-        await uncompleteRoutine(row.id, day);
+      if (row.statusToday === status) {
+        await uncompleteRoutine(row.id, selectedDay);
       } else {
-        await completeRoutine(row.id, day);
+        await completeRoutine(row.id, selectedDay, status);
       }
-      await refresh();
+      await refresh(selectedDay);
     } catch {
-      emitToast('Could not update routine');
+      emitToast('Could not update item');
+    } finally {
+      setMarkingId(null);
+    }
+  };
+
+  const clearStatus = async (row: RoutineRow) => {
+    if (!row.statusToday) return;
+    setMarkingId(row.id);
+    try {
+      await uncompleteRoutine(row.id, selectedDay);
+      await refresh(selectedDay);
+    } catch {
+      emitToast('Could not clear mark');
+    } finally {
+      setMarkingId(null);
     }
   };
 
@@ -198,7 +249,7 @@ export function DailyRoutineScreen() {
       setEditor(null);
       setShowPicker(false);
       setShowDatePicker(false);
-      await refresh();
+      await refresh(selectedDay);
       if (enabledAlarm) {
         if (canUseExactAlarms()) {
           emitToast('Alarm set — phone will ring at that time');
@@ -209,7 +260,7 @@ export function DailyRoutineScreen() {
         }
       }
     } catch {
-      emitToast('Could not save routine');
+      emitToast('Could not save item');
     } finally {
       setBusy(false);
     }
@@ -217,17 +268,22 @@ export function DailyRoutineScreen() {
 
   const removeRow = async (row: RoutineRow) => {
     const ok = await confirmAsync(
-      'Delete Routine',
-      `Remove “${row.title}” from your daily list?`,
+      'Delete Item',
+      `Remove “${row.title}” from your day planner?`,
     );
     if (!ok) return;
     try {
       await deleteRoutine(row.id);
-      await refresh();
+      await refresh(selectedDay);
     } catch {
-      emitToast('Could not delete routine');
+      emitToast('Could not delete item');
     }
   };
+
+  const dueRows = rows.filter((r) => r.dueToday);
+  const doneCount = dueRows.filter((r) => r.statusToday === 'DONE').length;
+  const skippedCount = dueRows.filter((r) => r.statusToday === 'SKIPPED').length;
+  const pendingCount = dueRows.filter((r) => !r.statusToday).length;
 
   if (loading && rows.length === 0) {
     return (
@@ -241,6 +297,12 @@ export function DailyRoutineScreen() {
 
   const needsExactGrant =
     Platform.OS === 'android' && alarmMode !== 'exact' && !canUseExactAlarms();
+
+  const dayLabel = isToday
+    ? 'Today'
+    : selectedDay === shiftDay(today, -1)
+      ? 'Yesterday'
+      : formatDate(dayToDate(selectedDay));
 
   return (
     <Screen>
@@ -257,12 +319,66 @@ export function DailyRoutineScreen() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            {needsExactGrant ? (
+            <View style={styles.dayNav}>
+              <Pressable
+                onPress={() => setSelectedDay((d) => shiftDay(d, -1))}
+                hitSlop={12}
+                accessibilityLabel="Previous day"
+                style={styles.dayNavBtn}
+              >
+                <AppIcon name="chevron-back" size={22} color={colors.icon} />
+              </Pressable>
+              <Pressable
+                onPress={() => setSelectedDay(today)}
+                style={styles.dayNavCenter}
+                accessibilityLabel="Jump to today"
+              >
+                <Text style={styles.dayNavTitle}>{dayLabel}</Text>
+                {!isToday ? (
+                  <Text style={styles.dayNavHint}>Tap for today</Text>
+                ) : null}
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (!isFuture && selectedDay < today) {
+                    setSelectedDay((d) => shiftDay(d, 1));
+                  }
+                }}
+                hitSlop={12}
+                accessibilityLabel="Next day"
+                style={[
+                  styles.dayNavBtn,
+                  styles.dayNavBtnForward,
+                  (isToday || isFuture) && styles.dayNavBtnDisabled,
+                ]}
+                disabled={isToday || isFuture}
+              >
+                <AppIcon
+                  name="chevron-back"
+                  size={22}
+                  color={
+                    isToday || isFuture ? colors.border : colors.icon
+                  }
+                />
+              </Pressable>
+            </View>
+            {dueRows.length > 0 ? (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryText}>
+                  {doneCount} done · {skippedCount} skipped · {pendingCount} pending
+                </Text>
+              </View>
+            ) : null}
+            <DayPlannerHistoryPanel
+              selectedDay={selectedDay}
+              onSelectDay={setSelectedDay}
+            />
+            {needsExactGrant && isToday ? (
               <View style={styles.banner}>
                 <Text style={styles.bannerTitle}>Enable Exact Alarms</Text>
                 <Text style={styles.bannerBody}>
-                  Allow exact alarms so routines can ring like the system clock.
-                  Until then, a quieter notification reminder is used.
+                  Allow exact alarms so planner items can ring like the system
+                  clock. Until then, a quieter notification reminder is used.
                 </Text>
                 <SoftPressable
                   style={styles.bannerBtn}
@@ -272,58 +388,156 @@ export function DailyRoutineScreen() {
                 </SoftPressable>
               </View>
             ) : null}
-            <SoftPressable style={styles.addBtn} onPress={openCreate}>
-              <AppIcon name="add-circle-outline" size={20} color={colors.chromeInk} />
-              <Text style={styles.addBtnText}>Add Routine</Text>
-            </SoftPressable>
+            {isToday ? (
+              <SoftPressable style={styles.addBtn} onPress={openCreate}>
+                <AppIcon
+                  name="add-circle-outline"
+                  size={20}
+                  color={colors.chromeInk}
+                />
+                <Text style={styles.addBtnText}>Add Item</Text>
+              </SoftPressable>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
           <Text style={styles.empty}>
-            No routines yet. Add something timed for today.
+            {isToday
+              ? 'No items yet. Add something timed for your day.'
+              : 'No planner items for this day.'}
           </Text>
         }
-        renderItem={({ item }) => (
-          <View style={[styles.row, !item.dueToday && styles.rowNotDue]}>
-            <Pressable
-              style={styles.checkHit}
-              onPress={() => void toggleDone(item)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: item.doneToday }}
-            >
-              <AppIcon
-                name={item.doneToday ? 'checkmark-circle' : 'checkmark'}
-                size={26}
-                color={item.doneToday ? colors.link : colors.textDim}
-              />
-            </Pressable>
-            <Pressable style={styles.rowBody} onPress={() => openEdit(item)}>
-              <Text
-                style={[
-                  styles.rowTitle,
-                  item.doneToday ? styles.rowTitleDone : null,
-                ]}
-                numberOfLines={2}
-              >
-                {item.title}
-              </Text>
-              <Text style={styles.rowMeta}>
-                {formatTime(timeToDate(item.timeLocal))}
-                {item.alarmEnabled ? ' · Alarm on' : ' · Alarm off'}
-                {' · '}
-                {daysOfWeekLabel(item.daysOfWeek)}
-                {!item.dueToday ? ' · not today' : ''}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void removeRow(item)}
-              hitSlop={10}
-              accessibilityLabel="Delete routine"
-            >
-              <AppIcon name="trash-outline" size={20} color={colors.danger} />
-            </Pressable>
-          </View>
-        )}
+        renderItem={({ item }) => {
+          const timePassed = hasTimePassed(item.timeLocal, selectedDay);
+          const canMark =
+            item.dueToday && !isFuture && (timePassed || !isToday);
+          const status = item.statusToday;
+          const busyRow = markingId === item.id;
+
+          return (
+            <View style={[styles.row, !item.dueToday && styles.rowNotDue]}>
+              <View style={styles.statusBadge}>
+                {status === 'DONE' ? (
+                  <AppIcon
+                    name="checkmark-circle"
+                    size={26}
+                    color={colors.link}
+                  />
+                ) : status === 'SKIPPED' ? (
+                  <AppIcon name="close" size={24} color={colors.danger} />
+                ) : (
+                  <AppIcon
+                    name="alarm-outline"
+                    size={22}
+                    color={colors.textDim}
+                  />
+                )}
+              </View>
+              <Pressable style={styles.rowBody} onPress={() => openEdit(item)}>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    status === 'DONE' ? styles.rowTitleDone : null,
+                    status === 'SKIPPED' ? styles.rowTitleSkipped : null,
+                  ]}
+                  numberOfLines={2}
+                >
+                  {item.title}
+                </Text>
+                <Text style={styles.rowMeta}>
+                  {formatTime(timeToDate(item.timeLocal))}
+                  {item.alarmEnabled ? ' · Alarm on' : ' · Alarm off'}
+                  {' · '}
+                  {daysOfWeekLabel(item.daysOfWeek)}
+                  {!item.dueToday ? ' · not this day' : ''}
+                  {item.dueToday && isToday && !timePassed && !status
+                    ? ' · upcoming'
+                    : ''}
+                  {status === 'DONE' ? ' · done' : ''}
+                  {status === 'SKIPPED' ? ' · skipped' : ''}
+                </Text>
+                {canMark ? (
+                  <View style={styles.markRow}>
+                    <SoftPressable
+                      style={[
+                        styles.markBtn,
+                        styles.markDone,
+                        status === 'DONE' && styles.markBtnActiveDone,
+                      ]}
+                      onPress={() => void setStatus(item, 'DONE')}
+                      disabled={busyRow}
+                    >
+                      <AppIcon
+                        name="checkmark"
+                        size={14}
+                        color={
+                          status === 'DONE' ? colors.chromeInk : colors.link
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.markBtnText,
+                          status === 'DONE' && styles.markBtnTextActive,
+                        ]}
+                      >
+                        Done
+                      </Text>
+                    </SoftPressable>
+                    <SoftPressable
+                      style={[
+                        styles.markBtn,
+                        styles.markSkip,
+                        status === 'SKIPPED' && styles.markBtnActiveSkip,
+                      ]}
+                      onPress={() => void setStatus(item, 'SKIPPED')}
+                      disabled={busyRow}
+                    >
+                      <AppIcon
+                        name="close"
+                        size={14}
+                        color={
+                          status === 'SKIPPED'
+                            ? colors.chromeInk
+                            : colors.danger
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.markBtnTextSkip,
+                          status === 'SKIPPED' && styles.markBtnTextActive,
+                        ]}
+                      >
+                        Skipped
+                      </Text>
+                    </SoftPressable>
+                    {status ? (
+                      <Pressable
+                        onPress={() => void clearStatus(item)}
+                        hitSlop={8}
+                        disabled={busyRow}
+                      >
+                        <Text style={styles.clearMark}>Clear</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : item.dueToday && isToday && !timePassed ? (
+                  <Text style={styles.waitHint}>
+                    Mark after {formatTime(timeToDate(item.timeLocal))}
+                  </Text>
+                ) : null}
+              </Pressable>
+              {isToday ? (
+                <Pressable
+                  onPress={() => void removeRow(item)}
+                  hitSlop={10}
+                  accessibilityLabel="Delete item"
+                >
+                  <AppIcon name="trash-outline" size={20} color={colors.danger} />
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        }}
       />
 
       <Modal
@@ -339,7 +553,7 @@ export function DailyRoutineScreen() {
               keyboardShouldPersistTaps="handled"
             >
               <Text style={styles.modalTitle}>
-                {editor?.id ? 'Edit Routine' : 'New Routine'}
+                {editor?.id ? 'Edit Item' : 'New Item'}
               </Text>
               <TextInput
                 style={styles.input}
@@ -572,6 +786,48 @@ function makeStyles(c: ThemeColors) {
       gap: 12,
       marginBottom: 8,
     },
+    dayNav: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+      borderRadius: 12,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
+    },
+    dayNavBtn: {
+      padding: 10,
+    },
+    dayNavBtnForward: {
+      transform: [{ scaleX: -1 }],
+    },
+    dayNavBtnDisabled: {
+      opacity: 0.35,
+    },
+    dayNavCenter: {
+      flex: 1,
+      alignItems: 'center' as const,
+      gap: 2,
+    },
+    dayNavTitle: {
+      color: c.text,
+      fontSize: 16,
+      fontWeight: '700' as const,
+      textTransform: 'capitalize' as const,
+    },
+    dayNavHint: {
+      color: c.textDim,
+      fontSize: 12,
+    },
+    summaryRow: {
+      paddingHorizontal: 4,
+    },
+    summaryText: {
+      color: c.textMuted,
+      fontSize: 13,
+    },
     banner: {
       borderWidth: 1,
       borderColor: c.border,
@@ -628,7 +884,7 @@ function makeStyles(c: ThemeColors) {
     },
     row: {
       flexDirection: 'row' as const,
-      alignItems: 'center' as const,
+      alignItems: 'flex-start' as const,
       gap: 10,
       borderWidth: 1,
       borderColor: c.border,
@@ -638,12 +894,14 @@ function makeStyles(c: ThemeColors) {
       paddingHorizontal: 12,
       marginBottom: 10,
     },
-    checkHit: {
-      padding: 2,
+    statusBadge: {
+      paddingTop: 2,
+      width: 28,
+      alignItems: 'center' as const,
     },
     rowBody: {
       flex: 1,
-      gap: 2,
+      gap: 4,
     },
     rowTitle: {
       color: c.text,
@@ -654,12 +912,69 @@ function makeStyles(c: ThemeColors) {
       textDecorationLine: 'line-through' as const,
       color: c.textMuted,
     },
+    rowTitleSkipped: {
+      color: c.danger,
+    },
     rowMeta: {
       color: c.textDim,
       fontSize: 13,
     },
     rowNotDue: {
       opacity: 0.55,
+    },
+    markRow: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      flexWrap: 'wrap' as const,
+      gap: 8,
+      marginTop: 8,
+    },
+    markBtn: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      borderWidth: 1,
+    },
+    markDone: {
+      borderColor: c.link,
+    },
+    markSkip: {
+      borderColor: c.danger,
+    },
+    markBtnActiveDone: {
+      backgroundColor: c.link,
+      borderColor: c.link,
+    },
+    markBtnActiveSkip: {
+      backgroundColor: c.danger,
+      borderColor: c.danger,
+    },
+    markBtnText: {
+      color: c.link,
+      fontSize: 13,
+      fontWeight: '700' as const,
+    },
+    markBtnTextSkip: {
+      color: c.danger,
+      fontSize: 13,
+      fontWeight: '700' as const,
+    },
+    markBtnTextActive: {
+      color: c.chromeInk,
+    },
+    clearMark: {
+      color: c.textDim,
+      fontSize: 13,
+      fontWeight: '600' as const,
+      paddingHorizontal: 4,
+    },
+    waitHint: {
+      color: c.textDim,
+      fontSize: 12,
+      marginTop: 6,
     },
     modalBackdrop: {
       flex: 1,

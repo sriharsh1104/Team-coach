@@ -126,6 +126,7 @@ export function useOrgDrawer() {
         key: 'arena',
         label: 'Esports Arena',
         split: true,
+        collapsedByDefault: true,
         items: arenaItems,
       },
     ];
@@ -138,6 +139,7 @@ export function useOrgDrawer() {
       key: 'guild',
       label: 'Guild',
       split: true,
+      collapsedByDefault: true,
       items: [
         announcementsItem(navigation, 'OrgHome', unreadAnnouncements),
         achievementsItem(navigation, 'OrgHome'),
@@ -167,6 +169,7 @@ export function useOrgDrawer() {
         key: 'platform',
         label: 'Platform',
         split: true,
+        collapsedByDefault: true,
         items: [
           {
             key: 'admin',
@@ -222,6 +225,7 @@ export function useGuildDrawer() {
         key: 'guild',
         label: 'Guild',
         split: true,
+        collapsedByDefault: true,
         items: [
           announcementsItem(navigation, 'GuildHome', unreadAnnouncements),
           achievementsItem(navigation, 'GuildHome'),
@@ -247,6 +251,7 @@ export function useGuildDrawer() {
         key: 'platform',
         label: 'Platform',
         split: true,
+        collapsedByDefault: true,
         items: [
           {
             key: 'admin',

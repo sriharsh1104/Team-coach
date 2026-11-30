@@ -37,6 +37,7 @@ import {
   getStepDeviceId,
   setPrimaryStepDevice,
 } from '../../tracker/stepDevice';
+import { HealthHistoryPanel } from './HealthHistoryPanel';
 
 const BADGE_MILESTONES: { value: number; label: string }[] = [
   { value: 7, label: '7 Days' },
@@ -421,7 +422,7 @@ export function HealthScreen() {
           </View>
         </View>
 
-        <View style={styles.card}>
+        <View style={styles.goalCard}>
           <CardHeader
             icon="settings-outline"
             label="Your Goal"
@@ -452,15 +453,17 @@ export function HealthScreen() {
             </View>
           </View>
           <SoftPressable
-            style={[styles.bannerBtn, savingGoals && styles.btnDisabled]}
+            style={[styles.saveGoalBtn, savingGoals && styles.btnDisabled]}
             onPress={() => void saveGoals()}
             disabled={savingGoals}
           >
-            <Text style={styles.bannerBtnText}>
+            <Text style={styles.saveGoalBtnText}>
               {savingGoals ? 'Saving…' : 'Save Goal'}
             </Text>
           </SoftPressable>
         </View>
+
+        <HealthHistoryPanel />
 
         <Pressable onPress={onRefresh} disabled={syncing}>
           <Text style={styles.syncLine}>
@@ -559,6 +562,28 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 14,
       padding: 16,
     },
+    goalCard: {
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+      borderRadius: 14,
+      padding: 16,
+      gap: 14,
+    },
+    saveGoalBtn: {
+      alignSelf: 'stretch' as const,
+      alignItems: 'center' as const,
+      backgroundColor: c.chrome,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 10,
+      marginTop: 2,
+    },
+    saveGoalBtnText: {
+      color: c.chromeInk,
+      fontWeight: '700' as const,
+      fontSize: 14,
+    },
     cardHeaderRow: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
@@ -639,7 +664,6 @@ function makeStyles(c: ThemeColors) {
     goalRow: {
       flexDirection: 'row' as const,
       gap: 12,
-      marginTop: 8,
     },
     goalField: {
       flex: 1,

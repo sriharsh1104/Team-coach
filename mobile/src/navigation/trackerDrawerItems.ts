@@ -8,7 +8,7 @@ type MainNav = NativeStackNavigationProp<
   keyof MainStackParamList
 >;
 
-/** Health + Daily Routine rows — same items in OrgHome / GuildHome / useAppDrawer. */
+/** Health + Day Planner rows — same items in OrgHome / GuildHome / useAppDrawer. */
 export function trackerDrawerSection(
   navigation: MainNav,
   home: 'OrgHome' | 'GuildHome',
@@ -17,6 +17,7 @@ export function trackerDrawerSection(
     key: 'tracker',
     label: 'Tracker',
     split: true,
+    collapsedByDefault: true,
     items: trackerDrawerItems(navigation, home),
   };
 }
@@ -34,7 +35,7 @@ export function trackerDrawerItems(
     },
     {
       key: 'dailyRoutine',
-      label: 'Daily Routine',
+      label: 'Day Planner',
       icon: 'alarm-outline' as const,
       onPress: () => goToSection(navigation, home, { screen: 'DailyRoutine' }),
     },

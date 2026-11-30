@@ -22,6 +22,7 @@ export function streamingDrawerSection(
     key: 'streaming',
     label: 'Streaming & Content Tools',
     split: true,
+    collapsedByDefault: true,
     items: [
       {
         key: 'goLive',

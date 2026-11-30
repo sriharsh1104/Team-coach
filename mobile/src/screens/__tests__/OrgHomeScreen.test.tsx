@@ -89,7 +89,7 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText('Embedded Team Chat')).toBeTruthy();
   });
 
-  it('opens the owner sidebar with Esports Arena / Guild / Account sections', async () => {
+  it('opens the owner sidebar with Esports Arena / Guild sections collapsed by default', async () => {
     render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
     await screen.findByText('Alpha Squad');
 
@@ -98,10 +98,16 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText('Sacred Esports')).toBeTruthy();
     expect(screen.getByText('Esports Arena')).toBeTruthy();
     expect(screen.getByText('Guild')).toBeTruthy();
-    expect(screen.getByText('Guild Roster')).toBeTruthy();
-    expect(screen.getByText('Account')).toBeTruthy();
-    expect(screen.getByText('Roster')).toBeTruthy();
+    // Sub-items stay hidden until the section header is tapped.
+    expect(screen.queryByText('Guild Roster')).toBeNull();
+    expect(screen.queryByText(/^Roster$/)).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Esports Arena section'));
+    expect(screen.getByText(/^Roster$/)).toBeTruthy();
     expect(screen.getByText('Org Settings')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Guild section'));
+    expect(screen.getByText('Guild Roster')).toBeTruthy();
   });
 
   it('gives non-owners the Guild Roster too, but not Org Settings', async () => {
@@ -121,16 +127,21 @@ describe('OrgHomeScreen', () => {
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
+    fireEvent.press(screen.getByLabelText('Esports Arena section'));
     expect(screen.getByText(/^Roster$/)).toBeTruthy();
     expect(screen.queryByText('Org Settings')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Guild section'));
     // Every member can see the Guild roster and request queue — GuildScreen
     // itself is what limits accept/add/remove to owner, coach or leadership.
     expect(screen.getByText('Guild Roster')).toBeTruthy();
     // Games live in the Guild section so every member can play.
     expect(screen.getByText('Games')).toBeTruthy();
-    // Personal Tracker section — Health + Daily Routine.
+
+    fireEvent.press(screen.getByLabelText('Tracker section'));
+    // Personal Tracker section — Health + Day Planner.
     expect(screen.getByText('Health')).toBeTruthy();
-    expect(screen.getByText('Daily Routine')).toBeTruthy();
+    expect(screen.getByText('Day Planner')).toBeTruthy();
   });
 
   it('navigates to Roster from the sidebar', async () => {
@@ -138,6 +149,7 @@ describe('OrgHomeScreen', () => {
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
+    fireEvent.press(screen.getByLabelText('Esports Arena section'));
     // SideDrawer closes then fires onPress on the next animation frame.
     await act(async () => {
       fireEvent.press(screen.getByText('Roster'));
@@ -167,7 +179,9 @@ describe('OrgHomeScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
     expect(screen.getByText('Guild')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Guild section'));
     expect(screen.getByText('Guild Roster')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Esports Arena section'));
     expect(screen.queryByText('Org Settings')).toBeNull();
   });
 

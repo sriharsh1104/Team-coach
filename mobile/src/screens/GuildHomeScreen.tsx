@@ -86,6 +86,7 @@ export function GuildHomeScreen({ navigation }: Props) {
           key: 'guild',
           label: 'Guild',
           split: true,
+          collapsedByDefault: true,
           items: [
             announcementsItem(navigation, 'GuildHome', unreadAnnouncements),
             achievementsItem(navigation, 'GuildHome'),

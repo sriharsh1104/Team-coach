@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -46,6 +47,26 @@ export class HealthTodayQueryDto {
   @IsString()
   @Matches(DAY_RE)
   day?: string;
+}
+
+export class HealthHistoryQueryDto {
+  /** How many local calendar days to return (newest first). Default 30. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  days?: number;
+}
+
+export class RoutineHistoryQueryDto {
+  /** How many local calendar days to summarize (newest first). Default 14. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  days?: number;
 }
 
 export class UpsertHealthDayDto {
@@ -151,4 +172,9 @@ export class CompleteRoutineDto {
   @IsString()
   @Matches(DAY_RE)
   day: string;
+
+  /** DONE = did it, SKIPPED = did not. Defaults to DONE. */
+  @IsOptional()
+  @IsIn(['DONE', 'SKIPPED'])
+  status?: 'DONE' | 'SKIPPED';
 }

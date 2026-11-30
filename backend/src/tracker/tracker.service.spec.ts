@@ -10,8 +10,10 @@ describe('TrackerService', () => {
     },
     dailyHealthSample: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
       upsert: jest.fn(),
       update: jest.fn(),
+      deleteMany: jest.fn(),
     },
     stepBadge: { createMany: jest.fn() },
     user: { findUnique: jest.fn() },
@@ -25,6 +27,7 @@ describe('TrackerService', () => {
       delete: jest.fn(),
     },
     routineCompletion: {
+      findMany: jest.fn(),
       upsert: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -297,7 +300,12 @@ describe('TrackerService', () => {
           sortOrder: 0,
           daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
           startDate: '1970-01-01',
-          completions: [{ completedAt: new Date('2026-11-26T07:05:00Z') }],
+          completions: [
+            {
+              status: 'DONE',
+              completedAt: new Date('2026-11-26T07:05:00Z'),
+            },
+          ],
         },
         {
           id: 'r2',
@@ -309,12 +317,31 @@ describe('TrackerService', () => {
           startDate: '1970-01-01',
           completions: [],
         },
+        {
+          id: 'r3',
+          title: 'Meditate',
+          timeLocal: '06:00',
+          alarmEnabled: true,
+          sortOrder: 2,
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          startDate: '1970-01-01',
+          completions: [
+            {
+              status: 'SKIPPED',
+              completedAt: new Date('2026-11-26T06:30:00Z'),
+            },
+          ],
+        },
       ]);
 
       const list = await service.listRoutines('u1', '2026-11-26');
       expect(list[0].doneToday).toBe(true);
+      expect(list[0].statusToday).toBe('DONE');
       expect(list[1].doneToday).toBe(false);
+      expect(list[1].statusToday).toBeNull();
       expect(list[1].title).toBe('Read');
+      expect(list[2].skippedToday).toBe(true);
+      expect(list[2].statusToday).toBe('SKIPPED');
     });
 
     it('marks a routine not due today when its weekday or start date excludes it', async () => {
@@ -374,6 +401,7 @@ describe('TrackerService', () => {
       });
       prisma.routineCompletion.upsert.mockResolvedValue({
         day: '2026-11-26',
+        status: 'DONE',
         completedAt: new Date('2026-11-26T08:00:00Z'),
       });
 
@@ -381,7 +409,88 @@ describe('TrackerService', () => {
         day: '2026-11-26',
       });
       expect(result.doneToday).toBe(true);
+      expect(result.statusToday).toBe('DONE');
       expect(result.routineItemId).toBe('r1');
+    });
+
+    it('marks a routine skipped for a day via upsert', async () => {
+      prisma.routineItem.findUnique.mockResolvedValue({
+        id: 'r1',
+        userId: 'u1',
+      });
+      prisma.routineCompletion.upsert.mockResolvedValue({
+        day: '2026-11-26',
+        status: 'SKIPPED',
+        completedAt: new Date('2026-11-26T08:00:00Z'),
+      });
+
+      const result = await service.completeRoutine('u1', 'r1', {
+        day: '2026-11-26',
+        status: 'SKIPPED',
+      });
+      expect(result.skippedToday).toBe(true);
+      expect(result.doneToday).toBe(false);
+      expect(result.statusToday).toBe('SKIPPED');
+      expect(prisma.routineCompletion.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ status: 'SKIPPED' }),
+          update: expect.objectContaining({ status: 'SKIPPED' }),
+        }),
+      );
+    });
+
+    it('summarizes routine history without wiping completions', async () => {
+      prisma.routineItem.findMany.mockResolvedValue([
+        {
+          id: 'r1',
+          daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+          startDate: '1970-01-01',
+        },
+      ]);
+      prisma.routineCompletion.findMany.mockResolvedValue([
+        { routineItemId: 'r1', day: todayLike(), status: 'DONE' },
+      ]);
+
+      const history = await service.listRoutineHistory('u1', 1);
+      expect(history).toHaveLength(1);
+      expect(history[0].done).toBe(1);
+      expect(history[0].skipped).toBe(0);
+      expect(prisma.routineCompletion.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('health history', () => {
+    it('lists saved daily samples newest first and never deletes them', async () => {
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 30,
+        weightKg: 70,
+        currentStreak: 2,
+        longestStreak: 5,
+      });
+      prisma.dailyHealthSample.findMany.mockResolvedValue([
+        {
+          day: '2026-11-26',
+          steps: 8000,
+          heartPoints: 20,
+          source: 'phone',
+          syncedAt: new Date('2026-11-26T10:00:00Z'),
+        },
+      ]);
+
+      const history = await service.listHealthHistory('u1', 7);
+      expect(history).toHaveLength(1);
+      expect(history[0].steps).toBe(8000);
+      expect(history[0].calories).toBeGreaterThan(0);
+      expect(prisma.dailyHealthSample.deleteMany).not.toHaveBeenCalled();
     });
   });
 });
+
+function todayLike(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}

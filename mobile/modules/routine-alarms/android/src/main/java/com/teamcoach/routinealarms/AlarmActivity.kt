@@ -71,7 +71,7 @@ class AlarmActivity : Activity() {
       setBackgroundColor(0xFF0A0A0C.toInt())
     }
     val heading = TextView(this).apply {
-      text = "Daily Routine"
+      text = "Day Planner"
       textSize = 16f
       setTextColor(0xFF9AA0A6.toInt())
       gravity = Gravity.CENTER

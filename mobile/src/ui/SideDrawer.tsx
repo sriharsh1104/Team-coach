@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -68,6 +68,8 @@ export type SideDrawerSection = {
   key: string;
   label?: string;
   split?: boolean;
+  /** When true, items stay hidden until the section header is tapped. */
+  collapsedByDefault?: boolean;
   items: SideDrawerItem[];
 };
 
@@ -161,6 +163,47 @@ export function SideDrawer({
       : items && items.length > 0
         ? [{ key: 'main', items }]
         : [];
+
+  const sectionSignature = useMemo(
+    () =>
+      resolvedSections
+        .map(
+          (s) =>
+            `${s.key}:${s.collapsedByDefault ? 1 : 0}:${s.items
+              .map((i) => `${i.key}${i.active ? '*' : ''}`)
+              .join(',')}`,
+        )
+        .join('|'),
+    [resolvedSections],
+  );
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // Sync expand state when the drawer opens or active section changes —
+  // collapsed-by-default sections stay shut unless they hold the active item.
+  useEffect(() => {
+    if (!open) return;
+    setExpanded((prev) => {
+      const next: Record<string, boolean> = { ...prev };
+      for (const section of resolvedSections) {
+        const hasActive = section.items.some((item) => item.active);
+        if (hasActive) {
+          next[section.key] = true;
+        } else if (next[section.key] === undefined) {
+          next[section.key] = !section.collapsedByDefault;
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- signature tracks section/active changes
+  }, [open, sectionSignature]);
+
+  const toggleSection = (key: string) => {
+    setExpanded((prev) => ({
+      ...prev,
+      [key]: !(prev[key] ?? true),
+    }));
+  };
 
   // Plain Pressable — SoftPressable's nested Animated.View steals the
   // vertical pan on Android, so Account items at the bottom never scrolled.
@@ -283,27 +326,87 @@ export function SideDrawer({
             // Extra room so last Account rows clear the home indicator.
             scrollIndicatorInsets={{ bottom: 8 }}
           >
-            {resolvedSections.map((section, index) => (
-              <View key={section.key} style={styles.section}>
-                {section.label ? (
-                  <Text
-                    style={[
-                      styles.sectionLabel,
-                      { color: theme.textDim },
-                      (section.split || index > 0) && [
-                        styles.sectionSplit,
-                        { borderTopColor: theme.border },
-                      ],
-                    ]}
-                  >
-                    {section.label}
-                  </Text>
-                ) : null}
-                <View style={styles.sectionItems}>
-                  {section.items.map(renderItem)}
+            {resolvedSections.map((section, index) => {
+              const collapsible = !!section.collapsedByDefault;
+              const isExpanded = expanded[section.key] ?? !collapsible;
+              const unreadInSection = section.items.reduce(
+                (sum, item) => sum + (item.badge ?? 0),
+                0,
+              );
+              return (
+                <View key={section.key} style={styles.section}>
+                  {section.label ? (
+                    <Pressable
+                      onPress={
+                        collapsible
+                          ? () => toggleSection(section.key)
+                          : undefined
+                      }
+                      disabled={!collapsible}
+                      accessibilityRole={collapsible ? 'button' : undefined}
+                      accessibilityState={
+                        collapsible ? { expanded: isExpanded } : undefined
+                      }
+                      accessibilityLabel={
+                        collapsible
+                          ? `${section.label} section`
+                          : undefined
+                      }
+                      style={[
+                        styles.sectionHeader,
+                        (section.split || index > 0) && [
+                          styles.sectionSplit,
+                          { borderTopColor: theme.border },
+                        ],
+                      ]}
+                    >
+                      <Text
+                        style={[styles.sectionLabel, { color: theme.textDim }]}
+                      >
+                        {section.label}
+                      </Text>
+                      {collapsible && !isExpanded && unreadInSection > 0 ? (
+                        <View
+                          style={[
+                            styles.sectionBadge,
+                            { backgroundColor: theme.chrome },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.sectionBadgeText,
+                              { color: theme.chromeInk },
+                            ]}
+                          >
+                            {unreadInSection > 99 ? '99+' : unreadInSection}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {collapsible ? (
+                        <View
+                          style={
+                            isExpanded
+                              ? styles.sectionChevronOpen
+                              : styles.sectionChevronClosed
+                          }
+                        >
+                          <AppIcon
+                            name="chevron-back"
+                            size={14}
+                            color={theme.textDim}
+                          />
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  ) : null}
+                  {isExpanded ? (
+                    <View style={styles.sectionItems}>
+                      {section.items.map(renderItem)}
+                    </View>
+                  ) : null}
                 </View>
-              </View>
-            ))}
+              );
+            })}
             {footerItems.length > 0 ? (
               <View style={[styles.footer, { borderTopColor: theme.border }]}>
                 {footerItems.map(renderItem)}
@@ -385,13 +488,38 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   section: { gap: 6 },
-  sectionLabel: {
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginHorizontal: 4,
     marginBottom: 2,
+    paddingVertical: 4,
+  },
+  sectionLabel: {
+    flex: 1,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.4,
     textTransform: 'uppercase',
+  },
+  sectionBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  sectionChevronClosed: {
+    transform: [{ rotate: '-90deg' }],
+  },
+  sectionChevronOpen: {
+    transform: [{ rotate: '90deg' }],
   },
   sectionSplit: {
     marginTop: 14,

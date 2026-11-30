@@ -86,7 +86,7 @@ class AlarmReceiver : BroadcastReceiver() {
       NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setContentTitle(title)
-        .setContentText("Daily routine — tap to open alarm")
+        .setContentText("Day planner — tap to open alarm")
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -117,7 +117,7 @@ class AlarmReceiver : BroadcastReceiver() {
         "Routine Alarms",
         NotificationManager.IMPORTANCE_HIGH,
       ).apply {
-        description = "Loud daily routine wake alarms"
+        description = "Loud day planner wake alarms"
         setSound(alarmUri, attrs)
         enableVibration(true)
         vibrationPattern = longArrayOf(0, 600, 400, 600)

@@ -140,8 +140,33 @@ export class TrackerService {
     };
   }
 
+  /**
+   * Past daily samples stay in the DB forever (per-user cascade only).
+   * Sync only upserts the requested day — never deletes other days.
+   */
+  async listHealthHistory(userId: string, days = 30) {
+    const goals = await this.getGoals(userId);
+    const end = todayDay();
+    const start = shiftDay(end, -(Math.max(1, Math.min(90, days)) - 1));
+    const samples = await this.prisma.dailyHealthSample.findMany({
+      where: { userId, day: { gte: start, lte: end } },
+      orderBy: { day: 'desc' },
+    });
+    return samples.map((s) => ({
+      day: s.day,
+      steps: s.steps,
+      heartPoints: s.heartPoints,
+      source: s.source,
+      syncedAt: s.syncedAt.toISOString(),
+      calories: caloriesBurned(s.steps, goals.weightKg),
+      stepGoal: goals.stepGoal,
+      heartGoal: goals.heartGoal,
+    }));
+  }
+
   async upsertDay(userId: string, dto: UpsertHealthDayDto) {
     const heartPoints = dto.heartPoints ?? 0;
+    // Upsert only this calendar day — other days' rows are left untouched.
     const sample = await this.prisma.dailyHealthSample.upsert({
       where: { userId_day: { userId, day: dto.day } },
       create: {
@@ -263,6 +288,72 @@ export class TrackerService {
     }
   }
 
+  /**
+   * Per-day done/skipped/pending counts for the day planner history panel.
+   * Completions are kept per (item, day) and are never wiped by listing.
+   */
+  async listRoutineHistory(userId: string, days = 14) {
+    const span = Math.max(1, Math.min(60, days));
+    const end = todayDay();
+    const start = shiftDay(end, -(span - 1));
+    const [items, completions] = await Promise.all([
+      this.prisma.routineItem.findMany({
+        where: { userId, active: true },
+        select: { id: true, daysOfWeek: true, startDate: true },
+      }),
+      this.prisma.routineCompletion.findMany({
+        where: { userId, day: { gte: start, lte: end } },
+        select: { routineItemId: true, day: true, status: true },
+      }),
+    ]);
+
+    const completionByDay = new Map<
+      string,
+      Map<string, 'DONE' | 'SKIPPED'>
+    >();
+    for (const row of completions) {
+      let map = completionByDay.get(row.day);
+      if (!map) {
+        map = new Map();
+        completionByDay.set(row.day, map);
+      }
+      map.set(row.routineItemId, row.status);
+    }
+
+    const out: {
+      day: string;
+      due: number;
+      done: number;
+      skipped: number;
+      pending: number;
+    }[] = [];
+
+    for (let i = 0; i < span; i++) {
+      const day = shiftDay(end, -i);
+      const weekday = weekdayOf(day);
+      const dueItems = items.filter(
+        (item) => item.daysOfWeek.includes(weekday) && item.startDate <= day,
+      );
+      const statusMap = completionByDay.get(day);
+      let done = 0;
+      let skipped = 0;
+      for (const item of dueItems) {
+        const status = statusMap?.get(item.id);
+        if (status === 'DONE') done += 1;
+        else if (status === 'SKIPPED') skipped += 1;
+      }
+      const due = dueItems.length;
+      out.push({
+        day,
+        due,
+        done,
+        skipped,
+        pending: Math.max(0, due - done - skipped),
+      });
+    }
+    return out;
+  }
+
   async listRoutines(userId: string, day: string) {
     const items = await this.prisma.routineItem.findMany({
       where: { userId, active: true },
@@ -275,18 +366,24 @@ export class TrackerService {
       },
     });
     const weekday = weekdayOf(day);
-    return items.map((item) => ({
-      id: item.id,
-      title: item.title,
-      timeLocal: item.timeLocal,
-      alarmEnabled: item.alarmEnabled,
-      sortOrder: item.sortOrder,
-      daysOfWeek: item.daysOfWeek,
-      startDate: item.startDate,
-      dueToday: item.daysOfWeek.includes(weekday) && item.startDate <= day,
-      doneToday: item.completions.length > 0,
-      completedAt: item.completions[0]?.completedAt.toISOString() ?? null,
-    }));
+    return items.map((item) => {
+      const completion = item.completions[0];
+      const statusToday = completion?.status ?? null;
+      return {
+        id: item.id,
+        title: item.title,
+        timeLocal: item.timeLocal,
+        alarmEnabled: item.alarmEnabled,
+        sortOrder: item.sortOrder,
+        daysOfWeek: item.daysOfWeek,
+        startDate: item.startDate,
+        dueToday: item.daysOfWeek.includes(weekday) && item.startDate <= day,
+        statusToday,
+        doneToday: statusToday === 'DONE',
+        skippedToday: statusToday === 'SKIPPED',
+        completedAt: completion?.completedAt.toISOString() ?? null,
+      };
+    });
   }
 
   async createRoutine(userId: string, dto: CreateRoutineDto) {
@@ -317,7 +414,9 @@ export class TrackerService {
       daysOfWeek: item.daysOfWeek,
       startDate: item.startDate,
       dueToday: item.daysOfWeek.includes(weekdayOf(today)) && item.startDate <= today,
+      statusToday: null,
       doneToday: false,
+      skippedToday: false,
       completedAt: null,
     };
   }
@@ -361,18 +460,22 @@ export class TrackerService {
 
   async completeRoutine(userId: string, id: string, dto: CompleteRoutineDto) {
     await this.requireOwnedRoutine(userId, id);
+    const status = dto.status ?? 'DONE';
     const row = await this.prisma.routineCompletion.upsert({
       where: {
         routineItemId_day: { routineItemId: id, day: dto.day },
       },
-      create: { routineItemId: id, userId, day: dto.day },
-      update: { completedAt: new Date() },
+      create: { routineItemId: id, userId, day: dto.day, status },
+      update: { status, completedAt: new Date() },
     });
     return {
       routineItemId: id,
       day: row.day,
+      status: row.status,
       completedAt: row.completedAt.toISOString(),
-      doneToday: true,
+      statusToday: row.status,
+      doneToday: row.status === 'DONE',
+      skippedToday: row.status === 'SKIPPED',
     };
   }
 
@@ -381,7 +484,13 @@ export class TrackerService {
     await this.prisma.routineCompletion.deleteMany({
       where: { routineItemId: id, userId, day },
     });
-    return { routineItemId: id, day, doneToday: false };
+    return {
+      routineItemId: id,
+      day,
+      statusToday: null,
+      doneToday: false,
+      skippedToday: false,
+    };
   }
 
   private async requireOwnedRoutine(userId: string, id: string) {

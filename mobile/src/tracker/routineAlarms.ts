@@ -56,7 +56,8 @@ export function openExactAlarmSettings(): void {
 function toScheduleItems(routines: RoutineRow[]): AlarmScheduleItem[] {
   const out: AlarmScheduleItem[] = [];
   for (const r of routines) {
-    if (!r.alarmEnabled || r.doneToday || !r.dueToday) continue;
+    // Already marked done or skipped for today — no more alarms.
+    if (!r.alarmEnabled || r.statusToday || r.doneToday || !r.dueToday) continue;
     const t = parseTimeLocal(r.timeLocal);
     if (!t) continue;
     out.push({
@@ -166,7 +167,7 @@ async function syncFallbackNotifications(items: AlarmScheduleItem[]) {
         identifier: `${FALLBACK_PREFIX}${item.id}`,
         content: {
           title: item.title,
-          body: 'Daily routine reminder',
+          body: 'Day planner reminder',
           sound: true,
           ...(Platform.OS === 'android'
             ? {

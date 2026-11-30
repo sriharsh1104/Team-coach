@@ -522,7 +522,7 @@ export function RootNavigator() {
                 require('../screens/tracker/DailyRoutineScreen').DailyRoutineScreen
               }
               options={sectionOptions(guildDrawer.openWith, () => ({
-                title: 'Daily Routine',
+                title: 'Day Planner',
               }))}
             />
             <MainStack.Screen
@@ -831,7 +831,7 @@ export function RootNavigator() {
                 require('../screens/tracker/DailyRoutineScreen').DailyRoutineScreen
               }
               options={sectionOptions(orgDrawer.openWith, () => ({
-                title: 'Daily Routine',
+                title: 'Day Planner',
               }))}
             />
             <MainStack.Screen
