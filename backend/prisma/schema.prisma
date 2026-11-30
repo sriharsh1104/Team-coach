@@ -404,10 +404,16 @@ model OrgCustomMap {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  // Which game this custom map was uploaded for — see Membership.game.
+  // Keeps a BGMI roster's custom maps out of a Free Fire roster's list
+  // (and vice versa) inside the same org.
+  game String @default("FREE_FIRE")
+
   org   Org               @relation(fields: [orgId], references: [id], onDelete: Cascade)
   drops OrgMapDropPoint[]
 
   @@index([orgId])
+  @@index([orgId, game])
 }
 
 // Extra (or sole) drop points for a catalog map or a custom map.
@@ -780,6 +786,11 @@ model Membership {
   orgId     String
   createdAt DateTime        @default(now())
 
+  // Which game's roster this seat belongs to. FREE_FIRE | BGMI | ... — same
+  // vocabulary as UserGameProfile.game. Defaults to FREE_FIRE so existing
+  // rows (pre-multi-game) keep their current behavior untouched.
+  game String @default("FREE_FIRE")
+
   // Exactly one membership per org should have this set — the org creator,
   // by default, transferable via OrgService.transferOwnership. Orthogonal to
   // `role`: the owner may also hold a functional role (COACH/ANALYST/PLAYER),
@@ -822,6 +833,9 @@ model GuildJoinRequest {
   decidedAt   DateTime?
   decidedById String?
 
+  // Which game chapter of the org this request is for — see Membership.game.
+  game String @default("FREE_FIRE")
+
   user      User  @relation("GuildJoinRequests", fields: [userId], references: [id], onDelete: Cascade)
   org       Org   @relation(fields: [orgId], references: [id], onDelete: Cascade)
   decidedBy User? @relation("GuildJoinDecisions", fields: [decidedById], references: [id], onDelete: SetNull)
@@ -842,6 +856,9 @@ model GuildMembership {
   // legacy / org-owner bootstrap). Used for per-user referral totals.
   invitedByUserId String?
   createdAt       DateTime  @default(now())
+
+  // Which game's community this seat belongs to — see Membership.game.
+  game String @default("FREE_FIRE")
 
   user      User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   org       Org   @relation(fields: [orgId], references: [id], onDelete: Cascade)

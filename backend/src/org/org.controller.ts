@@ -27,6 +27,7 @@ import {
 } from './dto/guild-join-request.dto';
 import { TransferOwnershipDto } from './dto/transfer-ownership.dto';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto';
+import { UpdateMemberGameDto } from './dto/update-member-game.dto';
 import { RemoveMemberDto } from './dto/remove-member.dto';
 import { AddRosterMemberDto } from './dto/add-roster-member.dto';
 import { UpdateOrgSettingsDto } from './dto/update-org-settings.dto';
@@ -91,7 +92,7 @@ export class OrgController {
     @CurrentUser() user: { userId: string },
     @Body() dto: RequestGuildJoinDto,
   ) {
-    return this.orgService.requestGuildJoin(user.userId, dto.orgId);
+    return this.orgService.requestGuildJoin(user.userId, dto.orgId, dto.game);
   }
 
   /** The caller's own outstanding / decided requests. */
@@ -159,6 +160,14 @@ export class OrgController {
     @Body() dto: UpdateMemberRoleDto,
   ) {
     return this.orgService.changeMemberRole(user.userId, dto);
+  }
+
+  @Patch('members/game')
+  changeMemberGame(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: UpdateMemberGameDto,
+  ) {
+    return this.orgService.changeMemberGame(user.userId, dto);
   }
 
   @Post('transfer-ownership')

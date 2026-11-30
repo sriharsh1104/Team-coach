@@ -79,6 +79,13 @@ export function gameLabel(game: string): string {
   return (GAME_LABELS as Record<string, string>)[game] ?? game;
 }
 
+/** Display label for a game's wide-community tier — Free Fire calls it a
+ * Guild, BGMI calls the same concept a Clan. Mirrors
+ * backend/src/chat/chat.service.ts's guildLabelFor. */
+export function guildLabelFor(game: string): string {
+  return game === 'BGMI' ? 'Clan' : 'Guild';
+}
+
 /** Numeric UID for BR / MLBB; LoL accepts Riot ID text. */
 export function sanitizeGameUid(game: ProfileGameId, value: string): string {
   if (game === 'LOL') return value.slice(0, 50);

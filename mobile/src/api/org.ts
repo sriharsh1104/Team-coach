@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 import { appendFileToFormData } from './uploadFile';
 import { compressForUpload } from '../media/compressForUpload';
+import { ProfileGameId } from './profileGames';
 import {
   GuildAchievement,
   GuildDetail,
@@ -12,12 +13,13 @@ import {
 
 export function createOrg(
   name: string,
-  opts?: { freeFireGuildId?: string },
+  opts?: { freeFireGuildId?: string; game?: ProfileGameId },
 ) {
   return apiClient
     .post<OrgCreateJoinResponse>('/orgs', {
       name,
       ...(opts?.freeFireGuildId ? { freeFireGuildId: opts.freeFireGuildId } : {}),
+      ...(opts?.game ? { game: opts.game } : {}),
     })
     .then((res) => res.data);
 }
@@ -36,6 +38,7 @@ export function joinOrg(code: {
   rosterCode?: string;
   orgCode?: string;
   referralToken?: string;
+  game?: ProfileGameId;
 }) {
   return apiClient
     .post<OrgCreateJoinResponse>('/orgs/join', code)
@@ -48,6 +51,7 @@ export function joinGuild(code: {
   orgCode?: string;
   referralToken?: string;
   invitedByUserId?: string;
+  game?: ProfileGameId;
 }) {
   return apiClient
     .post<GuildJoinResponse>('/orgs/guild/join', code)
@@ -157,6 +161,16 @@ export function changeMemberRole(targetUserId: string, role: MembershipRole) {
     .patch<{ userId: string; role: MembershipRole }>('/orgs/members/role', {
       targetUserId,
       role,
+    })
+    .then((res) => res.data);
+}
+
+/** Owner-only — moves a member's roster + guild seat to a different game. */
+export function changeMemberGame(targetUserId: string, game: ProfileGameId) {
+  return apiClient
+    .patch<{ userId: string; game: ProfileGameId }>('/orgs/members/game', {
+      targetUserId,
+      game,
     })
     .then((res) => res.data);
 }

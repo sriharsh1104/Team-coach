@@ -38,6 +38,52 @@ export interface ReactionSummary {
 export const DISAPPEAR_OPTIONS_SEC = [0, 3600, 86400, 604800] as const;
 export const ORG_CHANNEL = 'org';
 export const GUILD_CHANNEL = 'guild';
+/** Cross-game common room — every org member can read/post regardless of
+ * which game's roster/guild seat they hold. */
+export const ORGANIZATION_CHANNEL = 'organization';
+
+/** Free Fire keeps the original bare keys (zero chat-history migration).
+ * Any other game gets its own `team:<GAME>` / `guild:<GAME>` room so, say,
+ * BGMI chat never mixes with Free Fire's inside the same org. */
+export function teamChannelKeyFor(game: string): string {
+  return game === 'FREE_FIRE' ? ORG_CHANNEL : `team:${game}`;
+}
+export function guildChannelKeyFor(game: string): string {
+  return game === 'FREE_FIRE' ? GUILD_CHANNEL : `guild:${game}`;
+}
+export function isTeamChannelKey(channelKey: string): boolean {
+  return channelKey === ORG_CHANNEL || channelKey.startsWith('team:');
+}
+export function isGuildChannelKey(channelKey: string): boolean {
+  return channelKey === GUILD_CHANNEL || channelKey.startsWith('guild:');
+}
+export function isGroupChannelKey(channelKey: string): boolean {
+  return (
+    isTeamChannelKey(channelKey) ||
+    isGuildChannelKey(channelKey) ||
+    channelKey === ORGANIZATION_CHANNEL
+  );
+}
+/** Which game a team/guild channel belongs to — bare legacy keys = Free Fire. */
+export function gameOfChannelKey(channelKey: string): string {
+  if (channelKey === ORG_CHANNEL || channelKey === GUILD_CHANNEL) {
+    return 'FREE_FIRE';
+  }
+  const match = /^(?:guild|team):(.+)$/.exec(channelKey);
+  return match ? match[1] : 'FREE_FIRE';
+}
+/** Display label for a game's wide-community tier — Free Fire calls it a
+ * Guild, BGMI calls the same concept a Clan. */
+export function guildLabelFor(game: string): string {
+  return game === 'BGMI' ? 'Clan' : 'Guild';
+}
+function pushGroupLabel(channelKey: string): string {
+  if (channelKey === ORGANIZATION_CHANNEL) return 'Organization';
+  if (isGuildChannelKey(channelKey)) {
+    return guildLabelFor(gameOfChannelKey(channelKey));
+  }
+  return 'Team';
+}
 
 /** Tokens after `@` until whitespace — Free Fire IGNs like SES-SRI. */
 const MENTION_TOKEN_RE = /@([^\s@]+)/g;
@@ -105,17 +151,19 @@ export class ChatService {
     if (!orgId) {
       throw new NotFoundException('You are not part of an org yet');
     }
-    return { orgId, roster: !!roster };
+    const game = roster?.game ?? guild?.game ?? 'FREE_FIRE';
+    return { orgId, roster: !!roster, game };
   }
 
   async resolveChannel(userId: string, channelKey: string) {
-    if (channelKey === ORG_CHANNEL) {
+    if (isTeamChannelKey(channelKey)) {
       const membership = await this.getMembershipForUser(userId);
       await this.assertChannelAccess(userId, membership.orgId, channelKey);
       return { orgId: membership.orgId, joinedAt: membership.createdAt };
     }
 
-    // Guild chat and DMs are open to roster players and guild-only members
+    // Guild chat, Organization chat, and DMs are open to roster players and
+    // guild-only members
     // alike — resolve orgId from whichever membership the caller actually
     // has, same as getChatContext.
     const guild = await this.prisma.guildMembership.findFirst({
@@ -149,10 +197,25 @@ export class ChatService {
   }
 
   async assertChannelAccess(userId: string, orgId: string, channelKey: string) {
-    if (channelKey === GUILD_CHANNEL) {
+    if (channelKey === ORGANIZATION_CHANNEL) {
+      // Cross-game common room — any seat in this org, any game, qualifies.
       const [guild, roster] = await Promise.all([
         this.prisma.guildMembership.findFirst({ where: { userId, orgId } }),
         this.prisma.membership.findFirst({ where: { userId, orgId } }),
+      ]);
+      if (!guild && !roster) {
+        throw new ForbiddenException('You are not in this organization');
+      }
+      return;
+    }
+
+    if (isGuildChannelKey(channelKey)) {
+      const game = gameOfChannelKey(channelKey);
+      const [guild, roster] = await Promise.all([
+        this.prisma.guildMembership.findFirst({
+          where: { userId, orgId, game },
+        }),
+        this.prisma.membership.findFirst({ where: { userId, orgId, game } }),
       ]);
       if (!guild && !roster) {
         throw new ForbiddenException('You are not in this guild');
@@ -160,9 +223,10 @@ export class ChatService {
       return;
     }
 
-    if (channelKey === ORG_CHANNEL) {
+    if (isTeamChannelKey(channelKey)) {
+      const game = gameOfChannelKey(channelKey);
       const roster = await this.prisma.membership.findFirst({
-        where: { userId, orgId },
+        where: { userId, orgId, game },
       });
       if (!roster) {
         throw new ForbiddenException(
@@ -197,17 +261,47 @@ export class ChatService {
     if (!peerGuild && !peerRoster) {
       throw new NotFoundException('That person is not in your guild');
     }
+
+    // Cross-game DMs are blocked — BGMI and Free Fire members of the same
+    // org can only reach each other through Organization Chat. The org
+    // owner is exempt either way (they're expected to coordinate across
+    // every game under their org).
+    const selfGame = roster?.game ?? guild?.game ?? 'FREE_FIRE';
+    const peerGame = peerRoster?.game ?? peerGuild?.game ?? 'FREE_FIRE';
+    const selfIsOwner = roster?.isOwner ?? false;
+    const peerIsOwner = peerRoster?.isOwner ?? false;
+    if (selfGame !== peerGame && !selfIsOwner && !peerIsOwner) {
+      throw new ForbiddenException(
+        'Direct messages are only between members of the same game — use Organization Chat instead',
+      );
+    }
   }
 
   async listChannels(userId: string) {
     // Guild-only members (joined via guild code, no roster seat) still need
     // mentionables + unread for GuildHome — do not require Membership here.
-    const { orgId, roster } = await this.getChatContext(userId);
+    const [selfRoster, selfGuild] = await Promise.all([
+      this.prisma.membership.findFirst({ where: { userId } }),
+      this.prisma.guildMembership.findFirst({ where: { userId } }),
+    ]);
+    const orgId = selfRoster?.orgId ?? selfGuild?.orgId;
+    if (!orgId) {
+      throw new NotFoundException('You are not part of an org yet');
+    }
+    const roster = !!selfRoster;
+    const isOwner = selfRoster?.isOwner ?? false;
+    const viewerGame = selfRoster?.game ?? selfGuild?.game ?? 'FREE_FIRE';
+    const teamKey = teamChannelKeyFor(viewerGame);
+    const guildKey = guildChannelKeyFor(viewerGame);
+    const guildLabel = `${guildLabelFor(viewerGame)} Chat`;
+    // The org owner coordinates across every game under their org — DM/peer
+    // pools stay org-wide for them; everyone else only sees their own game.
+    const gameScope = isOwner ? {} : { game: viewerGame };
 
     const [rosterRows, guildSeats] = await Promise.all([
       roster
         ? this.prisma.membership.findMany({
-            where: { orgId, userId: { not: userId } },
+            where: { orgId, userId: { not: userId }, ...gameScope },
             include: {
               user: {
                 select: {
@@ -223,7 +317,7 @@ export class ChatService {
           })
         : Promise.resolve([]),
       this.prisma.guildMembership.findMany({
-        where: { orgId, userId: { not: userId } },
+        where: { orgId, userId: { not: userId }, ...gameScope },
         include: {
           user: {
             select: {
@@ -255,24 +349,38 @@ export class ChatService {
     >();
     for (const m of rosterRows) peerById.set(m.user.id, m.user);
     for (const g of guildSeats) peerById.set(g.user.id, g.user);
+    // The org owner can DM across games (assertChannelAccess exempts them),
+    // so every other game's members need the owner in their own DM pool too
+    // — otherwise that reachability is one-directional and the owner's
+    // messages land in a thread nobody else can see or reply from. Skip the
+    // extra lookup when the owner's seat already came through gameScope
+    // (the common case — same game as the viewer, e.g. a single-game org).
+    const ownerAlreadyIncluded = rosterRows.some((m) => m.isOwner);
+    if (!isOwner && !ownerAlreadyIncluded) {
+      const ownerSeat = await this.prisma.membership.findFirst({
+        where: { orgId, isOwner: true },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+              inGameName: true,
+            },
+          },
+        },
+      });
+      if (ownerSeat && ownerSeat.userId !== userId) {
+        peerById.set(ownerSeat.user.id, ownerSeat.user);
+      }
+    }
     const peers = [...peerById.values()].sort((a, b) =>
       a.name.localeCompare(b.name),
     );
 
-    const [selfRoster, selfGuild] = await Promise.all([
-      roster
-        ? this.prisma.membership.findFirst({
-            where: { userId, orgId },
-            select: { createdAt: true },
-          })
-        : Promise.resolve(null),
-      this.prisma.guildMembership.findFirst({
-        where: { userId, orgId },
-        select: { createdAt: true },
-      }),
-    ]);
     const groupCutoff = selfRoster
-      ? await this.historyCutoffFor(orgId, ORG_CHANNEL, selfRoster.createdAt)
+      ? await this.historyCutoffFor(orgId, teamKey, selfRoster.createdAt)
       : undefined;
     const mutedRows = await this.prisma.chatMute.findMany({
       where: { userId, orgId },
@@ -283,7 +391,7 @@ export class ChatService {
     const channelMetas = await this.prisma.chatChannelMeta.findMany({
       where: {
         orgId,
-        channelKey: { in: [ORG_CHANNEL, GUILD_CHANNEL] },
+        channelKey: { in: [teamKey, guildKey, ORGANIZATION_CHANNEL] },
       },
       select: { channelKey: true, avatarUrl: true, avatarFileKey: true },
     });
@@ -300,10 +408,10 @@ export class ChatService {
     }
 
     const groupUnread = roster
-      ? await this.countUnread(userId, orgId, ORG_CHANNEL, groupCutoff)
+      ? await this.countUnread(userId, orgId, teamKey, groupCutoff)
       : 0;
     const groupLast = roster
-      ? await this.lastMessage(orgId, ORG_CHANNEL, groupCutoff)
+      ? await this.lastMessage(orgId, teamKey, groupCutoff)
       : null;
 
     const dms = await Promise.all(
@@ -354,47 +462,72 @@ export class ChatService {
 
     const guildJoinedAt = selfGuild?.createdAt ?? selfRoster?.createdAt;
     const guildCutoff = guildJoinedAt
-      ? await this.historyCutoffFor(orgId, GUILD_CHANNEL, guildJoinedAt)
+      ? await this.historyCutoffFor(orgId, guildKey, guildJoinedAt)
       : undefined;
     const guildUnread = await this.countUnread(
       userId,
       orgId,
-      GUILD_CHANNEL,
+      guildKey,
       guildCutoff,
     );
-    const guildLast = await this.lastMessage(orgId, GUILD_CHANNEL, guildCutoff);
+    const guildLast = await this.lastMessage(orgId, guildKey, guildCutoff);
     const guildSeatCount = await this.prisma.guildMembership.count({
+      where: { orgId, game: viewerGame },
+    });
+
+    // Organization Chat — every seat in the org, any game, counts toward
+    // membership and can read/post here; it's the one room that bridges
+    // BGMI, Free Fire, etc. under the same org.
+    const orgWideMemberCount = await this.prisma.guildMembership.count({
       where: { orgId },
     });
+    const orgUnread = await this.countUnread(
+      userId,
+      orgId,
+      ORGANIZATION_CHANNEL,
+    );
+    const orgLast = await this.lastMessage(orgId, ORGANIZATION_CHANNEL);
 
     const channels = [
       ...(roster
         ? [
             {
-              channelKey: ORG_CHANNEL,
+              channelKey: teamKey,
               type: 'ORG' as const,
               title: 'Team Chat',
               peerUserId: null as string | null,
-              peerAvatarUrl: avatarByChannel.get(ORG_CHANNEL) ?? null,
+              peerAvatarUrl: avatarByChannel.get(teamKey) ?? null,
               memberCount,
               unreadCount: groupUnread,
               lastMessageAt: groupLast?.createdAt ?? null,
               lastPreview: groupLast ? this.preview(groupLast) : null,
-              muted: mutedKeys.has(ORG_CHANNEL),
+              muted: mutedKeys.has(teamKey),
             },
           ]
         : []),
       {
-        channelKey: GUILD_CHANNEL,
+        channelKey: guildKey,
         type: 'ORG' as const,
-        title: 'Guild Chat',
+        title: guildLabel,
         peerUserId: null as string | null,
-        peerAvatarUrl: avatarByChannel.get(GUILD_CHANNEL) ?? null,
+        peerAvatarUrl: avatarByChannel.get(guildKey) ?? null,
         memberCount: guildSeatCount,
         unreadCount: guildUnread,
         lastMessageAt: guildLast?.createdAt ?? null,
         lastPreview: guildLast ? this.preview(guildLast) : null,
-        muted: mutedKeys.has(GUILD_CHANNEL),
+        muted: mutedKeys.has(guildKey),
+      },
+      {
+        channelKey: ORGANIZATION_CHANNEL,
+        type: 'ORG' as const,
+        title: 'Organization Chat',
+        peerUserId: null as string | null,
+        peerAvatarUrl: avatarByChannel.get(ORGANIZATION_CHANNEL) ?? null,
+        memberCount: orgWideMemberCount,
+        unreadCount: orgUnread,
+        lastMessageAt: orgLast?.createdAt ?? null,
+        lastPreview: orgLast ? this.preview(orgLast) : null,
+        muted: mutedKeys.has(ORGANIZATION_CHANNEL),
       },
       ...activeDms.sort((a, b) => {
         const at = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
@@ -422,6 +555,7 @@ export class ChatService {
       totalUnread:
         groupUnread +
         guildUnread +
+        orgUnread +
         activeDms.reduce((sum, d) => sum + d.unreadCount, 0),
     };
   }
@@ -437,7 +571,7 @@ export class ChatService {
     channelKey: string,
     joinedAt: Date,
   ): Promise<Date | undefined> {
-    if (channelKey !== ORG_CHANNEL && channelKey !== GUILD_CHANNEL) {
+    if (!isGroupChannelKey(channelKey)) {
       return undefined;
     }
     const org = await this.prisma.org.findUnique({
@@ -1175,7 +1309,7 @@ export class ChatService {
   ) {
     const key = channelKey.trim() || ORG_CHANNEL;
     const { orgId } = await this.resolveChannel(userId, key);
-    if (key === ORG_CHANNEL || key === GUILD_CHANNEL) {
+    if (isGroupChannelKey(key)) {
       await this.assertCanManageGroup(userId, orgId);
     }
 
@@ -1231,7 +1365,7 @@ export class ChatService {
     stored: { fileKey: string; deliveryUrl: string | null },
   ) {
     const key = channelKey.trim() || ORG_CHANNEL;
-    if (key !== ORG_CHANNEL && key !== GUILD_CHANNEL) {
+    if (!isGroupChannelKey(key)) {
       throw new BadRequestException('Only group chats can have an avatar');
     }
     const { orgId } = await this.resolveChannel(userId, key);
@@ -1603,8 +1737,7 @@ export class ChatService {
 
     // @all in a group chat (not a DM, where it'd be redundant) mentions
     // every other member — IGN or not.
-    const isGroupChannel =
-      channelKey === ORG_CHANNEL || channelKey === GUILD_CHANNEL;
+    const isGroupChannel = isGroupChannelKey(channelKey);
     if (
       isGroupChannel &&
       tokens.some((t) => normalizeIgnKey(t) === ALL_MENTION_KEY)
@@ -1631,10 +1764,35 @@ export class ChatService {
     channelKey: string,
     senderId: string,
   ): Promise<Array<{ userId: string; inGameName: string | null }>> {
-    if (channelKey === GUILD_CHANNEL) {
-      // Guild chat @tags only people with a guild seat in this org.
+    if (channelKey === ORGANIZATION_CHANNEL) {
+      // Organization chat @tags anyone in the org, any game.
+      const [guild, roster] = await Promise.all([
+        this.prisma.guildMembership.findMany({
+          where: { orgId, userId: { not: senderId } },
+          include: { user: { select: { id: true, inGameName: true } } },
+        }),
+        this.prisma.membership.findMany({
+          where: { orgId, userId: { not: senderId } },
+          include: { user: { select: { id: true, inGameName: true } } },
+        }),
+      ]);
+      const byId = new Map<string, string | null>();
+      for (const m of guild) byId.set(m.userId, m.user.inGameName);
+      for (const m of roster) byId.set(m.userId, m.user.inGameName);
+      return [...byId.entries()].map(([userId, inGameName]) => ({
+        userId,
+        inGameName,
+      }));
+    }
+
+    if (isGuildChannelKey(channelKey)) {
+      // Guild/Clan chat @tags only people with a guild seat for this game.
       const guild = await this.prisma.guildMembership.findMany({
-        where: { orgId, userId: { not: senderId } },
+        where: {
+          orgId,
+          userId: { not: senderId },
+          game: gameOfChannelKey(channelKey),
+        },
         include: { user: { select: { id: true, inGameName: true } } },
       });
       return guild.map((m) => ({
@@ -1643,10 +1801,14 @@ export class ChatService {
       }));
     }
 
-    if (channelKey === ORG_CHANNEL) {
-      // Esports / team chat @tags only roster (owner/coach/analyst/player).
+    if (isTeamChannelKey(channelKey)) {
+      // Esports / team chat @tags only this game's roster (owner/coach/analyst/player).
       const roster = await this.prisma.membership.findMany({
-        where: { orgId, userId: { not: senderId } },
+        where: {
+          orgId,
+          userId: { not: senderId },
+          game: gameOfChannelKey(channelKey),
+        },
         include: { user: { select: { id: true, inGameName: true } } },
       });
       return roster.map((m) => ({
@@ -1678,12 +1840,9 @@ export class ChatService {
       select: { id: true, expoPushToken: true, inGameName: true },
     });
 
-    const channelLabel =
-      channelKey === GUILD_CHANNEL
-        ? 'Guild Chat'
-        : channelKey.startsWith('dm:')
-          ? 'Direct Message'
-          : 'Team Chat';
+    const channelLabel = channelKey.startsWith('dm:')
+      ? 'Direct Message'
+      : `${pushGroupLabel(channelKey)} Chat`;
 
     // Prefer the first matched @token that points at this user for the body.
     const tokens = extractMentionTokens(text);
@@ -1744,21 +1903,19 @@ export class ChatService {
     });
     const senderLabel = sender?.name?.trim() || 'Someone';
 
-    const rosterMembers = await this.prisma.membership.findMany({
-      where: { orgId, userId: { not: senderId } },
-      include: { user: { select: { id: true, expoPushToken: true } } },
-    });
-
-    const rosterRecipients = rosterMembers.map((member) => ({
-      userId: member.userId,
-      expoPushToken: member.user.expoPushToken,
-    }));
-    let recipients = rosterRecipients;
-    if (channelKey === GUILD_CHANNEL) {
-      const guildMembers = await this.prisma.guildMembership.findMany({
-        where: { orgId, userId: { not: senderId } },
-        include: { user: { select: { expoPushToken: true } } },
-      });
+    let recipients: Array<{ userId: string; expoPushToken: string | null }>;
+    if (channelKey === ORGANIZATION_CHANNEL) {
+      // Everyone in the org, any game — union roster + guild seats.
+      const [rosterMembers, guildMembers] = await Promise.all([
+        this.prisma.membership.findMany({
+          where: { orgId, userId: { not: senderId } },
+          include: { user: { select: { expoPushToken: true } } },
+        }),
+        this.prisma.guildMembership.findMany({
+          where: { orgId, userId: { not: senderId } },
+          include: { user: { select: { expoPushToken: true } } },
+        }),
+      ]);
       const byId = new Map<
         string,
         { userId: string; expoPushToken: string | null }
@@ -1769,8 +1926,52 @@ export class ChatService {
           expoPushToken: member.user.expoPushToken,
         });
       }
-      for (const member of rosterRecipients) byId.set(member.userId, member);
+      for (const member of rosterMembers) {
+        byId.set(member.userId, {
+          userId: member.userId,
+          expoPushToken: member.user.expoPushToken,
+        });
+      }
       recipients = [...byId.values()];
+    } else if (isGuildChannelKey(channelKey)) {
+      const game = gameOfChannelKey(channelKey);
+      const [rosterMembers, guildMembers] = await Promise.all([
+        this.prisma.membership.findMany({
+          where: { orgId, game, userId: { not: senderId } },
+          include: { user: { select: { expoPushToken: true } } },
+        }),
+        this.prisma.guildMembership.findMany({
+          where: { orgId, game, userId: { not: senderId } },
+          include: { user: { select: { expoPushToken: true } } },
+        }),
+      ]);
+      const byId = new Map<
+        string,
+        { userId: string; expoPushToken: string | null }
+      >();
+      for (const member of guildMembers) {
+        byId.set(member.userId, {
+          userId: member.userId,
+          expoPushToken: member.user.expoPushToken,
+        });
+      }
+      for (const member of rosterMembers) {
+        byId.set(member.userId, {
+          userId: member.userId,
+          expoPushToken: member.user.expoPushToken,
+        });
+      }
+      recipients = [...byId.values()];
+    } else if (isTeamChannelKey(channelKey)) {
+      const game = gameOfChannelKey(channelKey);
+      const rosterMembers = await this.prisma.membership.findMany({
+        where: { orgId, game, userId: { not: senderId } },
+        include: { user: { select: { expoPushToken: true } } },
+      });
+      recipients = rosterMembers.map((member) => ({
+        userId: member.userId,
+        expoPushToken: member.user.expoPushToken,
+      }));
     } else if (channelKey.startsWith('dm:')) {
       const peerId = this.parseDmPeer(channelKey, senderId);
       if (peerId) {
@@ -1784,6 +1985,8 @@ export class ChatService {
       } else {
         recipients = [];
       }
+    } else {
+      recipients = [];
     }
 
     const messages: PushMessage[] = [];
@@ -1796,21 +1999,21 @@ export class ChatService {
       const pushTokens = this.pushNotifications.tokensFor(m.expoPushToken);
       if (pushTokens.length === 0) continue;
       let cutoff: Date | undefined;
-      if (channelKey === ORG_CHANNEL || channelKey === GUILD_CHANNEL) {
-        const seat =
-          channelKey === ORG_CHANNEL
-            ? await this.prisma.membership.findFirst({
-                where: { userId: m.userId, orgId },
-                select: { createdAt: true },
-              })
-            : ((await this.prisma.guildMembership.findFirst({
-                where: { userId: m.userId, orgId },
-                select: { createdAt: true },
-              })) ??
-              (await this.prisma.membership.findFirst({
-                where: { userId: m.userId, orgId },
-                select: { createdAt: true },
-              })));
+      if (isTeamChannelKey(channelKey) || isGuildChannelKey(channelKey)) {
+        const game = gameOfChannelKey(channelKey);
+        const seat = isTeamChannelKey(channelKey)
+          ? await this.prisma.membership.findFirst({
+              where: { userId: m.userId, orgId, game },
+              select: { createdAt: true },
+            })
+          : ((await this.prisma.guildMembership.findFirst({
+              where: { userId: m.userId, orgId, game },
+              select: { createdAt: true },
+            })) ??
+            (await this.prisma.membership.findFirst({
+              where: { userId: m.userId, orgId, game },
+              select: { createdAt: true },
+            })));
         if (seat) {
           cutoff = await this.historyCutoffFor(
             orgId,
@@ -1852,7 +2055,7 @@ export class ChatService {
           ? stacked.join('\n')
           : isDm
             ? fallbackLine
-            : `${channelKey === GUILD_CHANNEL ? 'Guild' : 'Team'}: ${fallbackLine}`;
+            : `${pushGroupLabel(channelKey)}: ${fallbackLine}`;
       for (const to of pushTokens) {
         messages.push({
           to,

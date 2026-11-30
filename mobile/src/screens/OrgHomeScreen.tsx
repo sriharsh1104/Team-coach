@@ -5,6 +5,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { useAuth } from '../auth/AuthContext';
 import { OrgDetail } from '../api/types';
+import { guildLabelFor } from '../api/profileGames';
 import { MainStackParamList } from '../navigation/types';
 import { useOrgRealtimeOptional } from '../realtime/OrgRealtimeProvider';
 import { Screen } from '../brand/Screen';
@@ -159,9 +160,10 @@ export function OrgHomeScreen({ navigation }: Props) {
     // Games live under Guild so every guild member can play, and every
     // member can open the Guild Roster too — GuildScreen gates the
     // accept/add/remove controls on its own (owner, coach, or leadership).
+    const guildLabel = guildLabelFor(detail?.game ?? 'FREE_FIRE');
     sections.push({
       key: 'guild',
-      label: 'Guild',
+      label: guildLabel,
       split: true,
       collapsedByDefault: true,
       items: [
@@ -169,7 +171,7 @@ export function OrgHomeScreen({ navigation }: Props) {
         achievementsItem(navigation, 'OrgHome'),
         {
           key: 'guildHome',
-          label: 'Guild Roster',
+          label: `${guildLabel} Roster`,
           icon: 'people-outline' as const,
           onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Guild' }),
         },
@@ -192,6 +194,7 @@ export function OrgHomeScreen({ navigation }: Props) {
     isOwner,
     startRecording,
     unreadAnnouncements,
+    detail?.game,
   ]);
 
   return (

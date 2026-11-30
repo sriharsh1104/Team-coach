@@ -24,6 +24,8 @@ import {
 } from '../ui/usePagedSearch';
 import { CopyButton } from './profile/CopyButton';
 import { RoleSelector } from './RoleSelector';
+import { GameSelector } from './GameSelector';
+import { ProfileGameId } from '../api/profileGames';
 import { ChannelAvatar } from './chat/ChannelAvatar';
 import { emitToast } from '../ui/toastBus';
 import { confirmAsync } from '../ui/confirmAsync';
@@ -101,6 +103,21 @@ export function MembersScreen({ navigation }: Props) {
       await load({ force: true });
     } catch (err) {
       emitToast(apiErrorMessage(err, 'Could not change role'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const onChangeGame = async (member: OrgMember, game: ProfileGameId) => {
+    if (game === member.game) return;
+    setBusyId(member.userId);
+    try {
+      await orgApi.changeMemberGame(member.userId, game);
+      emitToast(`${member.name} moved to ${game.replace(/_/g, ' ')}`);
+      await refreshOrg();
+      await load({ force: true });
+    } catch (err) {
+      emitToast(apiErrorMessage(err, 'Could not change game'));
     } finally {
       setBusyId(null);
     }
@@ -286,6 +303,13 @@ export function MembersScreen({ navigation }: Props) {
                 </View>
               </SoftPressable>
               <View style={staticStyles.memberActions}>
+                {canChangeRoles && !item.isOwner ? (
+                  <GameSelector
+                    value={item.game}
+                    memberName={item.name}
+                    onChange={(game) => void onChangeGame(item, game)}
+                  />
+                ) : null}
                 {canChangeRoles && !item.isOwner ? (
                   <RoleSelector
                     value={item.role}

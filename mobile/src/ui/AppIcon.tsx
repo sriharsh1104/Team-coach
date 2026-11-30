@@ -24,6 +24,7 @@ export type AppIconName =
   | 'image-outline'
   | 'images-outline'
   | 'ear'
+  | 'ear-off'
   | 'log-out'
   | 'mic'
   | 'mic-off'
@@ -474,6 +475,13 @@ const ICONS: Record<AppIconName, Renderer> = {
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path d="M6 8.5a6 6 0 1112 0c0 2.5-1.6 3.7-2.8 4.8-1 .9-1.7 1.6-1.7 3.2a2.5 2.5 0 01-5 0" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M9.5 8.5a2.5 2.5 0 015 0c0 1.2-.8 1.8-1.5 2.4" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  ),
+  'ear-off': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 8.5a6 6 0 1112 0c0 2.5-1.6 3.7-2.8 4.8-1 .9-1.7 1.6-1.7 3.2a2.5 2.5 0 01-5 0" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M9.5 8.5a2.5 2.5 0 015 0c0 1.2-.8 1.8-1.5 2.4" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <Line x1="1" y1="1" x2="23" y2="23" stroke={c} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   ),
   'headset-off': (c, s) => (

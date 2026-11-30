@@ -72,6 +72,8 @@ export interface OrgMember {
   avatarUrl: string | null;
   role: MembershipRole | null;
   isOwner: boolean;
+  /** FREE_FIRE | BGMI | … — which game this roster seat is for. */
+  game: string;
   /** Free Fire IGN used to auto-match scoreboard OCR rows. */
   inGameName?: string | null;
   // In-game role tags (IGL/Sniper/...) — separate from the org role above.
@@ -297,6 +299,8 @@ export interface OrgDetail {
   canInviteRoster: boolean;
   myRole: MembershipRole | null;
   isOwner: boolean;
+  /** FREE_FIRE | BGMI | … — which game this org/roster is for. */
+  game: string;
   historyVisibleToNewMembers: boolean;
   /** Free Fire in-game guild ID — editable in Org Settings. */
   freeFireGuildId: string | null;
@@ -348,6 +352,8 @@ export interface GuildDetail {
   /** Guild joins attributed to this user's invite link. */
   myInviteCount: number;
   myGuildRole: GuildRole;
+  /** FREE_FIRE | BGMI | … — which game this guild/clan is for. */
+  game: string;
   onRoster: boolean;
   canManageRoster: boolean;
   achievements: GuildAchievement[];

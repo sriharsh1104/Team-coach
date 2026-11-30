@@ -10,6 +10,7 @@ import { SoftPressable } from '../../ui/SoftPressable';
 import { useTheme } from '../../theme/ThemeContext';
 import { MainStackParamList } from '../../navigation/types';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
+import { isGroupChannelKey } from '../../api/channelKeys';
 
 interface Props {
   channelKey: string;
@@ -33,7 +34,7 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
     channelKey === 'guild' ? 'guild' : channelKey === 'org' ? 'team' : null;
   const voiceRoute =
     channelKey === 'guild' ? 'GuildVoice' : channelKey === 'org' ? 'Voice' : null;
-  const isGroup = channelKey === 'org' || channelKey === 'guild';
+  const isGroup = isGroupChannelKey(channelKey);
 
   useLayoutEffect(() => {
     navigation.setOptions({

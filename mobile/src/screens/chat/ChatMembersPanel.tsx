@@ -16,6 +16,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { SkeletonList } from '../../ui/Skeleton';
 import { ListSearchField } from '../../ui/ListSearchField';
+import { isGuildChannelKey } from '../../api/channelKeys';
 import {
   matchesPersonQuery,
   usePagedSearch,
@@ -84,7 +85,7 @@ export function ChatMembersPanel({
     setError(null);
 
     const load =
-      channelKey === 'guild'
+      isGuildChannelKey(channelKey ?? '')
         ? orgApi.getMyGuild().then((guild): MemberRow[] =>
             guild.members.map((m) => ({
               userId: m.userId,

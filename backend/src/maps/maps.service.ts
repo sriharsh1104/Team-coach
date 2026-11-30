@@ -110,11 +110,16 @@ export class MapsService {
   }
 
   async listCatalog(userId: string) {
-    const membership = await this.prisma.membership.findUnique({
-      where: { userId },
-    });
+    const [membership, guildSeat] = await Promise.all([
+      this.prisma.membership.findUnique({ where: { userId } }),
+      this.prisma.guildMembership.findUnique({ where: { userId } }),
+    ]);
     const canUpload = membership ? this.canManageMaps(membership) : false;
-    const orgId = membership?.orgId;
+    const orgId = membership?.orgId ?? guildSeat?.orgId;
+    // The official catalog (Bermuda, Purgatory, …) is a Free Fire pool —
+    // other games get a blank official catalog until their own catalog
+    // exists; custom maps (owner-uploaded) still work for any game.
+    const viewerGame = membership?.game ?? guildSeat?.game ?? 'FREE_FIRE';
 
     const [overrides, catalogDrops, customMaps] = orgId
       ? await Promise.all([
@@ -123,7 +128,7 @@ export class MapsService {
             where: { orgId, catalogMapId: { not: null } },
           }),
           this.prisma.orgCustomMap.findMany({
-            where: { orgId },
+            where: { orgId, game: viewerGame },
             include: { drops: { orderBy: { createdAt: 'asc' } } },
             orderBy: { createdAt: 'asc' },
           }),
@@ -142,7 +147,8 @@ export class MapsService {
       return this.catalogImageUrl(fallbackPath);
     };
 
-    const catalog = MAPS_CATALOG.map((map) => {
+    const officialMaps = viewerGame === 'FREE_FIRE' ? MAPS_CATALOG : [];
+    const catalog = officialMaps.map((map) => {
       const extras = catalogDrops
         .filter((d) => d.catalogMapId === map.id)
         .map((d) => ({
@@ -258,6 +264,7 @@ export class MapsService {
         theme: input.theme?.trim() || '',
         size: input.size?.trim() || '',
         overviewFileKey: stored.fileKey,
+        game: membership.game,
       },
     });
     return {

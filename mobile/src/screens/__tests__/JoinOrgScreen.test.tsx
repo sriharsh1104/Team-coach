@@ -47,7 +47,10 @@ describe('JoinOrgScreen', () => {
     );
     await pressJoinButton();
 
-    expect(mockedOrgApi.joinGuild).toHaveBeenCalledWith({ orgCode: 'GUILDCOD' });
+    expect(mockedOrgApi.joinGuild).toHaveBeenCalledWith({
+      orgCode: 'GUILDCOD',
+      game: 'FREE_FIRE',
+    });
     expect(setGuild).toHaveBeenCalled();
   });
 
@@ -78,7 +81,10 @@ describe('JoinOrgScreen', () => {
     );
     await pressJoinButton();
 
-    expect(mockedOrgApi.joinOrg).toHaveBeenCalledWith({ rosterCode: 'ROSTER01' });
+    expect(mockedOrgApi.joinOrg).toHaveBeenCalledWith({
+      rosterCode: 'ROSTER01',
+      game: 'FREE_FIRE',
+    });
     expect(setOrg).toHaveBeenCalled();
   });
 
@@ -110,6 +116,7 @@ describe('JoinOrgScreen', () => {
 
     expect(mockedOrgApi.joinOrg).toHaveBeenCalledWith({
       referralToken: 'https://app.test/join/rostertoken?seat=roster',
+      game: 'FREE_FIRE',
     });
   });
 
@@ -138,6 +145,7 @@ describe('JoinOrgScreen', () => {
     await act(async () => {});
     expect(mockedOrgApi.joinOrg).toHaveBeenCalledWith({
       referralToken: '/join/tok123?seat=roster&ref=u1',
+      game: 'FREE_FIRE',
     });
     expect(setOrg).toHaveBeenCalled();
     expect(peekPendingInvite()).toBeNull();

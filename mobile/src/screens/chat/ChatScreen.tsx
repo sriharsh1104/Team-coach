@@ -19,6 +19,12 @@ import { Socket } from 'socket.io-client';
 import { getToken } from '../../storage/tokenStorage';
 import * as chatApi from '../../api/chat';
 import { ReadReceipt, DeliveryReceipt } from '../../api/chat';
+import {
+  ORGANIZATION_CHANNEL,
+  isGroupChannelKey,
+  isGuildChannelKey,
+  isTeamChannelKey,
+} from '../../api/channelKeys';
 import { ChatMessage, ChatReaction, ChatTeammate, UserPresence } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
@@ -88,7 +94,7 @@ export function ChatScreen({
   const { colors } = useTheme();
   const styles = useThemedStyles(chatStyles);
   const { startRecording, pendingShare, clearPendingShare } = useRecording();
-  const isGroup = channelKey === 'org' || channelKey === 'guild';
+  const isGroup = isGroupChannelKey(channelKey);
   // DM channel keys are `dm:{userA}:{userB}` (sorted) — the other id is the peer.
   const dmPeerId = useMemo(() => {
     if (!channelKey.startsWith('dm:') || !user?.id) return null;
@@ -211,8 +217,17 @@ export function ChatScreen({
   }, [scrollToLatest]);
 
   const mentionables = useMemo(() => {
-    if (channelKey === 'guild') return guildMentionables;
-    if (channelKey === 'org') return rosterMentionables;
+    if (channelKey === ORGANIZATION_CHANNEL) {
+      const byId = new Map(
+        [...guildMentionables, ...rosterMentionables].map((m) => [
+          m.userId,
+          m,
+        ]),
+      );
+      return [...byId.values()];
+    }
+    if (isGuildChannelKey(channelKey)) return guildMentionables;
+    if (isTeamChannelKey(channelKey)) return rosterMentionables;
     // DM: only the peer (their channelKey matches this DM room).
     return rosterMentionables.filter((m) => m.channelKey === channelKey);
   }, [channelKey, guildMentionables, rosterMentionables]);

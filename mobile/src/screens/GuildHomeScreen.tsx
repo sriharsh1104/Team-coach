@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { GuildDetail } from '../api/types';
+import { guildLabelFor } from '../api/profileGames';
 import { useAuth } from '../auth/AuthContext';
 import { MainStackParamList } from '../navigation/types';
 import { Screen } from '../brand/Screen';
@@ -60,10 +61,12 @@ export function GuildHomeScreen({ navigation }: Props) {
   const copyGuildCode = async () => {
     if (!detail?.orgCode) return;
     await Clipboard.setStringAsync(detail.orgCode);
-    showToast('Guild code copied');
+    showToast(`${guildLabel} code copied`);
   };
 
   const unreadAnnouncements = useUnreadAnnouncements(menuOpen, 'GuildHome');
+
+  const guildLabel = guildLabelFor(detail?.game ?? 'FREE_FIRE');
 
   const drawerSections = useMemo((): SideDrawerSection[] => {
     return withActiveDrawerItem(
@@ -74,7 +77,7 @@ export function GuildHomeScreen({ navigation }: Props) {
           items: [
             {
               key: 'guildChat',
-              label: 'Guild Chat',
+              label: `${guildLabel} Chat`,
               icon: 'chatbubble-outline' as const,
               // Navigate/pop back to GuildHome (embeds ChatHubScreen) so the
               // system back button can reverse the same path.
@@ -84,7 +87,7 @@ export function GuildHomeScreen({ navigation }: Props) {
         },
         {
           key: 'guild',
-          label: 'Guild',
+          label: guildLabel,
           split: true,
           collapsedByDefault: true,
           items: [
@@ -92,7 +95,7 @@ export function GuildHomeScreen({ navigation }: Props) {
             achievementsItem(navigation, 'GuildHome'),
             {
               key: 'guildHome',
-              label: 'Guild Roster',
+              label: `${guildLabel} Roster`,
               icon: 'people-outline' as const,
               onPress: () =>
                 goToSection(navigation, 'GuildHome', { screen: 'Guild' }),
@@ -111,12 +114,12 @@ export function GuildHomeScreen({ navigation }: Props) {
       ],
       'guildChat',
     );
-  }, [navigation, startRecording, unreadAnnouncements]);
+  }, [navigation, startRecording, unreadAnnouncements, guildLabel]);
 
   return (
     <Screen padBottom={false}>
       <AppShellHeader
-        title={guild?.name ?? detail?.name ?? 'Guild Chat'}
+        title={guild?.name ?? detail?.name ?? `${guildLabel} Chat`}
         showPing
         onMenu={() => setMenuOpen(true)}
         onSettings={() => navigation.navigate('Settings')}
@@ -129,12 +132,12 @@ export function GuildHomeScreen({ navigation }: Props) {
                 <SoftPressable
                   onPress={() => void copyGuildCode()}
                   accessibilityRole="button"
-                  accessibilityLabel="Copy Guild Code"
+                  accessibilityLabel={`Copy ${guildLabel} Code`}
                   hitSlop={6}
                   pressScale={0.97}
                 >
                   <Text style={[styles.guildCode, { color: theme.link }]}>
-                    Guild Code: {detail.orgCode}
+                    {guildLabel} Code: {detail.orgCode}
                   </Text>
                 </SoftPressable>
               ) : null}
@@ -144,7 +147,7 @@ export function GuildHomeScreen({ navigation }: Props) {
               </Text>
             </View>
           ) : (
-            'Guild · Chat'
+            `${guildLabel} · Chat`
           )
         }
       />

@@ -11,7 +11,13 @@ import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
-import { ChatService, GUILD_CHANNEL, ORG_CHANNEL } from './chat.service';
+import {
+  ChatService,
+  ORG_CHANNEL,
+  ORGANIZATION_CHANNEL,
+  guildChannelKeyFor,
+  teamChannelKeyFor,
+} from './chat.service';
 import { ChatPresenceTracker } from './chat-presence.tracker';
 import { SendMessageDto } from './dto/send-message.dto';
 import { DeleteMessagesDto } from './dto/delete-messages.dto';
@@ -110,9 +116,14 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         };
         socket.data = data;
         if (ctx.roster) {
-          await socket.join(this.roomFor(ctx.orgId, ORG_CHANNEL));
+          await socket.join(
+            this.roomFor(ctx.orgId, teamChannelKeyFor(ctx.game)),
+          );
         }
-        await socket.join(this.roomFor(ctx.orgId, GUILD_CHANNEL));
+        await socket.join(this.roomFor(ctx.orgId, guildChannelKeyFor(ctx.game)));
+        // Cross-game common room — every org member joins it regardless of
+        // which game's roster/guild seat they hold.
+        await socket.join(this.roomFor(ctx.orgId, ORGANIZATION_CHANNEL));
         // Personal room: lets a DM recipient's inbox badge update live even
         // when they haven't opened that DM (so aren't in its channel room).
         await socket.join(this.userRoom(user.id));
@@ -187,10 +198,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     lastSeenAt: Date | null,
   ) {
     this.server
-      .to([
-        this.roomFor(orgId, ORG_CHANNEL),
-        this.roomFor(orgId, GUILD_CHANNEL),
-      ])
+      .to(this.roomFor(orgId, ORGANIZATION_CHANNEL))
       .emit('presence:update', {
         userId,
         online,
@@ -415,9 +423,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       ...(clientId ? { clientId } : {}),
     });
 
-    // Also nudge org room so inbox unread badges refresh for group.
-    if (channelKey === ORG_CHANNEL) {
-      this.server.to(this.roomFor(orgId, ORG_CHANNEL)).emit('chat:unread', {
+    // Also nudge the channel's own room so inbox unread badges refresh for
+    // group chats (team, guild/clan, organization); DMs additionally need
+    // the peer's personal room since they may not have the DM room open.
+    if (!channelKey.startsWith('dm:')) {
+      this.server.to(this.roomFor(orgId, channelKey)).emit('chat:unread', {
         channelKey,
       });
     } else {
@@ -540,9 +550,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         this.server
           .to(this.roomFor(r.orgId, r.channelKey))
           .emit('message:new', r.message);
-        if (r.channelKey === ORG_CHANNEL) {
+        if (!r.channelKey.startsWith('dm:')) {
           this.server
-            .to(this.roomFor(r.orgId, ORG_CHANNEL))
+            .to(this.roomFor(r.orgId, r.channelKey))
             .emit('chat:unread', { channelKey: r.channelKey });
         } else {
           const peerId = this.chatService.parseDmPeer(

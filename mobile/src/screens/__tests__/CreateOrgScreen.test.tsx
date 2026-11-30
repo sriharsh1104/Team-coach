@@ -72,6 +72,7 @@ describe('CreateOrgScreen', () => {
     await pressAndSettle('Create Org');
 
     expect(mockedOrgApi.createOrg).toHaveBeenCalledWith('Alpha Squad', {
+      game: 'FREE_FIRE',
       freeFireGuildId: undefined,
     });
     expect(mockedChatApi.uploadChannelAvatar).not.toHaveBeenCalled();
@@ -134,6 +135,7 @@ describe('CreateOrgScreen', () => {
     await pressAndSettle('Create Org');
 
     expect(mockedOrgApi.createOrg).toHaveBeenCalledWith('Alpha Squad', {
+      game: 'FREE_FIRE',
       freeFireGuildId: undefined,
     });
     expect(mockedChatApi.uploadChannelAvatar).toHaveBeenCalledWith('guild', {

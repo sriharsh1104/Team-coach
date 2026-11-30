@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { useAuth } from '../auth/AuthContext';
+import { useTheme } from '../theme/ThemeContext';
 import { OrgSetupStackParamList } from '../navigation/types';
 import { useSharedStyles } from './shared';
 import { FormScreen } from './FormScreen';
@@ -10,6 +11,7 @@ import { ButtonLabel } from '../ui/ButtonLabel';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AuthBackButton } from '../ui/AuthBackButton';
 import { inviteToJoinInput, takePendingInvite, usePendingInvite } from '../invite/inviteLinks';
+import { GAME_OPTIONS, ProfileGameId } from '../api/profileGames';
 
 type Props = NativeStackScreenProps<OrgSetupStackParamList, 'JoinOrg'>;
 
@@ -26,8 +28,10 @@ function isRosterInvite(raw: string): boolean {
 
 export function JoinOrgScreen({ navigation }: Props) {
   const shared = useSharedStyles();
+  const { colors } = useTheme();
   const { setGuild, setOrg, refreshOrg } = useAuth();
   const [orgCode, setOrgCode] = useState('');
+  const [game, setGame] = useState<ProfileGameId>('FREE_FIRE');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const onSubmit = async (override?: string) => {
@@ -42,8 +46,8 @@ export function JoinOrgScreen({ navigation }: Props) {
       if (rosterSeat) {
         const joined = await orgApi.joinOrg(
           looksLikeCode
-            ? { rosterCode: trimmed.toUpperCase() }
-            : { referralToken: trimmed },
+            ? { rosterCode: trimmed.toUpperCase(), game }
+            : { referralToken: trimmed, game },
         );
         setOrg({
           id: joined.id,
@@ -61,6 +65,7 @@ export function JoinOrgScreen({ navigation }: Props) {
         try {
           const joined = await orgApi.joinGuild({
             orgCode: trimmed.toUpperCase(),
+            game,
           });
           setGuild({ id: joined.id, name: joined.name, role: joined.role });
           await refreshOrg();
@@ -71,6 +76,7 @@ export function JoinOrgScreen({ navigation }: Props) {
           if (status !== 404) throw err;
           const joined = await orgApi.joinOrg({
             rosterCode: trimmed.toUpperCase(),
+            game,
           });
           setOrg({
             id: joined.id,
@@ -87,6 +93,7 @@ export function JoinOrgScreen({ navigation }: Props) {
       const joined = await orgApi.joinGuild({
         referralToken: trimmed,
         invitedByUserId,
+        game,
       });
       setGuild({ id: joined.id, name: joined.name, role: joined.role });
       // Confirm /me so RootNavigator leaves OrgChoice for GuildHome.
@@ -135,6 +142,35 @@ export function JoinOrgScreen({ navigation }: Props) {
         value={orgCode}
         onChangeText={setOrgCode}
       />
+      <Text style={{ color: '#9aa0a6', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
+        Joining as
+      </Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        {GAME_OPTIONS.map((opt) => {
+          const active = opt.id === game;
+          return (
+            <SoftPressable
+              key={opt.id}
+              style={{
+                paddingVertical: 8,
+                paddingHorizontal: 14,
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: active ? colors.chrome : colors.border,
+                backgroundColor: active ? colors.chrome : colors.surface,
+              }}
+              onPress={() => setGame(opt.id)}
+              pressScale={0.96}
+              accessibilityRole="button"
+              accessibilityLabel={`Join as ${opt.label}`}
+            >
+              <Text style={{ color: active ? colors.chromeInk : colors.text, fontWeight: '600', fontSize: 14 }}>
+                {opt.label}
+              </Text>
+            </SoftPressable>
+          );
+        })}
+      </View>
       <SoftPressable
         style={[
           shared.button,

@@ -25,6 +25,7 @@ import { CreateAchievementDto } from './dto/create-achievement.dto';
 import { JoinOrgDto } from './dto/join-org.dto';
 import { TransferOwnershipDto } from './dto/transfer-ownership.dto';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto';
+import { UpdateMemberGameDto } from './dto/update-member-game.dto';
 import { RemoveMemberDto } from './dto/remove-member.dto';
 import { AddRosterMemberDto } from './dto/add-roster-member.dto';
 import { SetOwnRosterRoleDto } from './dto/set-own-roster-role.dto';
@@ -195,6 +196,7 @@ export class OrgService {
           },
         });
 
+        const game = dto.game ?? 'FREE_FIRE';
         await tx.membership.create({
           data: {
             userId,
@@ -203,6 +205,7 @@ export class OrgService {
             // default them there instead of leaving the role unset.
             role: dto.role ?? MembershipRole.COACH,
             isOwner: true,
+            game,
           },
         });
         await tx.guildMembership.create({
@@ -210,6 +213,7 @@ export class OrgService {
             userId,
             orgId: createdOrg.id,
             role: GuildRole.LEADER,
+            game,
           },
         });
 
@@ -275,6 +279,7 @@ export class OrgService {
           const currentCount = await tx.membership.count({
             where: {
               orgId: membership.orgId,
+              game: membership.game,
               role,
               userId: { not: userId },
             },
@@ -343,13 +348,17 @@ export class OrgService {
 
     // Joiners never pick their own elevated role — always PLAYER.
     const role = MembershipRole.PLAYER;
+    // An existing guild seat (same org, confirmed above) pins the game — a
+    // roster seat must match it, never a separately chosen dto.game, or the
+    // two seats end up on different games for the same person.
+    const game = existingGuild ? existingGuild.game : (dto.game ?? 'FREE_FIRE');
 
     try {
       await this.prisma.$transaction(async (tx) => {
         await this.lockOrgRoster(tx, org.id);
         const cap = ROLE_CAPS[role]!;
         const currentCount = await tx.membership.count({
-          where: { orgId: org.id, role },
+          where: { orgId: org.id, game, role },
         });
         if (currentCount >= cap) {
           throw new ConflictException(
@@ -358,11 +367,11 @@ export class OrgService {
         }
 
         await tx.membership.create({
-          data: { userId, orgId: org.id, role },
+          data: { userId, orgId: org.id, role, game },
         });
         if (!existingGuild) {
           await tx.guildMembership.create({
-            data: { userId, orgId: org.id, role: GuildRole.MEMBER },
+            data: { userId, orgId: org.id, role: GuildRole.MEMBER, game },
           });
         }
       });
@@ -377,15 +386,20 @@ export class OrgService {
   async getMyOrgWithMembers(userId: string) {
     const membership = await this.prisma.membership.findFirst({
       where: { userId },
-      include: {
-        org: {
-          include: { memberships: { include: { user: true } } },
-        },
-      },
+      include: { org: true },
     });
     if (!membership) {
       throw new NotFoundException('You are not part of an org yet');
     }
+    // The owner coordinates across every game under their org and sees
+    // everyone; everyone else only sees their own game's roster.
+    const rosterMembers = await this.prisma.membership.findMany({
+      where: {
+        orgId: membership.orgId,
+        ...(membership.isOwner ? {} : { game: membership.game }),
+      },
+      include: { user: true },
+    });
 
     // Roster invites / codes are owner-only. Coaches manage day-to-day play;
     // joining still works via the code or invite link the owner shared.
@@ -407,15 +421,17 @@ export class OrgService {
       canInviteRoster,
       myRole: membership.role,
       isOwner: membership.isOwner,
+      game: membership.game,
       historyVisibleToNewMembers: membership.org.historyVisibleToNewMembers,
       freeFireGuildId: membership.org.freeFireGuildId ?? null,
-      members: membership.org.memberships.map((m) => ({
+      members: rosterMembers.map((m) => ({
         userId: m.user.id,
         name: m.user.name,
         email: m.user.email,
         avatarUrl: m.user.avatarUrl,
         role: m.role,
         isOwner: m.isOwner,
+        game: m.game,
         // Used by scoreboard OCR to match Free Fire IGNs (e.g. SES-SRI).
         inGameName: m.user.inGameName,
         // In-game role tags (IGL/Sniper/...), separate from the org role above.
@@ -612,6 +628,7 @@ export class OrgService {
         const currentCount = await tx.membership.count({
           where: {
             orgId: current.orgId,
+            game: target.game,
             role: dto.role,
             // Don't count the target against the new role's cap — they're
             // leaving their old seat.
@@ -636,6 +653,88 @@ export class OrgService {
       userId: target.userId,
       role: dto.role,
     };
+  }
+
+  /**
+   * Owner-only — moving someone to a different game. Members never choose
+   * this themselves (set once at join time); only the org owner can move a
+   * seat afterward, and it re-pins both the roster and guild seat together
+   * so the two never drift onto different games for the same person.
+   */
+  async changeMemberGame(currentUserId: string, dto: UpdateMemberGameDto) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) {
+      throw new NotFoundException('You are not part of an org yet');
+    }
+    if (!current.isOwner) {
+      throw new ForbiddenException(
+        'Only the org owner can change a member’s game',
+      );
+    }
+
+    const [target, targetGuild] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId: dto.targetUserId, orgId: current.orgId },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId: dto.targetUserId, orgId: current.orgId },
+      }),
+    ]);
+    if (!target && !targetGuild) {
+      throw new NotFoundException('That user is not a member of your org');
+    }
+    if (target?.isOwner) {
+      throw new ForbiddenException(
+        'Transfer ownership before moving the owner to another game',
+      );
+    }
+    if (
+      (target?.game ?? targetGuild?.game) === dto.game &&
+      (!target || !targetGuild || target.game === targetGuild.game)
+    ) {
+      return { userId: dto.targetUserId, game: dto.game };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockOrgRoster(tx, current.orgId);
+      if (target && target.role) {
+        const cap = ROLE_CAPS[target.role];
+        if (cap !== undefined) {
+          const currentCount = await tx.membership.count({
+            where: {
+              orgId: current.orgId,
+              game: dto.game,
+              role: target.role,
+              userId: { not: target.userId },
+            },
+          });
+          if (currentCount >= cap) {
+            throw new ConflictException(
+              `That game's roster already has the maximum of ${cap} ${target.role.toLowerCase()}(s)`,
+            );
+          }
+        }
+      }
+
+      if (target) {
+        await tx.membership.update({
+          where: { id: target.id },
+          data: { game: dto.game },
+        });
+      }
+      if (targetGuild) {
+        await tx.guildMembership.update({
+          where: { id: targetGuild.id },
+          data: { game: dto.game },
+        });
+      }
+    });
+
+    this.notifyMembersChanged(current.orgId);
+    this.notifyMembershipChanged(dto.targetUserId, current.orgId);
+    return { userId: dto.targetUserId, game: dto.game };
   }
 
   async transferOwnership(currentUserId: string, dto: TransferOwnershipDto) {
@@ -910,7 +1009,7 @@ export class OrgService {
   }
 
   /** Ask an org's leadership to let you into their guild. */
-  async requestGuildJoin(userId: string, orgId: string) {
+  async requestGuildJoin(userId: string, orgId: string, game = 'FREE_FIRE') {
     const [guild, roster, org, user] = await Promise.all([
       this.prisma.guildMembership.findFirst({ where: { userId } }),
       this.prisma.membership.findFirst({ where: { userId } }),
@@ -943,11 +1042,12 @@ export class OrgService {
     // the inbox never shows the same person twice.
     await this.prisma.guildJoinRequest.upsert({
       where: { userId_orgId: { userId, orgId } },
-      create: { userId, orgId, status: GuildJoinRequestStatus.PENDING },
+      create: { userId, orgId, status: GuildJoinRequestStatus.PENDING, game },
       update: {
         status: GuildJoinRequestStatus.PENDING,
         decidedAt: null,
         decidedById: null,
+        game,
       },
     });
     this.realtime.publish(orgId, 'members.changed');
@@ -1053,6 +1153,7 @@ export class OrgService {
         userId: true,
         orgId: true,
         status: true,
+        game: true,
         org: { select: { name: true } },
       },
     });
@@ -1116,6 +1217,7 @@ export class OrgService {
           userId: request.userId,
           orgId: request.orgId,
           role: GuildRole.MEMBER,
+          game: request.game,
         },
       }),
       this.prisma.guildJoinRequest.update({
@@ -1193,6 +1295,11 @@ export class OrgService {
       userId,
     );
 
+    // An existing roster seat (same org, confirmed above) pins the game —
+    // the new guild seat must match it, never a separately chosen
+    // dto.game, or the two seats end up on different games for one person.
+    const game = roster ? roster.game : (dto.game ?? 'FREE_FIRE');
+
     try {
       const created = await this.prisma.guildMembership.create({
         data: {
@@ -1200,6 +1307,7 @@ export class OrgService {
           orgId: org.id,
           role: GuildRole.MEMBER,
           invitedByUserId,
+          game,
         },
       });
       // They got in with a code while other owners still had their request
@@ -1255,6 +1363,7 @@ export class OrgService {
           userId,
           orgId: roster.orgId,
           role: roster.isOwner ? GuildRole.LEADER : GuildRole.MEMBER,
+          game: roster.game,
         },
         include: { org: true },
       });
@@ -1269,9 +1378,13 @@ export class OrgService {
     }
 
     const orgId = guild.orgId;
+    // The owner coordinates across every game under their org and sees
+    // everyone; everyone else only sees their own game's members.
+    const viewerGame = roster?.game ?? guild.game;
+    const gameScope = roster?.isOwner ? {} : { game: viewerGame };
     const [rosterMembers, guildMembers, achievements] = await Promise.all([
       this.prisma.membership.findMany({
-        where: { orgId },
+        where: { orgId, ...gameScope },
         include: {
           user: {
             select: { id: true, name: true, email: true, inGameName: true },
@@ -1280,7 +1393,7 @@ export class OrgService {
         orderBy: { createdAt: 'asc' },
       }),
       this.prisma.guildMembership.findMany({
-        where: { orgId },
+        where: { orgId, ...gameScope },
         include: {
           user: {
             select: {
@@ -1325,6 +1438,7 @@ export class OrgService {
       }),
       myInviteCount,
       myGuildRole: guild.role,
+      game: viewerGame,
       onRoster: !!roster,
       canManageRoster: canManage,
       achievements: await Promise.all(
@@ -1384,7 +1498,11 @@ export class OrgService {
         const cap = ROLE_CAPS[dto.role];
         if (cap !== undefined) {
           const currentCount = await tx.membership.count({
-            where: { orgId: actor.orgId, role: dto.role },
+            where: {
+              orgId: actor.orgId,
+              game: guildSeat.game,
+              role: dto.role,
+            },
           });
           if (currentCount >= cap) {
             throw new ConflictException(
@@ -1398,6 +1516,7 @@ export class OrgService {
             userId: dto.targetUserId,
             orgId: actor.orgId,
             role: dto.role,
+            game: guildSeat.game,
           },
         });
       });

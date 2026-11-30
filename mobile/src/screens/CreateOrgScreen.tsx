@@ -26,6 +26,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
+import { GAME_OPTIONS, ProfileGameId } from '../api/profileGames';
 
 /** Same key ChatService.GUILD_CHANNEL — guild chat photo doubles as org logo. */
 const GUILD_CHANNEL = 'guild';
@@ -52,6 +53,7 @@ export function CreateOrgScreen({ navigation }: Props) {
   const { setOrg } = useAuth();
   const styles = useThemedStyles(createOrgStyles);
   const [name, setName] = useState('');
+  const [game, setGame] = useState<ProfileGameId>('FREE_FIRE');
   const [freeFireGuildId, setFreeFireGuildId] = useState('');
   const [logo, setLogo] = useState<LogoPick | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,7 +84,9 @@ export function CreateOrgScreen({ navigation }: Props) {
     setIsSubmitting(true);
     try {
       const org = await orgApi.createOrg(name.trim(), {
-        freeFireGuildId: freeFireGuildId.trim() || undefined,
+        game,
+        freeFireGuildId:
+          game === 'FREE_FIRE' ? freeFireGuildId.trim() || undefined : undefined,
       });
       if (logo) {
         try {
@@ -170,15 +174,45 @@ export function CreateOrgScreen({ navigation }: Props) {
         value={name}
         onChangeText={setName}
       />
-      <TextInput
-        style={shared.input}
-        placeholder="Free Fire guild ID (optional)"
-        placeholderTextColor={colors.textDim}
-        value={freeFireGuildId}
-        onChangeText={(t) => setFreeFireGuildId(t.replace(/\D/g, ''))}
-        keyboardType="number-pad"
-        accessibilityLabel="Free Fire guild ID, optional"
-      />
+      <Text style={styles.gameLabel}>Game</Text>
+      <View style={styles.gameRow}>
+        {GAME_OPTIONS.map((opt) => {
+          const active = opt.id === game;
+          return (
+            <SoftPressable
+              key={opt.id}
+              style={[
+                styles.gameChip,
+                active && { backgroundColor: colors.chrome, borderColor: colors.chrome },
+              ]}
+              onPress={() => setGame(opt.id)}
+              pressScale={0.96}
+              accessibilityRole="button"
+              accessibilityLabel={`${opt.label} org`}
+            >
+              <Text
+                style={[
+                  styles.gameChipText,
+                  active && { color: colors.chromeInk },
+                ]}
+              >
+                {opt.label}
+              </Text>
+            </SoftPressable>
+          );
+        })}
+      </View>
+      {game === 'FREE_FIRE' ? (
+        <TextInput
+          style={shared.input}
+          placeholder="Free Fire guild ID (optional)"
+          placeholderTextColor={colors.textDim}
+          value={freeFireGuildId}
+          onChangeText={(t) => setFreeFireGuildId(t.replace(/\D/g, ''))}
+          keyboardType="number-pad"
+          accessibilityLabel="Free Fire guild ID, optional"
+        />
+      ) : null}
       <SoftPressable
         style={[
           shared.button,
@@ -251,6 +285,32 @@ const staticStyles = StyleSheet.create({
 /** Theme-dependent — rebuilt live by useThemedStyles() on every theme change. */
 function createOrgStyles(c: ThemeColors) {
   return {
+    gameLabel: {
+      color: c.textDim,
+      fontSize: 11,
+      fontWeight: '800' as const,
+      letterSpacing: 1,
+      textTransform: 'uppercase' as const,
+      marginTop: 4,
+    },
+    gameRow: {
+      flexDirection: 'row' as const,
+      flexWrap: 'wrap' as const,
+      gap: 8,
+    },
+    gameChip: {
+      paddingVertical: 8,
+      paddingHorizontal: 14,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+    },
+    gameChipText: {
+      color: c.text,
+      fontWeight: '600' as const,
+      fontSize: 14,
+    },
     logoPicker: {
       alignItems: 'center' as const,
       marginBottom: 8,

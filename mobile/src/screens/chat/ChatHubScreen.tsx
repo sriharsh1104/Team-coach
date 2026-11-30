@@ -28,6 +28,11 @@ import { ChatScreen } from './ChatScreen';
 import { ChatMediaModal } from './ChatMediaModal';
 import { ChatMembersPanel } from './ChatMembersPanel';
 import { ChatMemberProfilePanel } from './ChatMemberProfilePanel';
+import {
+  ORGANIZATION_CHANNEL,
+  isGuildChannelKey,
+  isTeamChannelKey,
+} from '../../api/channelKeys';
 import { subscribeOpenChat } from '../../notifications/openChatChannel';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
@@ -360,11 +365,13 @@ export function ChatHubScreen({ onLoadError }: Props) {
           channelKey: req.channelKey,
           title:
             req.title ||
-            (req.channelKey === 'guild'
-              ? 'Guild Chat'
-              : req.channelKey === 'org'
-                ? 'Team Chat'
-                : 'Chat'),
+            (req.channelKey === ORGANIZATION_CHANNEL
+              ? 'Organization Chat'
+              : isGuildChannelKey(req.channelKey)
+                ? 'Guild Chat'
+                : isTeamChannelKey(req.channelKey)
+                  ? 'Team Chat'
+                  : 'Chat'),
           type: isDm ? 'DM' : 'ORG',
           peerUserId: req.senderId ?? null,
         });

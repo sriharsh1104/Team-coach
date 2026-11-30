@@ -8,11 +8,18 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { MembershipRole } from '@prisma/client';
+import { GAME_IDS, GameId } from '../../users/game-profiles';
 
 export class CreateOrgDto {
   @IsString()
   @MinLength(2)
   name: string;
+
+  // Which game this org's founding roster/guild is for. Omit for the
+  // original Free Fire behavior.
+  @IsOptional()
+  @IsIn(GAME_IDS)
+  game?: GameId;
 
   // Optional override — org.service.ts defaults the owner to COACH when
   // this isn't sent.

@@ -1153,7 +1153,7 @@ function VoiceChannelBody({
                 }
               >
                 <AppIcon
-                  name={voice.isDeafened ? 'volume-mute' : 'volume-high'}
+                  name={voice.isDeafened ? 'ear-off' : 'ear'}
                   size={22}
                   color="#fff"
                 />
