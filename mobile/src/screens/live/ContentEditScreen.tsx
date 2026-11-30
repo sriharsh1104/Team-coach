@@ -31,33 +31,31 @@ import {
 } from './VideoCompressModal';
 import { TrimmedVideo, VideoTrimModal } from './VideoTrimModal';
 
-type Shot = {
-  uri: string;
-  width?: number;
-  height?: number;
-  durationMs?: number;
-};
-
-type Preview =
+type Media =
   | { kind: 'image'; uri: string; width: number; height: number }
-  | { kind: 'video'; uri: string; label: string };
+  | {
+      kind: 'video';
+      uri: string;
+      width?: number;
+      height?: number;
+      durationMs?: number;
+    };
+
+type Tool = 'crop' | 'resize' | 'trim' | 'compress';
 
 /**
  * Streaming & Content Tools → Editing.
- * Images: crop / flip / rotate / resize.
- * Video: in-app trim + compress (native module / compressor).
+ * Select a photo or video once, then apply tools to it — crop, resize,
+ * trim, compress, in any order — and save the result when done.
  */
 export function ContentEditScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [busy, setBusy] = useState(false);
-  const [cropShot, setCropShot] = useState<Shot | null>(null);
-  const [resizeShot, setResizeShot] = useState<Shot | null>(null);
-  const [trimShot, setTrimShot] = useState<Shot | null>(null);
-  const [compressShot, setCompressShot] = useState<Shot | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [media, setMedia] = useState<Media | null>(null);
+  const [activeTool, setActiveTool] = useState<Tool | null>(null);
 
-  const pickImage = async (mode: 'crop' | 'resize') => {
+  const pickMedia = async () => {
     setBusy(true);
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -66,94 +64,81 @@ export function ContentEditScreen() {
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ImagePicker.MediaTypeOptions.All,
         quality: 1,
         allowsEditing: false,
         exif: false,
       });
       if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
-      const shot: Shot = {
-        uri: asset.uri,
-        width: asset.width,
-        height: asset.height,
-      };
-      if (mode === 'crop') setCropShot(shot);
-      else setResizeShot(shot);
-    } catch {
-      emitToast('Could not open the photo picker');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pickVideo = async (mode: 'trim' | 'compress') => {
-    setBusy(true);
-    try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        emitToast('Photo library permission is required');
-        return;
+      if (asset.type === 'video') {
+        setMedia({
+          kind: 'video',
+          uri: asset.uri,
+          width: asset.width,
+          height: asset.height,
+          // expo-image-picker documents duration in seconds.
+          durationMs:
+            typeof asset.duration === 'number' && asset.duration > 0
+              ? Math.round(asset.duration * 1000)
+              : undefined,
+        });
+      } else {
+        setMedia({
+          kind: 'image',
+          uri: asset.uri,
+          width: asset.width ?? 0,
+          height: asset.height ?? 0,
+        });
       }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        allowsEditing: false,
-        quality: 1,
-      });
-      if (result.canceled || !result.assets[0]) return;
-      const asset = result.assets[0];
-      const shot: Shot = {
-        uri: asset.uri,
-        width: asset.width,
-        height: asset.height,
-        // expo-image-picker documents duration in seconds.
-        durationMs:
-          typeof asset.duration === 'number' && asset.duration > 0
-            ? Math.round(asset.duration * 1000)
-            : undefined,
-      };
-      if (mode === 'trim') setTrimShot(shot);
-      else setCompressShot(shot);
+      setActiveTool(null);
     } catch {
-      emitToast('Could not open the video picker');
+      emitToast('Could not open the media picker');
     } finally {
       setBusy(false);
     }
   };
 
-  const finishImage = async (
-    result: CroppedImage | ResizedImage,
-    label: string,
-  ) => {
-    setCropShot(null);
-    setResizeShot(null);
-    setPreview({
+  const applyImage = (result: CroppedImage | ResizedImage) => {
+    setActiveTool(null);
+    setMedia({
       kind: 'image',
       uri: result.uri,
       width: result.width,
       height: result.height,
     });
-    const saved = await saveToGallery(result.uri);
-    emitToast(
-      saved
-        ? `${label} saved to your gallery`
-        : `${label} ready — could not save to gallery`,
-    );
   };
 
-  const finishVideo = async (
-    result: TrimmedVideo | CompressedVideo,
-    label: string,
-  ) => {
-    setTrimShot(null);
-    setCompressShot(null);
-    setPreview({ kind: 'video', uri: result.uri, label });
-    const saved = await saveToGallery(result.uri);
-    emitToast(
-      saved
-        ? `${label} saved to your gallery`
-        : `${label} ready — could not save to gallery`,
-    );
+  const applyVideo = (result: TrimmedVideo | CompressedVideo) => {
+    setActiveTool(null);
+    setMedia((prev) => ({
+      kind: 'video',
+      uri: result.uri,
+      width: prev?.kind === 'video' ? prev.width : undefined,
+      height: prev?.kind === 'video' ? prev.height : undefined,
+      durationMs:
+        'durationMs' in result
+          ? result.durationMs
+          : prev?.kind === 'video'
+            ? prev.durationMs
+            : undefined,
+    }));
+  };
+
+  const startOver = () => {
+    setActiveTool(null);
+    setMedia(null);
+  };
+
+  const saveAndFinish = async () => {
+    if (!media) return;
+    setBusy(true);
+    try {
+      const saved = await saveToGallery(media.uri);
+      emitToast(saved ? 'Saved to your gallery' : 'Could not save to gallery');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -161,140 +146,170 @@ export function ContentEditScreen() {
       <ScrollView contentContainerStyle={styles.wrap}>
         <Text style={styles.title}>Editing</Text>
         <Text style={styles.body}>
-          Crop, flip, rotate, and resize photos. Trim and compress videos
-          in-app.
+          Select a photo or video, then crop, resize, trim, or compress it —
+          apply as many tools as you like, then save.
         </Text>
 
-        <Text style={styles.section}>Images</Text>
+        {!media ? (
+          <SoftPressable
+            style={styles.uploadCard}
+            onPress={() => void pickMedia()}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Select photo or video"
+          >
+            <View style={styles.cardIcon}>
+              <AppIcon
+                name="cloud-upload-outline"
+                size={22}
+                color={colors.chromeInk}
+              />
+            </View>
+            <View style={styles.cardBody}>
+              <Text style={styles.cardTitle}>Select Photo or Video</Text>
+              <Text style={styles.cardSub}>
+                Pick media from your library to start editing
+              </Text>
+            </View>
+          </SoftPressable>
+        ) : (
+          <>
+            <View style={styles.previewCard}>
+              <Text style={styles.previewLabel}>Working Copy</Text>
+              {media.kind === 'image' ? (
+                <Image
+                  source={{ uri: media.uri }}
+                  style={styles.previewImage}
+                  resizeMode="contain"
+                  accessibilityLabel="Selected image"
+                />
+              ) : (
+                <Video
+                  source={{ uri: media.uri }}
+                  style={styles.previewImage}
+                  resizeMode={ResizeMode.CONTAIN}
+                  useNativeControls
+                  shouldPlay={false}
+                />
+              )}
+            </View>
 
-        <ToolCard
-          icon="images-outline"
-          title="Crop & Adjust"
-          subtitle="Free · 1:1 · 4:5 · 9:16 · 4:3 · 16:9 — rotate & flip"
-          onPress={() => void pickImage('crop')}
-          disabled={busy}
-          colors={colors}
-          styles={styles}
-        />
+            <Text style={styles.section}>Tools</Text>
+            <View style={styles.iconRow}>
+              {media.kind === 'image' ? (
+                <>
+                  <ToolIcon
+                    icon="images-outline"
+                    label="Crop"
+                    onPress={() => setActiveTool('crop')}
+                    disabled={busy}
+                    colors={colors}
+                    styles={styles}
+                  />
+                  <ToolIcon
+                    icon="expand"
+                    label="Resize"
+                    onPress={() => setActiveTool('resize')}
+                    disabled={busy}
+                    colors={colors}
+                    styles={styles}
+                  />
+                </>
+              ) : (
+                <>
+                  <ToolIcon
+                    icon="videocam-outline"
+                    label="Trim"
+                    onPress={() => setActiveTool('trim')}
+                    disabled={busy}
+                    colors={colors}
+                    styles={styles}
+                  />
+                  <ToolIcon
+                    icon="contract"
+                    label="Compress"
+                    onPress={() => setActiveTool('compress')}
+                    disabled={busy}
+                    colors={colors}
+                    styles={styles}
+                  />
+                </>
+              )}
+              <ToolIcon
+                icon="refresh"
+                label="New"
+                onPress={startOver}
+                disabled={busy}
+                colors={colors}
+                styles={styles}
+              />
+            </View>
 
-        <ToolCard
-          icon="expand"
-          title="Resize Image"
-          subtitle="Cap export width at 1920 · 1080 · 720"
-          onPress={() => void pickImage('resize')}
-          disabled={busy}
-          colors={colors}
-          styles={styles}
-        />
-
-        <Text style={styles.section}>Video</Text>
-
-        <ToolCard
-          icon="videocam-outline"
-          title="Trim Video"
-          subtitle="Drag start & end, preview the clip, then save"
-          onPress={() => void pickVideo('trim')}
-          disabled={busy}
-          colors={colors}
-          styles={styles}
-        />
-
-        <ToolCard
-          icon="contract"
-          title="Compress Video"
-          subtitle="Cap long edge at 1080 · 720 · 480 for smaller files"
-          onPress={() => void pickVideo('compress')}
-          disabled={busy}
-          colors={colors}
-          styles={styles}
-        />
-
-        {busy ? (
-          <ActivityIndicator color={colors.chrome} style={styles.spinner} />
-        ) : null}
-
-        {preview?.kind === 'image' ? (
-          <View style={styles.previewCard}>
-            <Text style={styles.previewLabel}>Last Edit</Text>
-            <Image
-              source={{ uri: preview.uri }}
-              style={styles.previewImage}
-              resizeMode="contain"
-              accessibilityLabel="Edited preview"
-            />
-            <Text style={styles.previewMeta}>
-              {preview.width}×{preview.height}
-            </Text>
-            <Pressable onPress={() => setPreview(null)} hitSlop={8}>
-              <Text style={styles.clearPreview}>Clear Preview</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {preview?.kind === 'video' ? (
-          <View style={styles.previewCard}>
-            <Text style={styles.previewLabel}>Last Edit</Text>
-            <Video
-              source={{ uri: preview.uri }}
-              style={styles.previewImage}
-              resizeMode={ResizeMode.CONTAIN}
-              useNativeControls
-              shouldPlay={false}
-            />
-            <Text style={styles.previewMeta}>{preview.label}</Text>
-            <Pressable onPress={() => setPreview(null)} hitSlop={8}>
-              <Text style={styles.clearPreview}>Clear Preview</Text>
-            </Pressable>
-          </View>
-        ) : null}
+            {busy ? (
+              <ActivityIndicator color={colors.chrome} style={styles.spinner} />
+            ) : (
+              <Pressable
+                style={styles.saveButton}
+                onPress={() => void saveAndFinish()}
+                accessibilityRole="button"
+                accessibilityLabel="Save to gallery"
+              >
+                <AppIcon name="checkmark" size={18} color={colors.chromeInk} />
+                <Text style={styles.saveButtonText}>Save</Text>
+              </Pressable>
+            )}
+          </>
+        )}
       </ScrollView>
 
       <ImageCropModal
-        uri={cropShot?.uri ?? null}
-        width={cropShot?.width}
-        height={cropShot?.height}
-        doneLabel="Save"
-        failToast="Could not crop that photo — saving the original."
-        onCancel={() => setCropShot(null)}
-        onDone={(result) => void finishImage(result, 'Edited image')}
+        uri={media?.kind === 'image' && activeTool === 'crop' ? media.uri : null}
+        width={media?.kind === 'image' ? media.width : undefined}
+        height={media?.kind === 'image' ? media.height : undefined}
+        doneLabel="Apply"
+        failToast="Could not crop that photo — keeping the original."
+        onCancel={() => setActiveTool(null)}
+        onDone={applyImage}
       />
 
       <ImageResizeModal
-        uri={resizeShot?.uri ?? null}
-        width={resizeShot?.width}
-        height={resizeShot?.height}
-        onCancel={() => setResizeShot(null)}
-        onDone={(result) => void finishImage(result, 'Resized image')}
+        uri={
+          media?.kind === 'image' && activeTool === 'resize' ? media.uri : null
+        }
+        width={media?.kind === 'image' ? media.width : undefined}
+        height={media?.kind === 'image' ? media.height : undefined}
+        onCancel={() => setActiveTool(null)}
+        onDone={applyImage}
       />
 
       <VideoTrimModal
-        uri={trimShot?.uri ?? null}
-        durationMs={trimShot?.durationMs}
-        onCancel={() => setTrimShot(null)}
-        onDone={(result) => void finishVideo(result, 'Trimmed video')}
+        uri={media?.kind === 'video' && activeTool === 'trim' ? media.uri : null}
+        durationMs={media?.kind === 'video' ? media.durationMs : undefined}
+        onCancel={() => setActiveTool(null)}
+        onDone={applyVideo}
       />
 
       <VideoCompressModal
-        uri={compressShot?.uri ?? null}
-        onCancel={() => setCompressShot(null)}
-        onDone={(result) => void finishVideo(result, 'Compressed video')}
+        uri={
+          media?.kind === 'video' && activeTool === 'compress' ? media.uri : null
+        }
+        onCancel={() => setActiveTool(null)}
+        onDone={applyVideo}
       />
     </Screen>
   );
 }
 
-function ToolCard({
+function ToolIcon({
   icon,
-  title,
-  subtitle,
+  label,
   onPress,
   disabled,
   colors,
   styles,
 }: {
   icon: AppIconName;
-  title: string;
-  subtitle: string;
+  label: string;
   onPress: () => void;
   disabled: boolean;
   colors: ThemeColors;
@@ -302,20 +317,16 @@ function ToolCard({
 }) {
   return (
     <SoftPressable
-      style={styles.card}
+      style={styles.iconButton}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={label}
     >
-      <View style={styles.cardIcon}>
-        <AppIcon name={icon} size={22} color={colors.chromeInk} />
+      <View style={styles.iconCircle}>
+        <AppIcon name={icon} size={20} color={colors.chromeInk} />
       </View>
-      <View style={styles.cardBody}>
-        <Text style={styles.cardTitle}>{title}</Text>
-        <Text style={styles.cardSub}>{subtitle}</Text>
-      </View>
-      <Text style={styles.chevron}>›</Text>
+      <Text style={styles.iconLabel}>{label}</Text>
     </SoftPressable>
   );
 }
@@ -355,7 +366,7 @@ function makeStyles(c: ThemeColors) {
       marginTop: 8,
       marginBottom: -2,
     },
-    card: {
+    uploadCard: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       gap: 12,
@@ -384,14 +395,49 @@ function makeStyles(c: ThemeColors) {
       fontSize: 13,
       lineHeight: 18,
     },
-    chevron: {
-      color: c.textDim,
-      fontSize: 24,
-      fontWeight: '300' as const,
+    iconRow: {
+      flexDirection: 'row' as const,
+      flexWrap: 'wrap' as const,
+      gap: 16,
+    },
+    iconButton: {
+      alignItems: 'center' as const,
+      gap: 6,
+      width: 68,
+    },
+    iconCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      backgroundColor: c.chrome,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    iconLabel: {
+      color: c.textMuted,
+      fontSize: 12,
+      fontWeight: '600' as const,
+      textAlign: 'center' as const,
+    },
+    saveButton: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      gap: 8,
+      marginTop: 8,
+      padding: 14,
+      borderRadius: 14,
+      backgroundColor: c.chrome,
+    },
+    saveButtonText: {
+      color: c.chromeInk,
+      fontSize: 16,
+      fontWeight: '700' as const,
     },
     spinner: { marginTop: 8 },
     previewCard: {
-      marginTop: 8,
       gap: 10,
       padding: 14,
       borderRadius: 14,
@@ -411,17 +457,6 @@ function makeStyles(c: ThemeColors) {
       height: 220,
       borderRadius: 10,
       backgroundColor: c.bg,
-    },
-    previewMeta: {
-      color: c.textMuted,
-      fontSize: 13,
-      fontWeight: '600' as const,
-    },
-    clearPreview: {
-      color: c.link,
-      fontSize: 14,
-      fontWeight: '600' as const,
-      alignSelf: 'flex-start' as const,
     },
   };
 }
