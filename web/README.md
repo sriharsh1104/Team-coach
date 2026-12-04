@@ -65,7 +65,13 @@ Root Directory = `web`, Build = `npm run build`, Output = `dist`.
 
 ## APK link
 
-Put the file at `public/downloads/sacred-esports.apk`, or set `VITE_APK_URL` to a hosted URL.
+Default download points at GitHub Releases:
+
+`https://github.com/sriharsh1104/Team-coach/releases/latest/download/SacredTeamCoach.apk`
+
+Upload the built APK to that release with the exact name `SacredTeamCoach.apk`.
+Override with `VITE_APK_URL` if you host it elsewhere (or drop a file at
+`public/downloads/` and point the env at that path).
 
 ## Desktop app (Linux / Windows)
 

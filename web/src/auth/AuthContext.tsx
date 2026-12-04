@@ -13,6 +13,7 @@ import {
   EmailVerificationChallengeResponse,
   GuildSummary,
   OrgSummary,
+  PendingOrgCreation,
   TwoFactorChallengeResponse,
 } from '../api/types';
 
@@ -36,6 +37,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   org: OrgSummary | null;
   guild: GuildSummary | null;
+  pendingOrgCreation: PendingOrgCreation | null;
   signup: (
     email: string,
     password: string,
@@ -67,6 +69,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   setOrg: (org: OrgSummary) => void;
   setGuild: (guild: GuildSummary) => void;
+  setPendingOrgCreation: (pending: PendingOrgCreation | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -76,6 +79,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [org, setOrgState] = useState<OrgSummary | null>(null);
   const [guild, setGuildState] = useState<GuildSummary | null>(null);
+  const [pendingOrgCreation, setPendingOrgCreationState] =
+    useState<PendingOrgCreation | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -89,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(toAuthUser(me));
         setOrgState(me.org);
         setGuildState(me.guild);
+        setPendingOrgCreationState(me.pendingOrgCreation ?? null);
       } catch {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
       } finally {
@@ -102,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(response.user);
     setOrgState(response.org);
     setGuildState(response.guild);
+    setPendingOrgCreationState(null);
   }, []);
 
   const signup = useCallback(
@@ -171,12 +178,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setOrgState(null);
     setGuildState(null);
+    setPendingOrgCreationState(null);
   }, []);
 
   const refreshOrg = useCallback(async () => {
     const me = await authApi.me();
     setOrgState(me.org);
     setGuildState(me.guild);
+    setPendingOrgCreationState(me.pendingOrgCreation ?? null);
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -184,15 +193,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(toAuthUser(me));
     setOrgState(me.org);
     setGuildState(me.guild);
+    setPendingOrgCreationState(me.pendingOrgCreation ?? null);
   }, []);
 
   const setOrg = useCallback((next: OrgSummary) => {
     setOrgState(next);
+    setPendingOrgCreationState(null);
   }, []);
 
   const setGuild = useCallback((next: GuildSummary) => {
     setGuildState(next);
   }, []);
+
+  const setPendingOrgCreation = useCallback(
+    (pending: PendingOrgCreation | null) => {
+      setPendingOrgCreationState(pending);
+    },
+    [],
+  );
 
   return (
     <AuthContext.Provider
@@ -201,6 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         org,
         guild,
+        pendingOrgCreation,
         signup,
         completeEmailVerification,
         resendEmailVerification,
@@ -213,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
         setOrg,
         setGuild,
+        setPendingOrgCreation,
       }}
     >
       {children}

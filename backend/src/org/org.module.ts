@@ -9,5 +9,6 @@ import { AuthModule } from '../auth/auth.module';
   imports: [MediaModule, AuthModule],
   providers: [OrgService, PushNotificationService],
   controllers: [OrgController],
+  exports: [OrgService],
 })
 export class OrgModule {}

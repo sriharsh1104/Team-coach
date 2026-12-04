@@ -19,21 +19,32 @@ function pick(charset: string): string {
 
 /**
  * Google-signup password emailed in plaintext to brand-new accounts.
- * Exactly 8 chars (max), with ≥1 uppercase, ≥1 digit, ≥1 special, plus
- * lowercase so it always satisfies PASSWORD_REGEX for later email login.
+ * Exactly 8 chars, with ≥1 uppercase, ≥1 lowercase, ≥1 digit, ≥1 special
+ * so it always satisfies PASSWORD_REGEX for later email login.
  */
 export function generateRandomPassword(_length = 8): string {
   const size = 8;
-  const chars = [pick(UPPER), pick(DIGITS), pick(SPECIAL)];
-  while (chars.length < size) {
-    chars.push(pick(LOWER));
-  }
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    // One of each required class first, then fill — never skip a class.
+    const chars = [
+      pick(UPPER),
+      pick(LOWER),
+      pick(DIGITS),
+      pick(SPECIAL),
+    ];
+    while (chars.length < size) {
+      chars.push(pick(LOWER));
+    }
 
-  // Fisher-Yates so required classes aren't always in fixed positions.
-  for (let i = chars.length - 1; i > 0; i -= 1) {
-    const j = randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
+    // Fisher-Yates so required classes aren't always in fixed positions.
+    for (let i = chars.length - 1; i > 0; i -= 1) {
+      const j = randomInt(i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
 
-  return chars.join('');
+    const password = chars.join('');
+    if (PASSWORD_REGEX.test(password)) return password;
+  }
+  // Statistically unreachable with the construction above.
+  throw new Error('Could not generate a password that meets complexity rules');
 }

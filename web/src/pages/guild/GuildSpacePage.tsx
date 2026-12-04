@@ -61,11 +61,28 @@ function personLabel(name: string, inGameName: string | null) {
 }
 
 export function GuildSpacePage() {
-  const { user, org, guild, setOrg, setGuild } = useAuth();
+  const {
+    user,
+    org,
+    guild,
+    setOrg,
+    setGuild,
+    pendingOrgCreation,
+    setPendingOrgCreation,
+    refreshUser,
+  } = useAuth();
   if (!user) return null;
   if (org && !org.isOwner) return <Navigate to="/app" replace />;
   if (!guild && !org) {
-    return <GuildSetup setOrg={setOrg} setGuild={setGuild} />;
+    return (
+      <GuildSetup
+        setOrg={setOrg}
+        setGuild={setGuild}
+        pendingOrgCreation={pendingOrgCreation}
+        setPendingOrgCreation={setPendingOrgCreation}
+        refreshUser={refreshUser}
+      />
+    );
   }
   return <GuildHome />;
 }
@@ -73,6 +90,9 @@ export function GuildSpacePage() {
 function GuildSetup({
   setOrg,
   setGuild,
+  pendingOrgCreation,
+  setPendingOrgCreation,
+  refreshUser,
 }: {
   setOrg: (org: {
     id: string;
@@ -81,8 +101,13 @@ function GuildSetup({
     isOwner: boolean;
   }) => void;
   setGuild: (guild: { id: string; name: string; role: GuildRole }) => void;
+  pendingOrgCreation: ReturnType<typeof useAuth>['pendingOrgCreation'];
+  setPendingOrgCreation: ReturnType<typeof useAuth>['setPendingOrgCreation'];
+  refreshUser: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<'choice' | 'create' | 'join'>('choice');
+  const [mode, setMode] = useState<'choice' | 'create' | 'join'>(
+    pendingOrgCreation ? 'create' : 'choice',
+  );
   const [name, setName] = useState('');
   const [freeFireGuildId, setFreeFireGuildId] = useState('');
   const [orgCode, setOrgCode] = useState('');
@@ -97,6 +122,17 @@ function GuildSetup({
       const created = await orgApi.createOrg(name.trim(), {
         freeFireGuildId: freeFireGuildId.trim() || undefined,
       });
+      if (orgApi.isOrgCreationPending(created)) {
+        setPendingOrgCreation({
+          id: created.id,
+          name: created.name,
+          game: created.game,
+          freeFireGuildId: created.freeFireGuildId,
+          status: created.status,
+          createdAt: created.createdAt,
+        });
+        return;
+      }
       setOrg({
         id: created.id,
         name: created.name,
@@ -173,12 +209,33 @@ function GuildSetup({
           </form>
         ) : null}
 
-        {mode === 'create' ? (
+        {mode === 'create' && pendingOrgCreation ? (
+          <>
+            <h1 className="brand">Request pending</h1>
+            <p className="auth-sub">
+              “{pendingOrgCreation.name}” was sent to a platform admin. If they
+              approve, your org goes live. If they reject, this account will be
+              banned.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void refreshUser().finally(() => setBusy(false));
+              }}
+            >
+              {busy ? 'Checking…' : 'Check status'}
+            </button>
+          </>
+        ) : null}
+
+        {mode === 'create' && !pendingOrgCreation ? (
           <form onSubmit={onCreate}>
             <h1 className="brand">Create Org</h1>
             <p className="auth-sub">
-              You become the owner. Next you&apos;ll fill in your profile. A
-              coach can be you or someone else — that choice is optional.
+              Submit for admin approval. After approval you become the owner.
             </p>
             <div className="field">
               <label htmlFor="new-org-name">Org name</label>
@@ -204,7 +261,7 @@ function GuildSetup({
             </div>
             {error ? <p className="error">{error}</p> : null}
             <button className="btn btn-primary" type="submit" disabled={busy}>
-              Create org
+              Request org
             </button>
             <p className="auth-footer">
               <button type="button" className="btn btn-ghost" onClick={() => setMode('choice')}>
@@ -215,7 +272,15 @@ function GuildSetup({
         ) : null}
       </div>
       {busy ? (
-        <SesLoader label={mode === 'join' ? 'Joining guild' : 'Creating org'} />
+        <SesLoader
+          label={
+            mode === 'join'
+              ? 'Joining guild'
+              : pendingOrgCreation
+                ? 'Checking'
+                : 'Submitting request'
+          }
+        />
       ) : null}
     </div>
   );

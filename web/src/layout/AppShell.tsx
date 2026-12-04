@@ -3,13 +3,15 @@ import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import * as announcementsApi from '../api/announcements';
 import { ANNOUNCEMENTS_READ_EVENT } from '../pages/AnnouncementsPage';
 import { useAuth } from '../auth/AuthContext';
+import { isDesktopApp } from '../lib/platform';
 import { AccountMenu } from './AccountMenu';
 import { RouteTransition } from '../ui/RouteTransition';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
 
-const ROSTER_NAV: NavItem[] = [
+const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app', label: 'Chats', end: true },
+  { to: '/app/voice', label: 'Team Voice' },
   { to: '/app/members', label: 'Roster' },
   { to: '/app/media', label: 'Media' },
   { to: '/app/tournament-records', label: 'Records' },
@@ -31,6 +33,14 @@ export function AppShell() {
   const showGuild = !!guild && (!org || org.isOwner);
   const isAdmin = !!user?.isPlatformAdmin;
   const inAGuild = !!org || !!guild;
+  const desktop = isDesktopApp();
+  const rosterNav: NavItem[] = desktop
+    ? [
+        ...ROSTER_NAV_BASE.slice(0, 2),
+        { to: '/app/go-live', label: 'Go Live' },
+        ...ROSTER_NAV_BASE.slice(2),
+      ]
+    : ROSTER_NAV_BASE;
   const unreadAnnouncements = useUnreadAnnouncements(
     inAGuild,
     location.pathname,
@@ -74,6 +84,11 @@ export function AppShell() {
     ...(showGuild ? guildNav : []),
     ...(inAGuild
       ? [
+          { to: '/guild/voice', label: 'Guild Voice' },
+          // Guild-only desktop users still need Go Live (no /app roster nav).
+          ...(desktop && !showRoster
+            ? [{ to: '/app/go-live', label: 'Go Live' }]
+            : []),
           {
             to: '/announcements',
             label: 'Announcements',
@@ -103,7 +118,7 @@ export function AppShell() {
           <div className="sidebar-label">Esports Arena</div>
         ) : null}
         {showRoster
-          ? ROSTER_NAV.map((item) => (
+          ? rosterNav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

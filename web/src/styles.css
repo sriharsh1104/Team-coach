@@ -5457,3 +5457,110 @@ button.linkish:hover {
     justify-content: center;
   }
 }
+
+/* ---- Desktop / web voice (mediasoup, same rooms as mobile) ---- */
+.voice-page .voice-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.voice-page .voice-header h1 {
+  margin-bottom: 0.25rem;
+}
+
+.voice-actions,
+.voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.voice-controls {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.voice-roster h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0.75rem;
+}
+
+.voice-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.voice-person {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.voice-person.speaking {
+  border-color: var(--chrome, #3d8bfd);
+}
+
+.voice-person.you {
+  opacity: 0.95;
+}
+
+.voice-person-meta {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.voice-host-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.voice-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.voice-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--chrome, #333);
+  color: var(--chrome-ink, #fff);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* ---- Desktop Go Live (Tauri + ffmpeg) ---- */
+.go-live-page .go-live-platforms,
+.go-live-page .go-live-edit-tabs,
+.go-live-page .go-live-quality {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.go-live-page .go-live-quality {
+  align-items: center;
+}
+
+.go-live-page .go-live-presets {
+  margin-top: 1.5rem;
+}

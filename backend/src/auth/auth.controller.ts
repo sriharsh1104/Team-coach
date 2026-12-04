@@ -304,6 +304,18 @@ export class AuthController {
       where: { id: currentUser.userId },
     });
     const session = await this.authService.currentSession(currentUser.userId);
+    const pendingOrgCreation = await this.prisma.orgCreationRequest.findFirst({
+      where: { userId: currentUser.userId, status: 'PENDING' },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        game: true,
+        freeFireGuildId: true,
+        status: true,
+        createdAt: true,
+      },
+    });
 
     return {
       id: user.id,
@@ -321,6 +333,7 @@ export class AuthController {
       recoveryEmailVerified: !!user.recoveryEmailVerifiedAt,
       org: session.org,
       guild: session.guild,
+      pendingOrgCreation,
     };
   }
 }

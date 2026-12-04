@@ -339,7 +339,12 @@ export function ChatSettingsSheet({
                       <Text style={staticStyles.avatarPlaceholder}>📷</Text>
                     )}
                   </View>
-                  <Text style={styles.rowLabel}>Change group photo</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Change group photo</Text>
+                    <Text style={styles.rowHint}>
+                      Applies to Team, Guild, and Organization chat
+                    </Text>
+                  </View>
                 </Pressable>
               </>
             ) : null}
@@ -427,6 +432,7 @@ function chatSettingsStyles(c: ThemeColors) {
       marginBottom: 8,
     },
     rowLabel: { color: c.text, fontSize: 15, fontWeight: '600' as const },
+    rowHint: { color: c.textMuted, fontSize: 12, marginTop: 2 },
     actionBtn: {
       width: 44,
       height: 44,

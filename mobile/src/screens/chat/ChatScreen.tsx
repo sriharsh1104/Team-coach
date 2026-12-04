@@ -138,7 +138,11 @@ export function ChatScreen({
   const [guildMentionables, setGuildMentionables] = useState<ChatTeammate[]>(
     [],
   );
-  const [isConnected, setIsConnected] = useState(false);
+  // Prefer the already-warm shared socket so we don't flash "Connecting…"
+  // while history loads (WhatsApp-style: messages first, live layer silent).
+  const [isConnected, setIsConnected] = useState(() =>
+    chatApi.isChatSocketConnected(),
+  );
   // Why the live socket isn't up (shown under "Connecting…" so it's diagnosable).
   const [connectError, setConnectError] = useState<string | null>(null);
   const [showAttach, setShowAttach] = useState(false);
@@ -346,7 +350,10 @@ export function ChatScreen({
       setListReady(true);
     };
 
-    (async () => {
+    setIsConnected(chatApi.isChatSocketConnected());
+    setConnectError(null);
+
+    const loadHistory = async () => {
       try {
         const history = await chatApi.getChatHistory(channelKey, undefined, {
           starredOnly,
@@ -364,15 +371,19 @@ export function ChatScreen({
       } catch {
         /* keep empty — still reveal */
       }
-      if (cancelled) return;
-      // inverted list already shows newest at the bottom — no scroll-to-end flash.
-      revealList();
+      if (!cancelled) {
+        // inverted list already shows newest at the bottom — no scroll-to-end flash.
+        revealList();
+      }
+    };
 
+    const attachSocket = async () => {
       const token = await getToken();
       if (!token || cancelled) return;
 
       // Shared app socket: attach our listeners, detach them on unmount.
       const socket = chatApi.connectChatSocket(token);
+      if (cancelled) return;
       socketRef.current = socket;
       const listen = (event: string, handler: (...args: any[]) => void) => {
         socket.on(event, handler);
@@ -399,7 +410,6 @@ export function ChatScreen({
         }
       };
 
-      // Usually already connected (shared socket) — no "Connecting…" flash.
       setIsConnected(socket.connected);
       if (socket.connected) joinChannel();
 
@@ -547,7 +557,11 @@ export function ChatScreen({
           setPeerPresence({ online: payload.online, lastSeenAt: payload.lastSeenAt });
         },
       );
-    })();
+    };
+
+    // History + socket in parallel — don't block the live layer on HTTP.
+    void loadHistory();
+    void attachSocket();
 
     return () => {
       cancelled = true;
@@ -2093,7 +2107,7 @@ export function ChatScreen({
           />
         )}
       />
-      {!isConnected && (
+      {listReady && !isConnected && (
         <Text style={styles.connecting}>
           {connectError ? `Connecting… (${connectError})` : 'Connecting…'}
         </Text>

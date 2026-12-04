@@ -41,6 +41,16 @@ export interface GuildSummary {
   role: GuildRole;
 }
 
+/** Queued create — platform admin must approve before the org exists. */
+export interface PendingOrgCreation {
+  id: string;
+  name: string;
+  game: string;
+  freeFireGuildId: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  createdAt: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   user: AuthUser;

@@ -3,6 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import * as authApi from '../api/auth';
 import { PasswordField } from '../auth/PasswordField';
 import { emailCompact } from '../auth/emailCompact';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_ERROR,
+  PASSWORD_RULES_HINT,
+} from '../auth/passwordRules';
 import { SesLoader } from '../ui/SesLoader';
 
 const OTP_LENGTH = 6;
@@ -41,6 +46,10 @@ export function ResetPasswordPage() {
     const otp = code.replace(/\s/g, '');
     if (otp.length !== OTP_LENGTH) {
       setError('Enter the full code');
+      return;
+    }
+    if (!isStrongPassword(newPassword)) {
+      setError(PASSWORD_RULES_ERROR);
       return;
     }
     setPending('reset');
@@ -110,9 +119,14 @@ export function ResetPasswordPage() {
           minLength={8}
           required
         />
+        <p className="muted">{PASSWORD_RULES_HINT}</p>
         {error ? <p className="error">{error}</p> : null}
         {info ? <p className="muted">{info}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={pending !== null}>
+        <button
+          className="btn btn-primary"
+          type="submit"
+          disabled={pending !== null || !isStrongPassword(newPassword)}
+        >
           Reset password
         </button>
         <button

@@ -79,14 +79,21 @@ export function getHealthToday(day = localDay()) {
     .then((res) => res.data);
 }
 
-export function upsertHealthDay(body: {
-  day: string;
-  steps: number;
-  heartPoints?: number;
-  source?: string;
-}) {
+export function upsertHealthDay(
+  body: {
+    day: string;
+    steps: number;
+    heartPoints?: number;
+    source?: string;
+  },
+  opts?: { quiet?: boolean },
+) {
   return apiClient
-    .put<HealthToday>('/tracker/health/day', body)
+    .put<HealthToday>('/tracker/health/day', body, {
+      ...(opts?.quiet
+        ? ({ skipErrorToast: true, skipLoader: true } as Record<string, unknown>)
+        : {}),
+    })
     .then((res) => res.data);
 }
 

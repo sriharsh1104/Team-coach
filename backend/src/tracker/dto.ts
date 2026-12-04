@@ -87,9 +87,10 @@ export class UpsertHealthDayDto {
   @Max(10000)
   heartPoints?: number;
 
+  /** Phone install id — enables multi-device merge when set. */
   @IsOptional()
   @IsString()
-  @MaxLength(40)
+  @MaxLength(64)
   source?: string;
 }
 

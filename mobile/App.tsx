@@ -29,6 +29,7 @@ import { warmUpServer } from './src/perf/serverWarmup';
 import { OfflineBanner } from './src/ui/OfflineBanner';
 import { hydrateQueryCache } from './src/api/queryCache';
 import { hydrateNavPersist } from './src/navigation/navPersist';
+import { startStepSyncOnAppActive } from './src/tracker/syncSteps';
 
 // Catch roster/guild invite links from the very start (even while signed out).
 installInviteLinkListener();
@@ -48,6 +49,11 @@ void hydrateNavPersist();
 function AuthenticatedEffects() {
   useServerWakePing();
   useChatSocketSession();
+  const { user } = useAuth();
+  useEffect(() => {
+    if (!user) return;
+    return startStepSyncOnAppActive();
+  }, [user]);
   return null;
 }
 

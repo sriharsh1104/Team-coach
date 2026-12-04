@@ -32,11 +32,7 @@ import {
   readPhoneTodaySteps,
   requestActivityRecognition,
 } from '../../tracker/phoneSteps';
-import {
-  getPrimaryStepDevice,
-  getStepDeviceId,
-  setPrimaryStepDevice,
-} from '../../tracker/stepDevice';
+import { getStepDeviceId } from '../../tracker/stepDevice';
 import { HealthHistoryPanel } from './HealthHistoryPanel';
 
 const BADGE_MILESTONES: { value: number; label: string }[] = [
@@ -101,7 +97,6 @@ export function HealthScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [enablingPhone, setEnablingPhone] = useState(false);
-  const [isPrimary, setIsPrimary] = useState<boolean | null>(null);
   const [badges, setBadges] = useState<StepBadge[]>([]);
   const [stepGoalInput, setStepGoalInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
@@ -129,30 +124,18 @@ export function HealthScreen() {
     }
 
     try {
-      const deviceId = await getStepDeviceId();
-      let primary = await getPrimaryStepDevice();
       let today: HealthToday;
 
-      if (steps != null && primary !== false) {
-        if (primary == null) {
-          // First run on this phone: become primary only if no other phone
-          // is already syncing this account's steps today, so a second
-          // login doesn't silently clobber the first phone's count.
-          const existing = await getHealthToday(day);
-          primary = !existing.source || existing.source === deviceId;
-          await setPrimaryStepDevice(primary);
-        }
-        if (primary) {
-          setSyncing(true);
-          today = await upsertHealthDay({ day, steps, source: deviceId });
-        } else {
-          today = await getHealthToday(day);
-        }
+      if (steps != null) {
+        setSyncing(true);
+        const deviceId = await getStepDeviceId();
+        // Every phone reports its own today total; backend merges (sum when
+        // walks differ, ~max when both phones were in the same pocket).
+        today = await upsertHealthDay({ day, steps, source: deviceId });
       } else {
         today = await getHealthToday(day);
       }
 
-      setIsPrimary(primary);
       setData(today);
       setGoalsInitialized((already) => {
         if (already) return already;
@@ -167,12 +150,6 @@ export function HealthScreen() {
       setLoading(false);
     }
   }, []);
-
-  const makeThisPrimary = async () => {
-    await setPrimaryStepDevice(true);
-    setLoading(true);
-    await refresh();
-  };
 
   const saveGoals = async () => {
     const stepGoal = Number(stepGoalInput);
@@ -308,34 +285,9 @@ export function HealthScreen() {
               size={14}
               color={colors.textMuted}
             />
-            <Text style={styles.readyText}>Synced from phone step sensor</Text>
-          </View>
-        )}
-
-        {isPrimary === false && (
-          <View style={styles.banner}>
-            <View style={styles.bannerHeaderRow}>
-              <AppIcon
-                name="information-circle-outline"
-                size={18}
-                color={colors.text}
-              />
-              <Text style={styles.bannerTitle}>
-                Steps syncing from another phone
-              </Text>
-            </View>
-            <Text style={styles.bannerBody}>
-              Iss account ke steps abhi ek doosre phone se sync ho rahe hain,
-              isliye is phone ke steps count nahi ho rahe (taaki total double
-              ya overwrite na ho). Agar aaj se yahi phone primary rakhna hai,
-              toh neeche switch kar do.
+            <Text style={styles.readyText}>
+              Phone sensor — multi-device totals merge on your account
             </Text>
-            <SoftPressable
-              style={styles.bannerBtn}
-              onPress={() => void makeThisPrimary()}
-            >
-              <Text style={styles.bannerBtnText}>Make This Phone Primary</Text>
-            </SoftPressable>
           </View>
         )}
 

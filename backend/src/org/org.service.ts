@@ -11,6 +11,7 @@ import {
   GuildJoinRequestStatus,
   GuildRole,
   MembershipRole,
+  OrgCreationRequestStatus,
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -169,17 +170,63 @@ export class OrgService {
     this.realtime.publishToUser(userId, 'membership.changed', orgId);
   }
 
+  /**
+   * Public create entry. Production queues a platform-admin approval request.
+   * E2E keeps the old immediate create unless FORCE_ORG_CREATE_APPROVAL=1 so
+   * the hundreds of suite fixtures don't each need an admin approve step.
+   */
+  async submitOrgCreate(userId: string, dto: CreateOrgDto) {
+    const requireApproval =
+      process.env.NODE_ENV !== 'test' ||
+      process.env.FORCE_ORG_CREATE_APPROVAL === '1';
+    if (requireApproval) {
+      return this.requestOrgCreation(userId, dto);
+    }
+    return this.createOrg(userId, dto);
+  }
+
+  /** Queue a new org for platform-admin approval (does not create Org yet). */
+  async requestOrgCreation(userId: string, dto: CreateOrgDto) {
+    await this.assertUserHasNoOrg(userId);
+    await this.assertNoPendingOrgCreation(userId);
+
+    const name = dto.name.trim();
+    await this.assertOrgNameAvailable(name);
+
+    const freeFireGuildId = normalizeFreeFireGuildId(dto.freeFireGuildId);
+    const game = dto.game ?? 'FREE_FIRE';
+
+    const request = await this.prisma.orgCreationRequest.create({
+      data: {
+        userId,
+        name,
+        game,
+        freeFireGuildId,
+        role: dto.role ?? null,
+        status: OrgCreationRequestStatus.PENDING,
+      },
+    });
+
+    return this.toOrgCreationRequestResponse(request);
+  }
+
+  async getMyOrgCreationRequest(userId: string) {
+    const request = await this.prisma.orgCreationRequest.findFirst({
+      where: { userId, status: OrgCreationRequestStatus.PENDING },
+      orderBy: { createdAt: 'desc' },
+    });
+    return request ? this.toOrgCreationRequestResponse(request) : null;
+  }
+
+  /**
+   * Immediate create (owner + LEADER). Used by admin approve and by e2e when
+   * the approval gate is off.
+   */
   async createOrg(userId: string, dto: CreateOrgDto) {
     await this.assertUserHasNoOrg(userId);
 
     const name = dto.name.trim();
-    const existingName = await this.prisma.org.findFirst({
-      where: { name: { equals: name, mode: 'insensitive' } },
-      select: { id: true },
-    });
-    if (existingName) {
-      throw new ConflictException('An org with that name already exists');
-    }
+    await this.assertOrgNameAvailable(name);
 
     const freeFireGuildId = normalizeFreeFireGuildId(dto.freeFireGuildId);
 
@@ -220,7 +267,7 @@ export class OrgService {
         return createdOrg;
       });
 
-      return this.toOrgResponse(org, dto.role ?? null, true);
+      return this.toOrgResponse(org, dto.role ?? MembershipRole.COACH, true);
     } catch (err) {
       // Race on name, or vanishingly rare orgCode collision.
       if (
@@ -251,6 +298,174 @@ export class OrgService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Platform-admin approve: create the org from a pending request, mark the
+   * request APPROVED, and ping the requester so the app picks up the seat.
+   */
+  async approveOrgCreationRequest(adminUserId: string, requestId: string) {
+    const request = await this.prisma.orgCreationRequest.findUnique({
+      where: { id: requestId },
+    });
+    if (!request) throw new NotFoundException('Org creation request not found');
+    if (request.status !== OrgCreationRequestStatus.PENDING) {
+      throw new ConflictException('That request has already been decided');
+    }
+
+    const org = await this.createOrg(request.userId, {
+      name: request.name,
+      game: request.game as CreateOrgDto['game'],
+      role: request.role ?? MembershipRole.COACH,
+      freeFireGuildId: request.freeFireGuildId ?? undefined,
+    });
+
+    await this.prisma.orgCreationRequest.update({
+      where: { id: request.id },
+      data: {
+        status: OrgCreationRequestStatus.APPROVED,
+        decidedAt: new Date(),
+        decidedById: adminUserId,
+        createdOrgId: org.id,
+      },
+    });
+
+    this.notifyMembershipChanged(request.userId, org.id);
+    return org;
+  }
+
+  /**
+   * Platform-admin reject: mark REJECTED and block the requester's account.
+   */
+  async rejectOrgCreationRequest(
+    adminUserId: string,
+    requestId: string,
+    reason?: string,
+  ) {
+    const request = await this.prisma.orgCreationRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        user: {
+          select: { id: true, email: true, isPlatformAdmin: true },
+        },
+      },
+    });
+    if (!request) throw new NotFoundException('Org creation request not found');
+    if (request.status !== OrgCreationRequestStatus.PENDING) {
+      throw new ConflictException('That request has already been decided');
+    }
+    if (request.userId === adminUserId) {
+      throw new BadRequestException('You cannot reject your own request');
+    }
+    if (request.user.isPlatformAdmin) {
+      throw new ForbiddenException(
+        'Cannot reject a request from another platform admin',
+      );
+    }
+
+    const rejectReason =
+      reason?.trim() || 'Org creation request was rejected by an admin';
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.orgCreationRequest.update({
+        where: { id: request.id },
+        data: {
+          status: OrgCreationRequestStatus.REJECTED,
+          decidedAt: new Date(),
+          decidedById: adminUserId,
+          rejectReason,
+        },
+      });
+      await tx.user.update({
+        where: { id: request.userId },
+        data: {
+          blockedAt: new Date(),
+          blockedReason: rejectReason,
+          tokenVersion: { increment: 1 },
+        },
+      });
+    });
+
+    return {
+      id: request.id,
+      status: OrgCreationRequestStatus.REJECTED,
+      userId: request.userId,
+      blocked: true,
+      rejectReason,
+    };
+  }
+
+  private async assertOrgNameAvailable(name: string) {
+    const existingName = await this.prisma.org.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existingName) {
+      throw new ConflictException('An org with that name already exists');
+    }
+
+    const pendingName = await this.prisma.orgCreationRequest.findFirst({
+      where: {
+        status: OrgCreationRequestStatus.PENDING,
+        name: { equals: name, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (pendingName) {
+      throw new ConflictException(
+        'An org creation request with that name is already pending',
+      );
+    }
+  }
+
+  private async assertNoPendingOrgCreation(userId: string) {
+    const pending = await this.prisma.orgCreationRequest.findFirst({
+      where: { userId, status: OrgCreationRequestStatus.PENDING },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new ConflictException(
+        'You already have a pending org creation request awaiting admin approval',
+      );
+    }
+  }
+
+  /** Joining elsewhere withdraws a waiting create — no ban. */
+  private async cancelPendingOrgCreation(userId: string) {
+    await this.prisma.orgCreationRequest.updateMany({
+      where: { userId, status: OrgCreationRequestStatus.PENDING },
+      data: {
+        status: OrgCreationRequestStatus.CANCELLED,
+        decidedAt: new Date(),
+        rejectReason: 'Cancelled — joined another org or guild',
+      },
+    });
+  }
+
+  private toOrgCreationRequestResponse(request: {
+    id: string;
+    name: string;
+    game: string;
+    freeFireGuildId: string | null;
+    role: MembershipRole | null;
+    status: OrgCreationRequestStatus;
+    createdAt: Date;
+    decidedAt: Date | null;
+    rejectReason: string | null;
+  }) {
+    return {
+      id: request.id,
+      name: request.name,
+      game: request.game,
+      freeFireGuildId: request.freeFireGuildId,
+      role: request.role,
+      status: request.status,
+      createdAt: request.createdAt,
+      decidedAt: request.decidedAt,
+      rejectReason: request.rejectReason,
+      // Clients key off this to show the "waiting for admin" screen.
+      pending: request.status === OrgCreationRequestStatus.PENDING,
+    };
   }
 
   async setOwnRosterRole(userId: string, dto: SetOwnRosterRoleDto) {
@@ -380,6 +595,7 @@ export class OrgService {
     }
 
     this.notifyMembersChanged(org.id);
+    await this.cancelPendingOrgCreation(userId);
     return this.toOrgResponse(org, role, false);
   }
 
@@ -1243,6 +1459,7 @@ export class OrgService {
 
     this.notifyMembersChanged(request.orgId);
     this.notifyMembershipChanged(request.userId, request.orgId);
+    await this.cancelPendingOrgCreation(request.userId);
     await this.notifyJoinRequestDecided(request.userId, request.org.name, true);
     return { status: GuildJoinRequestStatus.ACCEPTED, orgId: request.orgId };
   }
@@ -1320,6 +1537,7 @@ export class OrgService {
           decidedAt: new Date(),
         },
       });
+      await this.cancelPendingOrgCreation(userId);
       this.notifyMembersChanged(org.id);
       this.notifyMembershipChanged(userId, org.id);
       return { id: org.id, name: org.name, role: created.role };

@@ -12,6 +12,7 @@ import {
   AdminDirectVoiceUser,
   AdminHealth,
   AdminMember,
+  AdminOrgCreationRequest,
   AdminOrgDetail,
   AdminOrgRow,
   AdminOverview,
@@ -36,10 +37,11 @@ const SEARCH_DEBOUNCE_MS = 300;
 /** Same green the voice UI uses for "connected" — there is no theme token. */
 const HEALTHY = '#22c55e';
 
-type Tab = 'overview' | 'guilds' | 'voice' | 'health';
+type Tab = 'overview' | 'creates' | 'guilds' | 'voice' | 'health';
 
 const TABS = [
   { value: 'overview' as const, label: 'Overview' },
+  { value: 'creates' as const, label: 'Creates' },
   { value: 'guilds' as const, label: 'Guilds' },
   { value: 'voice' as const, label: 'Voice' },
   { value: 'health' as const, label: 'Health' },
@@ -71,6 +73,10 @@ export function AdminScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminOrgDetail | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [orgCreates, setOrgCreates] = useState<AdminOrgCreationRequest[] | null>(
+    null,
+  );
+  const [createBusyId, setCreateBusyId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   // Read inside load() so changing the query doesn't rebuild the pull-to-
@@ -89,6 +95,9 @@ export function AdminScreen() {
     adminApi
       .listDirectVoiceUsers()
       .then(setVoiceUsers, () => setVoiceUsers(null));
+    adminApi
+      .listOrgCreationRequests({ status: 'PENDING', take: PAGE_SIZE })
+      .then((res) => setOrgCreates(res.requests), () => setOrgCreates([]));
   }, []);
 
   const load = useCallback(async () => {
@@ -255,6 +264,50 @@ export function AdminScreen() {
     [health],
   );
 
+  const decideOrgCreate = useCallback(
+    async (request: AdminOrgCreationRequest, action: 'approve' | 'reject') => {
+      setCreateBusyId(request.id);
+      try {
+        if (action === 'approve') {
+          const ok = await confirmAsync(
+            `Approve ${request.name}?`,
+            `Creates the org for ${request.user.email} and makes them owner.`,
+            'Approve',
+          );
+          if (!ok) return;
+          await adminApi.approveOrgCreation(request.id);
+          emitToast(`Approved ${request.name}`);
+        } else {
+          const ok = await confirmAsync(
+            `Reject ${request.name}?`,
+            `Bans ${request.user.email}. They cannot sign in until unblocked.`,
+            'Reject & ban',
+          );
+          if (!ok) return;
+          await adminApi.rejectOrgCreation(
+            request.id,
+            'Org creation request rejected',
+          );
+          emitToast(`Rejected ${request.name} — user banned`);
+        }
+        const [nextOverview, list] = await Promise.all([
+          adminApi.getOverview(),
+          adminApi.listOrgCreationRequests({
+            status: 'PENDING',
+            take: PAGE_SIZE,
+          }),
+        ]);
+        setOverview(nextOverview);
+        setOrgCreates(list.requests);
+      } catch (err) {
+        emitToast(apiErrorMessage(err, 'Could not decide that request'));
+      } finally {
+        setCreateBusyId(null);
+      }
+    },
+    [],
+  );
+
   return (
     <Screen>
       <AdminTabContent
@@ -264,6 +317,9 @@ export function AdminScreen() {
         overview={overview}
         health={health}
         voiceUsers={voiceUsers}
+        orgCreates={orgCreates}
+        createBusyId={createBusyId}
+        onDecideOrgCreate={decideOrgCreate}
         orgs={orgs}
         total={total}
         search={search}
@@ -294,6 +350,12 @@ type ContentProps = {
   overview: AdminOverview | null;
   health: AdminHealth | null;
   voiceUsers: AdminDirectVoiceUser[] | null;
+  orgCreates: AdminOrgCreationRequest[] | null;
+  createBusyId: string | null;
+  onDecideOrgCreate: (
+    request: AdminOrgCreationRequest,
+    action: 'approve' | 'reject',
+  ) => void;
   orgs: AdminOrgRow[] | null;
   total: number;
   search: string;
@@ -348,6 +410,14 @@ function AdminTabContent(props: ContentProps) {
           {tab === 'overview' ? (
             <OverviewTab overview={props.overview} styles={styles} />
           ) : null}
+          {tab === 'creates' ? (
+            <CreatesTab
+              requests={props.orgCreates}
+              busyId={props.createBusyId}
+              onDecide={props.onDecideOrgCreate}
+              styles={styles}
+            />
+          ) : null}
           {tab === 'voice' ? (
             <VoiceTab
               users={props.voiceUsers}
@@ -362,6 +432,78 @@ function AdminTabContent(props: ContentProps) {
         </View>
       }
     />
+  );
+}
+
+/* ---------------- Org creates ---------------- */
+
+function CreatesTab({
+  requests,
+  busyId,
+  onDecide,
+  styles,
+}: {
+  requests: AdminOrgCreationRequest[] | null;
+  busyId: string | null;
+  onDecide: (
+    request: AdminOrgCreationRequest,
+    action: 'approve' | 'reject',
+  ) => void;
+  styles: ReturnType<typeof adminStyles>;
+}) {
+  if (!requests) {
+    return <Text style={styles.empty}>Loading org creation requests…</Text>;
+  }
+  if (requests.length === 0) {
+    return (
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>Pending org creates</Text>
+        <Text style={styles.empty}>No requests waiting for approval.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionLabel}>Pending org creates</Text>
+      <Text style={styles.note}>
+        Approve creates the org. Reject bans the requester.
+      </Text>
+      {requests.map((row) => (
+        <View key={row.id} style={styles.row}>
+          <View style={styles.rowMain}>
+            <Text style={styles.rowTitle}>{row.name}</Text>
+            <Text style={styles.rowSub}>
+              {row.user.name} · {row.user.email}
+            </Text>
+            <Text style={styles.rowSub}>
+              {row.game}
+              {row.freeFireGuildId ? ` · FF ${row.freeFireGuildId}` : ''}
+            </Text>
+            <View style={styles.rowCounts}>
+              <SoftPressable
+                style={styles.voiceChip}
+                disabled={busyId === row.id}
+                onPress={() => onDecide(row, 'approve')}
+                pressScale={0.97}
+              >
+                <Text style={styles.voiceChipText}>Approve</Text>
+              </SoftPressable>
+              <SoftPressable
+                style={[styles.voiceChip, styles.deleteChip]}
+                disabled={busyId === row.id}
+                onPress={() => onDecide(row, 'reject')}
+                pressScale={0.97}
+              >
+                <Text style={[styles.voiceChipText, styles.deleteChipText]}>
+                  Reject & ban
+                </Text>
+              </SoftPressable>
+            </View>
+          </View>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -400,7 +542,8 @@ function OverviewTab({
         ['Guilds', overview?.orgs],
         ['Guild members', overview?.guildMembers],
         ['Roster seats', overview?.rosterMembers],
-        ['Requests', overview?.pendingJoinRequests],
+        ['Join requests', overview?.pendingJoinRequests],
+        ['Org creates', overview?.pendingOrgCreations],
         ['Messages', overview?.messages],
         ['Scrims', overview?.scrims],
       ],

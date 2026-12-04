@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { ChatPresenceTracker } from '../chat/chat-presence.tracker';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { OrgService } from '../org/org.service';
 import {
   BlockUserDto,
   DeleteOrgDto,
@@ -49,6 +50,7 @@ export class AdminService {
     private readonly config: ConfigService,
     private readonly presence: ChatPresenceTracker,
     private readonly realtime: RealtimeService,
+    private readonly orgService: OrgService,
   ) {}
 
   /**
@@ -81,6 +83,7 @@ export class AdminService {
       activeUsers7d,
       activeUsers30d,
       pendingJoinRequests,
+      pendingOrgCreations,
     ] = await Promise.all([
       this.prisma.org.count(),
       this.prisma.user.count(),
@@ -96,6 +99,7 @@ export class AdminService {
       this.prisma.user.count({ where: { lastSeenAt: { gte: since7d } } }),
       this.prisma.user.count({ where: { lastSeenAt: { gte: since30d } } }),
       this.prisma.guildJoinRequest.count({ where: { status: 'PENDING' } }),
+      this.prisma.orgCreationRequest.count({ where: { status: 'PENDING' } }),
     ]);
 
     return {
@@ -114,7 +118,77 @@ export class AdminService {
       activeUsers30d,
       onlineNow: this.presence.onlineCount(),
       pendingJoinRequests,
+      pendingOrgCreations,
     };
+  }
+
+  /** Pending (and optionally decided) org-creation requests for the admin inbox. */
+  async listOrgCreationRequests(params: {
+    status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+    skip?: number;
+    take?: number;
+  }) {
+    const take = Math.min(params.take ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+    const skip = Math.max(params.skip ?? 0, 0);
+    const status = params.status ?? 'PENDING';
+    const where = { status };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.orgCreationRequest.count({ where }),
+      this.prisma.orgCreationRequest.findMany({
+        where,
+        orderBy: { createdAt: 'asc' },
+        skip,
+        take,
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+              createdAt: true,
+              blockedAt: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      total,
+      skip,
+      take,
+      requests: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        game: row.game,
+        freeFireGuildId: row.freeFireGuildId,
+        role: row.role,
+        status: row.status,
+        createdAt: row.createdAt,
+        decidedAt: row.decidedAt,
+        rejectReason: row.rejectReason,
+        createdOrgId: row.createdOrgId,
+        user: row.user,
+      })),
+    };
+  }
+
+  approveOrgCreationRequest(adminUserId: string, requestId: string) {
+    return this.orgService.approveOrgCreationRequest(adminUserId, requestId);
+  }
+
+  rejectOrgCreationRequest(
+    adminUserId: string,
+    requestId: string,
+    reason?: string,
+  ) {
+    return this.orgService.rejectOrgCreationRequest(
+      adminUserId,
+      requestId,
+      reason,
+    );
   }
 
   /**

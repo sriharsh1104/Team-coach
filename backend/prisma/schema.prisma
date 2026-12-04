@@ -137,6 +137,8 @@ model User {
   guildInvites          GuildMembership[]   @relation("GuildInvites")
   guildJoinRequests     GuildJoinRequest[]  @relation("GuildJoinRequests")
   guildJoinDecisions    GuildJoinRequest[]  @relation("GuildJoinDecisions")
+  orgCreationRequests   OrgCreationRequest[] @relation("OrgCreationRequests")
+  orgCreationDecisions  OrgCreationRequest[] @relation("OrgCreationDecisions")
   devices               Device[]
   gameProfiles          UserGameProfile[]
   mediaPosts            MediaPost[]
@@ -159,6 +161,7 @@ model User {
   gameMatchResults      GameMatchPlayer[]
   healthGoal            HealthGoal?
   dailyHealthSamples    DailyHealthSample[]
+  deviceHealthSamples   DeviceHealthSample[]
   stepBadges            StepBadge[]
   routineItems          RoutineItem[]
   routineCompletions    RoutineCompletion[]
@@ -326,6 +329,10 @@ model Org {
   // on for a brand new org — an owner who wants it private can flip it off
   // in Org Settings.
   historyVisibleToNewMembers Boolean @default(true)
+
+  // The creation-request row that produced this org (null for legacy orgs
+  // created before the admin-approval gate, or for e2e direct creates).
+  creationRequest OrgCreationRequest?
 
   memberships        Membership[]
   guildMemberships   GuildMembership[]
@@ -820,6 +827,42 @@ enum GuildJoinRequestStatus {
   SUPERSEDED
 }
 
+enum OrgCreationRequestStatus {
+  PENDING
+  APPROVED
+  // Reject also blocks the requester's account (admin decide path).
+  REJECTED
+  // User joined another org/guild while waiting — no ban.
+  CANCELLED
+}
+
+// Creating a guild/org is a request a platform admin must approve. On
+// approve we create the Org + owner seats; on reject we block the user.
+model OrgCreationRequest {
+  id              String                    @id @default(cuid())
+  userId          String
+  name            String
+  // Founding game chapter — copied onto Membership / GuildMembership on approve.
+  game            String                    @default("FREE_FIRE")
+  freeFireGuildId String?
+  // Optional owner roster role override (defaults to COACH on approve).
+  role            MembershipRole?
+  status          OrgCreationRequestStatus  @default(PENDING)
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  decidedAt       DateTime?
+  decidedById     String?
+  rejectReason    String?
+  createdOrgId    String?                   @unique
+
+  user       User  @relation("OrgCreationRequests", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy  User? @relation("OrgCreationDecisions", fields: [decidedById], references: [id], onDelete: SetNull)
+  createdOrg Org?  @relation(fields: [createdOrgId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, status])
+}
+
 // Joining a guild from the public browse list is a request the owner has to
 // accept. Joining with the org code or a personal invite link stays direct —
 // having the code is itself the owner's permission.
@@ -1025,6 +1068,24 @@ model DailyHealthSample {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, day])
+  @@index([userId, day])
+}
+
+/// Per-phone step total for a day. DailyHealthSample.steps is the merge of
+/// these rows (sum when phones walked separately, ~max when both in pocket).
+model DeviceHealthSample {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String
+  /// Client-stable install id (mobile stepDeviceId).
+  deviceId  String
+  steps     Int
+  syncedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day, deviceId])
   @@index([userId, day])
 }
 

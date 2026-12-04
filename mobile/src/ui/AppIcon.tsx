@@ -51,6 +51,7 @@ export type AppIconName =
   | 'star-outline'
   | 'stop-circle'
   | 'videocam-outline'
+  | 'broadcast'
   | 'hand-raised'
   | 'headset'
   | 'headset-off'
@@ -339,6 +340,17 @@ const ICONS: Record<AppIconName, Renderer> = {
       <Rect x="1" y="5" width="15" height="14" rx="2" stroke={c} strokeWidth={2} />
     </Svg>
   ),
+  'broadcast': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      {/* On-air signal — a dot radiating two nested arcs each side, reads as
+          "going live" rather than media playback (which 'play' already is). */}
+      <Circle cx="12" cy="12" r="2.5" fill={c} />
+      <Path d="M8.5 8.5a5 5 0 000 7" stroke={c} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M15.5 8.5a5 5 0 010 7" stroke={c} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M5.5 5.5a9 9 0 000 13" stroke={c} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M18.5 5.5a9 9 0 010 13" stroke={c} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  ),
   'camera-outline': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -461,9 +473,15 @@ const ICONS: Record<AppIconName, Renderer> = {
   // Phone loudspeaker box — audio output route when on speakerphone.
   'speaker': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
-      <Rect x="5" y="2" width="14" height="20" rx="2.5" stroke={c} strokeWidth={2} />
-      <Circle cx="12" cy="14" r="3.5" stroke={c} strokeWidth={2} />
-      <Circle cx="12" cy="6.5" r="1.25" fill={c} />
+      {/* Speakerphone grille — a dot matrix, distinct from the bullhorn and
+          the volume-wave icons used elsewhere for sound. */}
+      <Rect x="4" y="5" width="16" height="14" rx="3" stroke={c} strokeWidth={2} />
+      <Circle cx="9" cy="10" r="1" fill={c} />
+      <Circle cx="12" cy="10" r="1" fill={c} />
+      <Circle cx="15" cy="10" r="1" fill={c} />
+      <Circle cx="9" cy="14" r="1" fill={c} />
+      <Circle cx="12" cy="14" r="1" fill={c} />
+      <Circle cx="15" cy="14" r="1" fill={c} />
     </Svg>
   ),
   'bluetooth': (c, s) => (
@@ -500,15 +518,14 @@ const ICONS: Record<AppIconName, Renderer> = {
   ),
   'megaphone': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      {/* Bullhorn: boxy mouthpiece flaring into a tall bell, grip loop below. */}
       <Path
-        d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"
+        d="M2 10v4a1 1 0 001 1h2v4.5a1.5 1.5 0 003 0V15h1l10 5V4L8 9H3a1 1 0 00-1 1z"
         stroke={c}
         strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <Path d="M16 8.5a5 5 0 010 7" stroke={c} strokeWidth={2} strokeLinecap="round" />
-      <Path d="M18.5 6a8 8 0 010 12" stroke={c} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   ),
   'zap': (c, s) => (

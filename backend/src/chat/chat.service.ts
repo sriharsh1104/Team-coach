@@ -1359,6 +1359,18 @@ export class ChatService {
     };
   }
 
+  /**
+   * Default group rooms that share one org logo: Team chat, Guild/Clan chat,
+   * and cross-game Organization chat — for the caller's current game.
+   */
+  private defaultGroupAvatarKeys(game: string): string[] {
+    return [
+      teamChannelKeyFor(game),
+      guildChannelKeyFor(game),
+      ORGANIZATION_CHANNEL,
+    ];
+  }
+
   async setChannelAvatar(
     userId: string,
     channelKey: string,
@@ -1371,33 +1383,61 @@ export class ChatService {
     const { orgId } = await this.resolveChannel(userId, key);
     await this.assertCanManageGroup(userId, orgId);
 
-    const existing = await this.prisma.chatChannelMeta.findUnique({
-      where: { orgId_channelKey: { orgId, channelKey: key } },
-      select: { avatarFileKey: true },
+    // One upload becomes the default photo for Team + Guild + Organization
+    // for this game (create-org logo and Chat Settings "group photo").
+    const { game } = await this.getChatContext(userId);
+    const keysToSet = this.defaultGroupAvatarKeys(game).includes(key)
+      ? this.defaultGroupAvatarKeys(game)
+      : [key];
+
+    const existingRows = await this.prisma.chatChannelMeta.findMany({
+      where: { orgId, channelKey: { in: keysToSet } },
+      select: { channelKey: true, avatarFileKey: true },
     });
+    const oldKeys = [
+      ...new Set(
+        existingRows
+          .map((r) => r.avatarFileKey)
+          .filter((k): k is string => Boolean(k) && k !== stored.fileKey),
+      ),
+    ];
 
     // Persist fileKey as source of truth; delivery URL is reminted on read
     // (same pattern as profile avatars). Never store a bare `/chat/files/…`
     // path — that endpoint requires a signed token and would 404 forever.
-    const meta = await this.prisma.chatChannelMeta.upsert({
-      where: { orgId_channelKey: { orgId, channelKey: key } },
-      create: {
-        orgId,
-        channelKey: key,
-        avatarUrl: stored.deliveryUrl,
-        avatarFileKey: stored.fileKey,
-        updatedById: userId,
-      },
-      update: {
-        avatarUrl: stored.deliveryUrl,
-        avatarFileKey: stored.fileKey,
-        updatedById: userId,
-      },
-    });
+    await Promise.all(
+      keysToSet.map((channel) =>
+        this.prisma.chatChannelMeta.upsert({
+          where: { orgId_channelKey: { orgId, channelKey: channel } },
+          create: {
+            orgId,
+            channelKey: channel,
+            avatarUrl: stored.deliveryUrl,
+            avatarFileKey: stored.fileKey,
+            updatedById: userId,
+          },
+          update: {
+            avatarUrl: stored.deliveryUrl,
+            avatarFileKey: stored.fileKey,
+            updatedById: userId,
+          },
+        }),
+      ),
+    );
 
-    if (existing?.avatarFileKey && existing.avatarFileKey !== stored.fileKey) {
-      await this.storage.deleteFile(existing.avatarFileKey);
+    // Drop replaced blobs only if nothing else in this org still points at them.
+    for (const oldKey of oldKeys) {
+      const stillUsed = await this.prisma.chatChannelMeta.count({
+        where: { orgId, avatarFileKey: oldKey },
+      });
+      if (stillUsed === 0) {
+        await this.storage.deleteFile(oldKey);
+      }
     }
+
+    const meta = await this.prisma.chatChannelMeta.findUniqueOrThrow({
+      where: { orgId_channelKey: { orgId, channelKey: key } },
+    });
 
     return {
       channelKey: key,

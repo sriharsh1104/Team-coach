@@ -78,6 +78,34 @@ export class BlockUserDto {
   reason?: string;
 }
 
+/** Optional note shown on the blocked account after a rejected org create. */
+export class RejectOrgCreationDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
+}
+
+export class ListOrgCreationQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  skip?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  take?: number;
+}
+
 /**
  * Deleting an account erases its chat, media, stats and every membership
  * along with it. Same guard as deleting a guild: the email has to be typed

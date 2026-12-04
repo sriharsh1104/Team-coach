@@ -83,7 +83,7 @@ jobs:
         run: |
           cat > .env.production <<EOF
           VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}
-          VITE_APK_URL=/downloads/sacred-esports.apk
+          VITE_APK_URL=https://github.com/sriharsh1104/Team-coach/releases/latest/download/SacredTeamCoach.apk
           VITE_GOOGLE_CLIENT_ID=${{ secrets.VITE_GOOGLE_CLIENT_ID }}
           EOF
 

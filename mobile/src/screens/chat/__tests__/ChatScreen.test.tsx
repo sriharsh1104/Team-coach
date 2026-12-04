@@ -104,6 +104,7 @@ beforeEach(() => {
     user: { id: 'user-1', email: 'me@example.com', name: 'Me', avatarUrl: null },
   });
   mockedChatApi.getChatHistory.mockResolvedValue([]);
+  mockedChatApi.isChatSocketConnected = jest.fn(() => false);
   mockedChatApi.getChatChannels = jest.fn().mockResolvedValue({
     channels: [],
     teammates: [],
@@ -158,10 +159,23 @@ describe('ChatScreen', () => {
     mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
 
     render(<ChatScreen />);
+    // Banner waits until history reveals the list (no flash during HTTP).
     await screen.findByText('Connecting…');
 
     fakeSocket.trigger('connect');
     await waitFor(() => expect(screen.queryByText('Connecting…')).toBeNull());
+  });
+
+  it('does not flash Connecting when the shared socket is already up', async () => {
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    mockedChatApi.isChatSocketConnected.mockReturnValue(true);
+    const fakeSocket = createFakeSocket();
+    fakeSocket.connected = true;
+    mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
+
+    render(<ChatScreen />);
+    await waitFor(() => expect(mockedChatApi.connectChatSocket).toHaveBeenCalled());
+    expect(screen.queryByText('Connecting…')).toBeNull();
   });
 
   it('connects the socket with the stored token', async () => {

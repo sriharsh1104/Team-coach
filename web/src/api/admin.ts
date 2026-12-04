@@ -17,6 +17,35 @@ export interface AdminOverview {
   /** Live socket count — resets to 0 on a backend restart, by design. */
   onlineNow: number;
   pendingJoinRequests: number;
+  pendingOrgCreations: number;
+}
+
+export interface AdminOrgCreationRequest {
+  id: string;
+  name: string;
+  game: string;
+  freeFireGuildId: string | null;
+  role: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  createdAt: string;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  createdOrgId: string | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    avatarUrl: string | null;
+    createdAt: string;
+    blockedAt: string | null;
+  };
+}
+
+export interface AdminOrgCreationList {
+  total: number;
+  skip: number;
+  take: number;
+  requests: AdminOrgCreationRequest[];
 }
 
 export interface AdminOrgRow {
@@ -209,4 +238,26 @@ export function deleteUser(id: string, confirmEmail: string) {
 
 export function getOrg(id: string) {
   return apiClient.get<AdminOrgDetail>(`/admin/orgs/${id}`).then((r) => r.data);
+}
+
+export function listOrgCreationRequests(params: {
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  skip?: number;
+  take?: number;
+} = {}) {
+  return apiClient
+    .get<AdminOrgCreationList>('/admin/org-creation-requests', { params })
+    .then((r) => r.data);
+}
+
+export function approveOrgCreation(id: string) {
+  return apiClient
+    .post(`/admin/org-creation-requests/${id}/approve`)
+    .then((r) => r.data);
+}
+
+export function rejectOrgCreation(id: string, reason?: string) {
+  return apiClient
+    .post(`/admin/org-creation-requests/${id}/reject`, { reason })
+    .then((r) => r.data);
 }

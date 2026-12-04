@@ -13,12 +13,13 @@ import { ButtonLabel } from '../ui/ButtonLabel';
 import { PasswordField } from '../ui/PasswordField';
 import { SoftPressable } from '../ui/SoftPressable';
 import { emitToast } from '../ui/toastBus';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_HINT,
+  PASSWORD_RULES_TOAST,
+} from '../auth/passwordRules';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Signup'>;
-
-// Mirrors the backend's PASSWORD_REGEX (auth/password.util.ts) for fast
-// client-side feedback — the server is still the source of truth.
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 export function SignupScreen({ navigation }: Props) {
   const shared = useSharedStyles();
@@ -33,14 +34,12 @@ export function SignupScreen({ navigation }: Props) {
   const canSubmit =
     Boolean(name.trim()) &&
     Boolean(email.trim()) &&
-    PASSWORD_REGEX.test(password) &&
+    isStrongPassword(password) &&
     passwordsMatch;
 
   const onSubmit = async () => {
-    if (!PASSWORD_REGEX.test(password)) {
-      emitToast(
-        'Password needs 8+ chars with upper, lower, number, and special character.',
-      );
+    if (!isStrongPassword(password)) {
+      emitToast(PASSWORD_RULES_TOAST);
       return;
     }
     if (!passwordsMatch) {
@@ -90,8 +89,7 @@ export function SignupScreen({ navigation }: Props) {
         placeholder="Confirm password"
       />
       <Text style={{ color: '#9aa0a6', fontSize: 12, marginBottom: 12 }}>
-        At least 8 characters, with an uppercase letter, a lowercase letter, a
-        number, and a special character.
+        {PASSWORD_RULES_HINT}
       </Text>
       {confirmPassword.length > 0 && !passwordsMatch ? (
         <Text style={{ color: '#f87171', fontSize: 12, marginBottom: 10 }}>

@@ -37,6 +37,11 @@ import { ButtonLabel } from '../ui/ButtonLabel';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AppIcon, AppIconName } from '../ui/AppIcon';
 import { PasswordField } from '../ui/PasswordField';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_HINT,
+  PASSWORD_RULES_TOAST,
+} from '../auth/passwordRules';
 import { confirmAsync } from '../ui/confirmAsync';
 import { emitToast } from '../ui/toastBus';
 import { ThemeColors } from '../theme';
@@ -389,11 +394,15 @@ export function AccountSettingsScreen({ navigation, route }: Props) {
   };
 
   const canChangePassword =
-    currentPassword.trim() &&
-    newPassword.trim().length >= 8 &&
+    Boolean(currentPassword.trim()) &&
+    isStrongPassword(newPassword) &&
     newPassword === confirmPassword;
 
   const onChangePassword = async () => {
+    if (!isStrongPassword(newPassword)) {
+      emitToast(PASSWORD_RULES_TOAST);
+      return;
+    }
     setIsSavingPassword(true);
     try {
       const response = await authApi.changePassword(
@@ -727,7 +736,7 @@ export function AccountSettingsScreen({ navigation, route }: Props) {
                 ) : (
                   <>
                     <Text style={styles.hint}>
-                      Use at least 8 characters. You&apos;ll stay signed in after
+                      {PASSWORD_RULES_HINT} You&apos;ll stay signed in after
                       updating.
                     </Text>
                     <PasswordField

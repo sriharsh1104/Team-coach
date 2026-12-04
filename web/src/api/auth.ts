@@ -6,6 +6,7 @@ import {
   GoogleLoginResult,
   LoginResult,
   OrgSummary,
+  PendingOrgCreation,
   SignupResult,
 } from './types';
 
@@ -66,9 +67,13 @@ export function verifyTwoFactor(
 
 export function me() {
   return apiClient
-    .get<AuthUser & { org: OrgSummary | null; guild: GuildSummary | null }>(
-      '/auth/me',
-    )
+    .get<
+      AuthUser & {
+        org: OrgSummary | null;
+        guild: GuildSummary | null;
+        pendingOrgCreation: PendingOrgCreation | null;
+      }
+    >('/auth/me')
     .then((res) => res.data);
 }
 

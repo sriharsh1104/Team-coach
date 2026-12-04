@@ -3,6 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import * as authApi from '../api/auth';
 import { PasswordField } from '../auth/PasswordField';
 import { useAuth } from '../auth/AuthContext';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_ERROR,
+  PASSWORD_RULES_HINT,
+} from '../auth/passwordRules';
 import { BookStage, useBookTabs } from '../ui/BookTabs';
 import { SesLoader } from '../ui/SesLoader';
 
@@ -46,6 +51,10 @@ export function SecurityPage() {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
       setPasswordError('New passwords do not match');
+      return;
+    }
+    if (!isStrongPassword(newPassword)) {
+      setPasswordError(PASSWORD_RULES_ERROR);
       return;
     }
     setPasswordBusy(true);
@@ -94,6 +103,7 @@ export function SecurityPage() {
             </p>
           ) : (
             <form className="profile-form-grid" onSubmit={onChangePassword}>
+              <p className="muted">{PASSWORD_RULES_HINT}</p>
               <PasswordField
                 id="sec-current"
                 label="Current password"
@@ -129,7 +139,7 @@ export function SecurityPage() {
                   disabled={
                     passwordBusy ||
                     !currentPassword ||
-                    newPassword.length < 8 ||
+                    !isStrongPassword(newPassword) ||
                     newPassword !== confirmPassword
                   }
                 >

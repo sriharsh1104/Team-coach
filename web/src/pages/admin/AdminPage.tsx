@@ -4,6 +4,7 @@ import {
   AdminDirectVoiceUser,
   AdminHealth,
   AdminMember,
+  AdminOrgCreationRequest,
   AdminOrgDetail,
   AdminOrgList,
   AdminOverview,
@@ -13,11 +14,12 @@ const PAGE_SIZE = 25;
 /** Health is the one panel worth re-reading on its own; the rest is manual. */
 const HEALTH_REFRESH_MS = 30_000;
 
-type Tab = 'overview' | 'guilds' | 'voice' | 'health';
+type Tab = 'overview' | 'creates' | 'guilds' | 'voice' | 'health';
 type MemberTab = 'members' | 'requests';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
+  { id: 'creates', label: 'Org requests' },
   { id: 'guilds', label: 'Guilds' },
   { id: 'voice', label: 'Voice access' },
   { id: 'health', label: 'Health' },
@@ -38,6 +40,10 @@ export function AdminPage() {
   );
   /** The user id a grant/revoke is in flight for — stops a double-click. */
   const [voiceBusyId, setVoiceBusyId] = useState<string | null>(null);
+  const [orgCreates, setOrgCreates] = useState<AdminOrgCreationRequest[] | null>(
+    null,
+  );
+  const [createBusyId, setCreateBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -68,13 +74,23 @@ export function AdminPage() {
     [],
   );
 
+  const loadOrgCreates = useCallback(
+    () =>
+      adminApi
+        .listOrgCreationRequests({ status: 'PENDING', take: PAGE_SIZE })
+        .then((res) => setOrgCreates(res.requests))
+        .catch(() => setError('Could not load org creation requests')),
+    [],
+  );
+
   // Everything the dashboard shows is fetched once up front, in parallel, so
   // switching tabs is instant instead of a spinner per tab.
   useEffect(() => {
     void loadOverview();
     void loadHealth();
     void loadVoiceUsers();
-  }, [loadOverview, loadHealth, loadVoiceUsers]);
+    void loadOrgCreates();
+  }, [loadOverview, loadHealth, loadVoiceUsers, loadOrgCreates]);
 
   // Only poll while the health tab is actually on screen — a dashboard left
   // open on another tab has no business hitting the database every 30s.
@@ -261,6 +277,47 @@ export function AdminPage() {
           <OverviewTab overview={overview} health={health} onOpenHealth={() => setTab('health')} />
         ) : null}
 
+        {tab === 'creates' ? (
+          <OrgCreatesTab
+            requests={orgCreates}
+            busyId={createBusyId}
+            onApprove={(id) => {
+              setCreateBusyId(id);
+              setError(null);
+              setNotice(null);
+              void adminApi
+                .approveOrgCreation(id)
+                .then(() => {
+                  setNotice('Org approved and created');
+                  void loadOrgCreates();
+                  void loadOverview();
+                })
+                .catch(() => setError('Could not approve that request'))
+                .finally(() => setCreateBusyId(null));
+            }}
+            onReject={(id) => {
+              const reason =
+                window.prompt(
+                  'Reject reason (user account will be banned):',
+                  'Org creation request rejected',
+                ) ?? undefined;
+              if (reason === undefined) return;
+              setCreateBusyId(id);
+              setError(null);
+              setNotice(null);
+              void adminApi
+                .rejectOrgCreation(id, reason || undefined)
+                .then(() => {
+                  setNotice('Request rejected — user account banned');
+                  void loadOrgCreates();
+                  void loadOverview();
+                })
+                .catch(() => setError('Could not reject that request'))
+                .finally(() => setCreateBusyId(null));
+            }}
+          />
+        ) : null}
+
         {tab === 'guilds' ? (
           <GuildsTab
             list={list}
@@ -350,7 +407,12 @@ function OverviewTab({
           <Stat label="Guilds" value={overview?.orgs} />
           <Stat label="Guild members" value={overview?.guildMembers} />
           <Stat label="Roster seats" value={overview?.rosterMembers} />
-          <Stat label="Pending requests" value={overview?.pendingJoinRequests} />
+          <Stat label="Pending join requests" value={overview?.pendingJoinRequests} />
+          <Stat
+            label="Pending org creates"
+            value={overview?.pendingOrgCreations}
+            accent={(overview?.pendingOrgCreations ?? 0) > 0}
+          />
           <Stat label="Messages" value={overview?.messages} />
           <Stat label="Scrims" value={overview?.scrims} />
         </div>
@@ -731,6 +793,94 @@ function MemberList({
 }
 
 /* ---------------- Voice access ---------------- */
+
+function OrgCreatesTab({
+  requests,
+  busyId,
+  onApprove,
+  onReject,
+}: {
+  requests: AdminOrgCreationRequest[] | null;
+  busyId: string | null;
+  onApprove: (id: string) => void;
+  onReject: (id: string) => void;
+}) {
+  if (!requests) {
+    return (
+      <section className="admin-section">
+        <p className="muted">Loading org creation requests…</p>
+      </section>
+    );
+  }
+
+  if (requests.length === 0) {
+    return (
+      <section className="admin-section">
+        <h2>Pending org creates</h2>
+        <p className="muted">No requests waiting for approval.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="admin-section">
+      <h2>Pending org creates</h2>
+      <p className="muted admin-note">
+        Approve creates the org and makes the requester owner. Reject bans their
+        account.
+      </p>
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Org name</th>
+              <th>Requester</th>
+              <th>Game</th>
+              <th>Requested</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {requests.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <strong>{row.name}</strong>
+                  {row.freeFireGuildId ? (
+                    <div className="muted">FF ID {row.freeFireGuildId}</div>
+                  ) : null}
+                </td>
+                <td>
+                  {row.user.name}
+                  <div className="muted">{row.user.email}</div>
+                </td>
+                <td>{row.game}</td>
+                <td>{new Date(row.createdAt).toLocaleString()}</td>
+                <td className="admin-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busyId === row.id}
+                    onClick={() => onApprove(row.id)}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busyId === row.id}
+                    onClick={() => onReject(row.id)}
+                  >
+                    Reject &amp; ban
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 function VoiceAccessTab({
   users,

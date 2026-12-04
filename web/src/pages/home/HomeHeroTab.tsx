@@ -12,6 +12,12 @@ const LINUX_URL =
 const WINDOWS_URL =
   import.meta.env.VITE_DESKTOP_WINDOWS_URL?.trim() ||
   `${RELEASES_LATEST}/sacred-esports-windows-x64-setup.exe`;
+// Same GitHub Releases "latest" pattern as desktop. Upload the APK as
+// SacredTeamCoach.apk on the release (matches the Expo APK file name).
+// Override per deploy with VITE_APK_URL if you host it elsewhere.
+const APK_URL =
+  import.meta.env.VITE_APK_URL?.trim() ||
+  `${RELEASES_LATEST}/SacredTeamCoach.apk`;
 
 function DownloadCta({ label, href }: { label: string; href: string }) {
   if (!href) {
@@ -52,7 +58,7 @@ export function HomeHeroTab() {
             />
           </>
         )}
-        <DownloadCta label="Download Android APK" href="" />
+        <DownloadCta label="Download Android APK" href={APK_URL} />
       </div>
     </section>
   );

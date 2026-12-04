@@ -13,6 +13,7 @@ import {
   UpdateRoutineDto,
   UpsertHealthDayDto,
 } from './dto';
+import { mergeDeviceSteps } from './merge-device-steps';
 
 const DEFAULT_STEP_GOAL = 10000;
 const DEFAULT_HEART_GOAL = 30;
@@ -166,20 +167,54 @@ export class TrackerService {
 
   async upsertDay(userId: string, dto: UpsertHealthDayDto) {
     const heartPoints = dto.heartPoints ?? 0;
+    const deviceId = dto.source?.trim() || null;
+
+    let mergedSteps = dto.steps;
+    let sourceLabel = deviceId;
+
+    if (deviceId) {
+      // Per-phone absolute "steps today", then merge across phones on this account.
+      await this.prisma.deviceHealthSample.upsert({
+        where: {
+          userId_day_deviceId: { userId, day: dto.day, deviceId },
+        },
+        create: {
+          userId,
+          day: dto.day,
+          deviceId,
+          steps: dto.steps,
+        },
+        update: {
+          steps: dto.steps,
+          syncedAt: new Date(),
+        },
+      });
+
+      const deviceRows = await this.prisma.deviceHealthSample.findMany({
+        where: { userId, day: dto.day },
+        select: { steps: true, deviceId: true },
+      });
+      mergedSteps = mergeDeviceSteps(deviceRows.map((r) => r.steps));
+      sourceLabel =
+        deviceRows.length > 1
+          ? `multi:${deviceRows.length}`
+          : deviceId;
+    }
+
     // Upsert only this calendar day — other days' rows are left untouched.
     const sample = await this.prisma.dailyHealthSample.upsert({
       where: { userId_day: { userId, day: dto.day } },
       create: {
         userId,
         day: dto.day,
-        steps: dto.steps,
+        steps: mergedSteps,
         heartPoints,
-        source: dto.source ?? null,
+        source: sourceLabel,
       },
       update: {
-        steps: dto.steps,
+        steps: mergedSteps,
         heartPoints,
-        source: dto.source ?? null,
+        source: sourceLabel,
         syncedAt: new Date(),
       },
     });

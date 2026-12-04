@@ -43,9 +43,20 @@ const joinThrottleLimit = () => (process.env.NODE_ENV === 'test' ? 100000 : 5);
 export class OrgController {
   constructor(private readonly orgService: OrgService) {}
 
+  /**
+   * Production: queues an OrgCreationRequest for platform-admin approval.
+   * E2E (NODE_ENV=test): still creates immediately unless
+   * FORCE_ORG_CREATE_APPROVAL=1.
+   */
   @Post()
   create(@CurrentUser() user: { userId: string }, @Body() dto: CreateOrgDto) {
-    return this.orgService.createOrg(user.userId, dto);
+    return this.orgService.submitOrgCreate(user.userId, dto);
+  }
+
+  /** Caller's outstanding org-creation request, if any. */
+  @Get('creation-request')
+  myCreationRequest(@CurrentUser() user: { userId: string }) {
+    return this.orgService.getMyOrgCreationRequest(user.userId);
   }
 
   @Throttle({ default: { limit: joinThrottleLimit, ttl: 60000 } })

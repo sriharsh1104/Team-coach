@@ -12,14 +12,14 @@ import { OtpBoxes, OTP_LENGTH } from '../ui/OtpBoxes';
 import { PasswordField } from '../ui/PasswordField';
 import { SoftPressable } from '../ui/SoftPressable';
 import { emitToast } from '../ui/toastBus';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_HINT,
+} from '../auth/passwordRules';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'ResetPassword'>;
 
 const RESEND_COOLDOWN_SECONDS = 30;
-
-// Mirrors the backend's PASSWORD_REGEX (auth/password.util.ts) for fast
-// client-side feedback — the server is still the source of truth.
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 // Isolated so its 1-per-second setState never re-renders the parent screen
 // (and therefore never re-renders the OTP boxes or password field mid-input).
@@ -69,7 +69,7 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const otpReady = code.replace(/\D/g, '').length === OTP_LENGTH;
-  const canSubmit = otpReady && PASSWORD_REGEX.test(newPassword);
+  const canSubmit = otpReady && isStrongPassword(newPassword);
 
   const onSubmit = async () => {
     if (!canSubmit || isSubmitting) return;
@@ -110,8 +110,7 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
         placeholder="New password"
       />
       <Text style={{ color: '#9aa0a6', fontSize: 12, marginBottom: 12 }}>
-        At least 8 characters, with an uppercase letter, a lowercase letter, a
-        number, and a special character.
+        {PASSWORD_RULES_HINT}
       </Text>
       <SoftPressable
         style={[

@@ -117,6 +117,18 @@ Bina iske desktop app se API calls CORS pe fail hongi (dev mein `*` hai to theek
   registered http(s) origins allow karta hai; `tauri://localhost` reject hota hai.
   App mein button dikhega par message dega — email + password se login karo.
   Agar chahiye to baad mein system-browser OAuth + deep-link flow add karna padega.
+- **Team / Guild voice (mediasoup) desktop + browser pe chal sakta hai** —
+  sidebar: **Team Voice** (`/app/voice`) aur **Guild Voice** (`/guild/voice`).
+  Same Contabo SFU as the Android app, so phone ↔ laptop can talk in one room.
+  Mic permission OS/browser dialog se aati hai. Direct/1:1 voice abhi mobile-only
+  (LiveKit). Music share / screen share / voice changer desktop v1 mein nahi.
+- **Go Live (YouTube / Twitch / Kick) sirf installed desktop app mein** —
+  sidebar **Go Live** (`/app/go-live`). Browser tab pe redirect ho jata hai.
+  Screen + audio `ffmpeg` se RTMPS pe jata hai (PATH pe `ffmpeg` chahiye:
+  `apt install ffmpeg` / `winget install FFmpeg`). Linux pe abhi X11/`x11grab`
+  + Pulse; Wayland pe XWayland ya baad mein PipeWire. Face-cam / BRB overlay
+  Android-only. Multi-platform select save hota hai; v1 pehle selected
+  platform pe stream karta hai.
 - External links (Discord, Instagram, APK) `target="_blank"` se system browser mein khulte hain (`tauri-plugin-opener`).
 - Icons `public/sacred-logo-transparent.png` se bane hain. Logo badle to: `npm run desktop:icons`.
 - Version badalni ho to `src-tauri/tauri.conf.json` + `src-tauri/Cargo.toml` dono mein `version` update karo.

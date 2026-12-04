@@ -32,11 +32,12 @@ import { TrackerModule } from './tracker/tracker.module';
     }),
     ThrottlerModule.forRoot([
       {
-        // Generous enough for real use, tight enough to block a naive
-        // brute-force script against auth/org-join. Effectively unlimited in
-        // tests, which fire many requests back-to-back under --runInBand.
+        // Chat screens fire several HTTP calls per open (history, read,
+        // receipts). 20/min was too tight and 429'd after a few channel
+        // switches. Auth/org-join still use stricter per-route @Throttle.
+        // Effectively unlimited in tests (--runInBand fires many back-to-back).
         ttl: 60000,
-        limit: process.env.NODE_ENV === 'test' ? 100000 : 20,
+        limit: process.env.NODE_ENV === 'test' ? 100000 : 120,
       },
     ]),
     PrismaModule,

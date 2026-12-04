@@ -7,7 +7,6 @@
     "dev": "vite --mode development",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
@@ -19,6 +18,7 @@
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "axios": "^1.21.0",
+    "mediasoup-client": "^3.26.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

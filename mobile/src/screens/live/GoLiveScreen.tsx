@@ -665,7 +665,7 @@ export function GoLiveScreen(_props: Props) {
               pressScale={0.98}
             >
               <View style={styles.goLiveRow}>
-                <AppIcon name="play" size={18} color="#0a0a0c" />
+                <AppIcon name="broadcast" size={18} color="#0a0a0c" />
                 <Text style={shared.buttonText}>
                   {starting
                     ? 'Starting…'

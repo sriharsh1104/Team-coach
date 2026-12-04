@@ -43,7 +43,8 @@ export function OrgChoiceScreen({ navigation }: Props) {
   const shared = useSharedStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { user, org, guild, logout, setGuild, refreshOrg } = useAuth();
+  const { user, org, guild, logout, setGuild, refreshOrg, pendingOrgCreation } =
+    useAuth();
   const pendingInvite = usePendingInvite();
 
   const [query, setQuery] = useState('');
@@ -63,6 +64,13 @@ export function OrgChoiceScreen({ navigation }: Props) {
   useEffect(() => {
     if (pendingInvite) navigation.navigate('JoinOrg');
   }, [pendingInvite, navigation]);
+
+  // Waiting on admin for a create → show the pending status screen.
+  useEffect(() => {
+    if (pendingOrgCreation && !org && !guild) {
+      navigation.navigate('CreateOrg');
+    }
+  }, [pendingOrgCreation, org, guild, navigation]);
 
   // Login can briefly land here before org/guild hydrate — bail out.
   useEffect(() => {

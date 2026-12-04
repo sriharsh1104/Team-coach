@@ -19,6 +19,7 @@ import {
   AuthUser,
   GuildSummary,
   OrgSummary,
+  PendingOrgCreation,
   TwoFactorChallengeResponse,
   EmailVerificationChallengeResponse,
 } from '../api/types';
@@ -59,6 +60,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   org: OrgSummary | null;
   guild: GuildSummary | null;
+  /** Non-null while a create-org request waits on platform-admin approval. */
+  pendingOrgCreation: PendingOrgCreation | null;
   // True when a saved session exists but biometric unlock (enabled by the
   // user in Account Settings) hasn't been passed yet this app open.
   needsBiometricUnlock: boolean;
@@ -100,6 +103,7 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   setOrg: (org: OrgSummary) => void;
   setGuild: (guild: GuildSummary) => void;
+  setPendingOrgCreation: (pending: PendingOrgCreation | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -109,6 +113,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [org, setOrgState] = useState<OrgSummary | null>(null);
   const [guild, setGuildState] = useState<GuildSummary | null>(null);
+  const [pendingOrgCreation, setPendingOrgCreationState] =
+    useState<PendingOrgCreation | null>(null);
   const [needsBiometricUnlock, setNeedsBiometricUnlock] = useState(false);
 
   // Restores a saved session on app open. Pulled out of the effect so
@@ -140,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(toAuthUser(me));
         setOrgState(me.org);
         setGuildState(me.guild);
+        setPendingOrgCreationState(me.pendingOrgCreation ?? null);
         registerPushTokenWithBackend();
       } catch (err) {
         // Only a real "this token is no longer valid" response (401 — expired,
@@ -188,6 +195,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(toAuthUser(response.user));
       setOrgState(response.org);
       setGuildState(response.guild ?? null);
+      // Login/signup payloads don't include pending create — clear stale local.
+      setPendingOrgCreationState(null);
       registerPushTokenWithBackend();
     } finally {
       setIsLoading(false);
@@ -292,6 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setOrgState(null);
     setGuildState(null);
+    setPendingOrgCreationState(null);
     setNeedsBiometricUnlock(false);
     setIsLoading(false);
   }, []);
@@ -300,6 +310,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const me = await authApi.me();
     setOrgState(me.org);
     setGuildState(me.guild);
+    setPendingOrgCreationState(me.pendingOrgCreation ?? null);
   }, []);
 
   // Re-fetches the user object itself — used after completing the forced
@@ -311,6 +322,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(toAuthUser(me));
     setOrgState(me.org);
     setGuildState(me.guild);
+    setPendingOrgCreationState(me.pendingOrgCreation ?? null);
   }, []);
 
   // Go Live URL/keys stay on-device per account: logout → next email sees
@@ -333,11 +345,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setOrg = useCallback((nextOrg: OrgSummary) => {
     setOrgState(nextOrg);
+    setPendingOrgCreationState(null);
   }, []);
 
   const setGuild = useCallback((nextGuild: GuildSummary) => {
     setGuildState(nextGuild);
   }, []);
+
+  const setPendingOrgCreation = useCallback(
+    (pending: PendingOrgCreation | null) => {
+      setPendingOrgCreationState(pending);
+    },
+    [],
+  );
 
   return (
     <AuthContext.Provider
@@ -346,6 +366,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         org,
         guild,
+        pendingOrgCreation,
         needsBiometricUnlock,
         retryBiometricUnlock,
         dismissBiometricLock,
@@ -361,6 +382,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
         setOrg,
         setGuild,
+        setPendingOrgCreation,
       }}
     >
       {children}

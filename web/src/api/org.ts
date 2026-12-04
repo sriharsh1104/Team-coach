@@ -8,12 +8,33 @@ import {
   OrgDetail,
 } from './types';
 
+export type OrgCreationRequestResponse = {
+  id: string;
+  name: string;
+  game: string;
+  freeFireGuildId: string | null;
+  role: MembershipRole | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  createdAt: string;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  pending: boolean;
+};
+
+export type CreateOrgResult = OrgCreateJoinResponse | OrgCreationRequestResponse;
+
+export function isOrgCreationPending(
+  result: CreateOrgResult,
+): result is OrgCreationRequestResponse {
+  return 'pending' in result && result.pending === true;
+}
+
 export function createOrg(
   name: string,
   opts?: { freeFireGuildId?: string },
 ) {
   return apiClient
-    .post<OrgCreateJoinResponse>('/orgs', {
+    .post<CreateOrgResult>('/orgs', {
       name,
       ...(opts?.freeFireGuildId ? { freeFireGuildId: opts.freeFireGuildId } : {}),
     })

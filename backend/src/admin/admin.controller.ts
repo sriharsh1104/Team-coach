@@ -16,7 +16,9 @@ import {
   BlockUserDto,
   DeleteOrgDto,
   DeleteUserDto,
+  ListOrgCreationQueryDto,
   ListOrgsQueryDto,
+  RejectOrgCreationDto,
   SetDirectVoiceDto,
 } from './dto';
 
@@ -48,6 +50,32 @@ export class AdminController {
   @Get('health')
   health() {
     return this.adminService.health();
+  }
+
+  @Get('org-creation-requests')
+  listOrgCreationRequests(@Query() query: ListOrgCreationQueryDto) {
+    return this.adminService.listOrgCreationRequests(query);
+  }
+
+  @Post('org-creation-requests/:id/approve')
+  approveOrgCreation(
+    @CurrentUser() user: { userId: string },
+    @Param('id') id: string,
+  ) {
+    return this.adminService.approveOrgCreationRequest(user.userId, id);
+  }
+
+  @Post('org-creation-requests/:id/reject')
+  rejectOrgCreation(
+    @CurrentUser() user: { userId: string },
+    @Param('id') id: string,
+    @Body() dto: RejectOrgCreationDto,
+  ) {
+    return this.adminService.rejectOrgCreationRequest(
+      user.userId,
+      id,
+      dto.reason,
+    );
   }
 
   @Get('orgs')

@@ -15,6 +15,10 @@ describe('TrackerService', () => {
       update: jest.fn(),
       deleteMany: jest.fn(),
     },
+    deviceHealthSample: {
+      upsert: jest.fn(),
+      findMany: jest.fn(),
+    },
     stepBadge: { createMany: jest.fn() },
     user: { findUnique: jest.fn() },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
@@ -116,6 +120,10 @@ describe('TrackerService', () => {
 
   describe('upsertDay', () => {
     it('upserts the sample then returns the today view', async () => {
+      prisma.deviceHealthSample.upsert.mockResolvedValue({});
+      prisma.deviceHealthSample.findMany.mockResolvedValue([
+        { steps: 100, deviceId: 'phone-a' },
+      ]);
       prisma.dailyHealthSample.upsert.mockResolvedValue({
         day: '2026-11-26',
         steps: 100,
@@ -125,7 +133,7 @@ describe('TrackerService', () => {
       prisma.dailyHealthSample.findUnique.mockResolvedValue({
         steps: 100,
         heartPoints: 2,
-        source: 'health_connect',
+        source: 'phone-a',
         syncedAt: new Date(),
       });
 
@@ -133,14 +141,58 @@ describe('TrackerService', () => {
         day: '2026-11-26',
         steps: 100,
         heartPoints: 2,
-        source: 'health_connect',
+        source: 'phone-a',
       });
-      expect(prisma.dailyHealthSample.upsert).toHaveBeenCalled();
+      expect(prisma.deviceHealthSample.upsert).toHaveBeenCalled();
+      expect(prisma.dailyHealthSample.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ steps: 100 }),
+          update: expect.objectContaining({ steps: 100 }),
+        }),
+      );
       expect(result.steps).toBe(100);
       expect(result.stepsRemaining).toBe(9900);
     });
 
+    it('merges two phones: 500 + 4000 → 4500', async () => {
+      prisma.deviceHealthSample.upsert.mockResolvedValue({});
+      prisma.deviceHealthSample.findMany.mockResolvedValue([
+        { steps: 500, deviceId: 'phone-a' },
+        { steps: 4000, deviceId: 'phone-b' },
+      ]);
+      prisma.dailyHealthSample.upsert.mockResolvedValue({
+        day: '2026-11-26',
+        steps: 4500,
+        heartPoints: 0,
+        streakCounted: false,
+        notifiedPct: 0,
+      });
+      prisma.healthGoal.findUnique.mockResolvedValue(null);
+      prisma.dailyHealthSample.findUnique.mockResolvedValue({
+        steps: 4500,
+        heartPoints: 0,
+        source: 'multi:2',
+        syncedAt: new Date(),
+      });
+
+      const result = await service.upsertDay('u1', {
+        day: '2026-11-26',
+        steps: 4000,
+        source: 'phone-b',
+      });
+      expect(prisma.dailyHealthSample.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ steps: 4500 }),
+        }),
+      );
+      expect(result.steps).toBe(4500);
+    });
+
     it('extends the streak once per day and awards the 7-day badge', async () => {
+      prisma.deviceHealthSample.upsert.mockResolvedValue({});
+      prisma.deviceHealthSample.findMany.mockResolvedValue([
+        { steps: 10000, deviceId: 'deviceA' },
+      ]);
       prisma.dailyHealthSample.upsert.mockResolvedValue({
         day: '2026-11-27',
         steps: 10000,

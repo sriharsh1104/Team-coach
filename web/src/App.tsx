@@ -35,6 +35,11 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { DeleteAccountPage } from './pages/legal/DeleteAccountPage';
 import { PrivacyPolicyPage } from './pages/legal/PrivacyPolicyPage';
 import { TermsOfServicePage } from './pages/legal/TermsOfServicePage';
+import {
+  GuildVoicePage,
+  TeamVoicePage,
+} from './pages/voice/VoicePage';
+import { GoLivePage } from './pages/live/GoLivePage';
 import { SesLoader } from './ui/SesLoader';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -179,6 +184,23 @@ export default function App() {
           <Route path="/guild/chat" element={<ChatPage variant="guild" />} />
         </Route>
         <Route
+          path="/guild/voice"
+          element={
+            <RequireProfileComplete>
+              <GuildVoicePage />
+            </RequireProfileComplete>
+          }
+        />
+        {/* Desktop Go Live — also reachable without an org (guild-only). */}
+        <Route
+          path="/app/go-live"
+          element={
+            <RequireProfileComplete>
+              <GoLivePage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
           path="/announcements"
           element={
             <RequireProfileComplete>
@@ -255,6 +277,7 @@ export default function App() {
           <Route index element={<ChatPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="media" element={<MediaFeedPage />} />
+          <Route path="voice" element={<TeamVoicePage />} />
           <Route path="profile" element={<Navigate to="/profile" replace />} />
           <Route
             path="tournament-records"

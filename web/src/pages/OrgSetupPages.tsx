@@ -26,7 +26,12 @@ export function OrgChoicePage() {
 }
 
 export function CreateOrgPage() {
-  const { setOrg } = useAuth();
+  const {
+    setOrg,
+    pendingOrgCreation,
+    setPendingOrgCreation,
+    refreshUser,
+  } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [freeFireGuildId, setFreeFireGuildId] = useState('');
@@ -38,14 +43,25 @@ export function CreateOrgPage() {
     setBusy(true);
     setError(null);
     try {
-      const org = await orgApi.createOrg(name.trim(), {
+      const result = await orgApi.createOrg(name.trim(), {
         freeFireGuildId: freeFireGuildId.trim() || undefined,
       });
+      if (orgApi.isOrgCreationPending(result)) {
+        setPendingOrgCreation({
+          id: result.id,
+          name: result.name,
+          game: result.game,
+          freeFireGuildId: result.freeFireGuildId,
+          status: result.status,
+          createdAt: result.createdAt,
+        });
+        return;
+      }
       setOrg({
-        id: org.id,
-        name: org.name,
-        role: org.myRole,
-        isOwner: org.isOwner,
+        id: result.id,
+        name: result.name,
+        role: result.myRole,
+        isOwner: result.isOwner,
       });
       navigate('/guild');
     } catch (err: unknown) {
@@ -60,12 +76,41 @@ export function CreateOrgPage() {
     }
   }
 
+  if (pendingOrgCreation) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1 className="brand">Request pending</h1>
+          <p className="auth-sub">
+            “{pendingOrgCreation.name}” was sent to a platform admin. If they
+            approve, your org goes live. If they reject, this account will be
+            banned.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void refreshUser().finally(() => setBusy(false));
+            }}
+          >
+            {busy ? 'Checking…' : 'Check status'}
+          </button>
+          <p className="auth-footer">
+            <Link to="/org">Back</Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-shell">
       <form className="auth-card" onSubmit={onSubmit}>
         <h1 className="brand">Create org</h1>
         <p className="auth-sub">
-          You become the owner. Next you&apos;ll fill in your profile.
+          Submit for admin approval. After approval you become the owner.
         </p>
         <div className="field">
           <label htmlFor="orgName">Org name</label>
@@ -91,13 +136,13 @@ export function CreateOrgPage() {
         </div>
         {error ? <p className="error">{error}</p> : null}
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          Create
+          Request org
         </button>
         <p className="auth-footer">
           <Link to="/org">Back</Link>
         </p>
       </form>
-      {busy ? <SesLoader label="Creating org" /> : null}
+      {busy ? <SesLoader label="Submitting request" /> : null}
     </div>
   );
 }

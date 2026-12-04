@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-live"
+description = "Start/stop desktop Go Live (ffmpeg screen capture)"
+commands.allow = ["live_status", "live_start", "live_stop"]

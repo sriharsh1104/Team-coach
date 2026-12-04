@@ -6,8 +6,12 @@ import { useAuth } from '../../auth/AuthContext';
 import { extractInviteToken, savePendingInvite } from '../../auth/invitePending';
 import { postAuthPath } from '../../auth/postAuthPath';
 import { SesLoader } from '../../ui/SesLoader';
+import {
+  isStrongPassword,
+  PASSWORD_RULES_ERROR,
+  PASSWORD_RULES_HINT,
+} from '../../auth/passwordRules';
 
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const GUILD_HOME = '/guild';
 
 function errorMessage(err: unknown, fallback: string) {
@@ -70,10 +74,8 @@ export function GuildLoginTab() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (mode === 'signup' && !PASSWORD_REGEX.test(password)) {
-      setError(
-        'Password needs at least 8 characters, with an uppercase letter, a lowercase letter, a number, and a special character.',
-      );
+    if (mode === 'signup' && !isStrongPassword(password)) {
+      setError(PASSWORD_RULES_ERROR);
       return;
     }
     setBusy(true);
@@ -231,10 +233,7 @@ export function GuildLoginTab() {
           aria-hidden={!signingUp}
         >
           <div className="auth-extra-inner">
-            <p className="team-password-hint">
-              At least 8 characters, with an uppercase letter, a lowercase
-              letter, a number, and a special character.
-            </p>
+            <p className="team-password-hint">{PASSWORD_RULES_HINT}</p>
           </div>
         </div>
         {!signingUp ? (
