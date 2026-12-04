@@ -19,16 +19,13 @@ import { LiveProvider } from './src/live/LiveContext';
 import { LiveOverlay } from './src/live/LiveOverlay';
 import { LiveWidget } from './src/live/LiveWidget';
 import { useAppPermissions } from './src/hooks/useAppPermissions';
-import { useServerWakePing } from './src/hooks/useServerWakePing';
 import { VoiceProvider, useVoiceContext } from './src/voice/VoiceContext';
 import { VoiceFloatingWidget } from './src/voice/VoiceFloatingWidget';
 import { AppUpdatePrompt } from './src/update/AppUpdatePrompt';
 import { installInviteLinkListener } from './src/invite/inviteLinks';
 import { startNetworkWatch } from './src/net/networkStatus';
-import { warmUpServer } from './src/perf/serverWarmup';
 import { OfflineBanner } from './src/ui/OfflineBanner';
 import { hydrateQueryCache } from './src/api/queryCache';
-import { hydrateNavPersist } from './src/navigation/navPersist';
 import { startStepSyncOnAppActive } from './src/tracker/syncSteps';
 
 // Catch roster/guild invite links from the very start (even while signed out).
@@ -36,18 +33,11 @@ installInviteLinkListener();
 // Connectivity has to be known before the first request so the API layer can
 // fail fast instead of sitting on a 15s timeout while the phone has no data.
 startNetworkWatch();
-// The free-tier backend sleeps when idle and takes up to a minute to wake.
-// Starting that now means it is usually up by the time anyone has finished
-// typing a password, instead of the login request paying for it.
-warmUpServer();
 // Paint inbox / org / media from disk before the first network round-trip.
 void hydrateQueryCache();
-// Restore last main-stack screen on native (web already used localStorage).
-void hydrateNavPersist();
 
 /** Runs hooks that need AuthContext — must be rendered inside AuthProvider. */
 function AuthenticatedEffects() {
-  useServerWakePing();
   useChatSocketSession();
   const { user } = useAuth();
   useEffect(() => {

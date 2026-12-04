@@ -3,7 +3,6 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
-import { loadPersistedNavState, persistNavState } from './navPersist';
 import { useTheme } from '../theme/ThemeContext';
 import { getThemeColors } from '../theme';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -158,9 +157,9 @@ function buildMainScreenOptions(themeId: 'black' | 'white' | 'lavender') {
   };
 }
 
-// Persist/restore the current stack so web refresh and native process death
-// don't drop the user back on Home. Phase-tagged in navPersist so a stale
-// Auth route never gets handed to the Main navigator.
+// Cold start always lands on the stack's first screen (OrgHome = Chat home).
+// We intentionally do NOT restore the last route — leaving Guild / Games and
+// fully killing the app should reopen on Chat, not where the user left off.
 type NavPhase =
   | 'auth'
   | 'profileSetup'
@@ -196,15 +195,6 @@ export function RootNavigator() {
   const guildDrawer = useGuildDrawer();
   const adminDrawer = useAdminDrawer();
   const phase = computeNavPhase(user, org, guild);
-  // Deliberately NOT memoized with useState: RootNavigator itself mounts
-  // immediately (while isLoading is still true, before `phase` can possibly
-  // be 'main' yet), and a useState initializer only runs on THAT first
-  // render — it would permanently cache the wrong phase before auth even
-  // resolves. NavigationContainer only consults initialState on its OWN
-  // first mount (once isLoading flips false and this subtree finally
-  // renders) and ignores it on every render after, so recomputing this
-  // plain value each render is both correct and cheap.
-  const initialNavState = loadPersistedNavState(phase);
 
   if (isLoading) {
     return (
@@ -234,13 +224,9 @@ export function RootNavigator() {
       key={navKey}
       ref={navigationRef}
       theme={sacredNavTheme}
-      initialState={initialNavState}
       onReady={() => {
         const name =
-          (initialNavState?.routes?.[initialNavState.index ?? 0]?.name as
-            | string
-            | undefined) ??
-          (phase === 'guild' ? 'GuildHome' : phase === 'main' ? 'OrgHome' : null);
+          phase === 'guild' ? 'GuildHome' : phase === 'main' ? 'OrgHome' : null;
         if (name) {
           orgDrawer.setRouteName(name);
           guildDrawer.setRouteName(name);
@@ -249,7 +235,6 @@ export function RootNavigator() {
         notifyFocusedRouteChanged();
       }}
       onStateChange={(state) => {
-        persistNavState(phase, state);
         const name =
           (state?.routes?.[state.index ?? 0]?.name as string | undefined) ??
           null;

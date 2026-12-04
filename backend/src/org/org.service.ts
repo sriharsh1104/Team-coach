@@ -30,6 +30,42 @@ import { UpdateMemberGameDto } from './dto/update-member-game.dto';
 import { RemoveMemberDto } from './dto/remove-member.dto';
 import { AddRosterMemberDto } from './dto/add-roster-member.dto';
 import { SetOwnRosterRoleDto } from './dto/set-own-roster-role.dto';
+import { UpdateOrgSocialHandlesDto } from './dto/update-org-social-handles.dto';
+
+const SOCIAL_HANDLE_KEYS = [
+  'contactEmail',
+  'instagramUrl',
+  'discordUrl',
+  'youtubeUrl',
+  'kickUrl',
+  'telegramUrl',
+] as const;
+
+type OrgSocialRow = {
+  contactEmail: string | null;
+  instagramUrl: string | null;
+  discordUrl: string | null;
+  youtubeUrl: string | null;
+  kickUrl: string | null;
+  telegramUrl: string | null;
+};
+
+function blankToNull(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function orgSocialHandles(org: OrgSocialRow) {
+  return {
+    contactEmail: org.contactEmail ?? null,
+    instagramUrl: org.instagramUrl ?? null,
+    discordUrl: org.discordUrl ?? null,
+    youtubeUrl: org.youtubeUrl ?? null,
+    kickUrl: org.kickUrl ?? null,
+    telegramUrl: org.telegramUrl ?? null,
+  };
+}
 
 // Independent per-role caps. An owner with no roster role does not take a
 // seat. If they later choose one, that seat counts here. Roster shape the
@@ -640,6 +676,7 @@ export class OrgService {
       game: membership.game,
       historyVisibleToNewMembers: membership.org.historyVisibleToNewMembers,
       freeFireGuildId: membership.org.freeFireGuildId ?? null,
+      socialHandles: orgSocialHandles(membership.org),
       members: rosterMembers.map((m) => ({
         userId: m.user.id,
         name: m.user.name,
@@ -702,6 +739,37 @@ export class OrgService {
       data: { freeFireGuildId: next },
     });
     return { freeFireGuildId: next };
+  }
+
+  /** Owner sets this org's public Social Handles (no global Sacred fallback). */
+  async updateSocialHandles(
+    currentUserId: string,
+    dto: UpdateOrgSocialHandlesDto,
+  ) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+      include: { org: true },
+    });
+    if (!current) {
+      throw new NotFoundException('You are not part of an org yet');
+    }
+    if (!current.isOwner) {
+      throw new ForbiddenException(
+        'Only the org owner can update social handles',
+      );
+    }
+
+    const data: Record<string, string | null> = {};
+    for (const key of SOCIAL_HANDLE_KEYS) {
+      if (dto[key] === undefined) continue;
+      data[key] = blankToNull(dto[key]);
+    }
+
+    const org = await this.prisma.org.update({
+      where: { id: current.orgId },
+      data,
+    });
+    return orgSocialHandles(org);
   }
 
   async createAchievement(
@@ -1651,6 +1719,8 @@ export class OrgService {
       name: guild.org.name,
       orgCode: canShareCode ? guild.org.orgCode : null,
       freeFireGuildId: guild.org.freeFireGuildId ?? null,
+      socialHandles: orgSocialHandles(guild.org),
+      isOwner: !!roster?.isOwner,
       referralLink: referralLinkFor(guild.org.referralToken, {
         invitedByUserId: userId,
       }),

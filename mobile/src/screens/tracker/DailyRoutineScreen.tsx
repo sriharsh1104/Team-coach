@@ -41,7 +41,7 @@ import {
   parseTimeLocal,
   syncRoutineAlarms,
 } from '../../tracker/routineAlarms';
-import { DayPlannerHistoryPanel } from './DayPlannerHistoryPanel';
+import { DayPlannerHistoryModal } from './DayPlannerHistoryPanel';
 
 function timeToDate(timeLocal: string): Date {
   const parsed = parseTimeLocal(timeLocal) ?? { hour: 8, minute: 0 };
@@ -128,8 +128,10 @@ export function DailyRoutineScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [markingId, setMarkingId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const isToday = selectedDay === today;
+  const isYesterday = selectedDay === shiftDay(today, -1);
   const isFuture = selectedDay > today;
 
   const refresh = useCallback(async (day: string) => {
@@ -179,7 +181,7 @@ export function DailyRoutineScreen() {
       }
       await refresh(selectedDay);
     } catch {
-      emitToast('Could not update item');
+      emitToast('Could not update event');
     } finally {
       setMarkingId(null);
     }
@@ -260,7 +262,7 @@ export function DailyRoutineScreen() {
         }
       }
     } catch {
-      emitToast('Could not save item');
+      emitToast('Could not save event');
     } finally {
       setBusy(false);
     }
@@ -268,7 +270,7 @@ export function DailyRoutineScreen() {
 
   const removeRow = async (row: RoutineRow) => {
     const ok = await confirmAsync(
-      'Delete Item',
+      'Delete Event',
       `Remove “${row.title}” from your day planner?`,
     );
     if (!ok) return;
@@ -276,7 +278,7 @@ export function DailyRoutineScreen() {
       await deleteRoutine(row.id);
       await refresh(selectedDay);
     } catch {
-      emitToast('Could not delete item');
+      emitToast('Could not delete event');
     }
   };
 
@@ -306,6 +308,7 @@ export function DailyRoutineScreen() {
 
   return (
     <Screen>
+      <View style={styles.screenBody}>
       <FlatList
         data={rows}
         keyExtractor={(item) => item.id}
@@ -319,6 +322,48 @@ export function DailyRoutineScreen() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
+            <View style={styles.toolbar}>
+              <View style={styles.filterRow}>
+                <SoftPressable
+                  style={[styles.filterChip, isToday && styles.filterChipActive]}
+                  onPress={() => setSelectedDay(today)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isToday && styles.filterChipTextActive,
+                    ]}
+                  >
+                    Today
+                  </Text>
+                </SoftPressable>
+                <SoftPressable
+                  style={[
+                    styles.filterChip,
+                    isYesterday && styles.filterChipActive,
+                  ]}
+                  onPress={() => setSelectedDay(shiftDay(today, -1))}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isYesterday && styles.filterChipTextActive,
+                    ]}
+                  >
+                    Yesterday
+                  </Text>
+                </SoftPressable>
+              </View>
+              <Pressable
+                onPress={() => setHistoryOpen(true)}
+                hitSlop={10}
+                accessibilityLabel="Open history"
+                style={styles.toolbarBtn}
+              >
+                <AppIcon name="book-outline" size={20} color={colors.icon} />
+              </Pressable>
+            </View>
+
             <View style={styles.dayNav}>
               <Pressable
                 onPress={() => setSelectedDay((d) => shiftDay(d, -1))}
@@ -334,7 +379,9 @@ export function DailyRoutineScreen() {
                 accessibilityLabel="Jump to today"
               >
                 <Text style={styles.dayNavTitle}>{dayLabel}</Text>
-                {!isToday ? (
+                {!isToday && !isYesterday ? (
+                  <Text style={styles.dayNavHint}>Earlier day</Text>
+                ) : !isToday ? (
                   <Text style={styles.dayNavHint}>Tap for today</Text>
                 ) : null}
               </Pressable>
@@ -369,15 +416,11 @@ export function DailyRoutineScreen() {
                 </Text>
               </View>
             ) : null}
-            <DayPlannerHistoryPanel
-              selectedDay={selectedDay}
-              onSelectDay={setSelectedDay}
-            />
             {needsExactGrant && isToday ? (
               <View style={styles.banner}>
                 <Text style={styles.bannerTitle}>Enable Exact Alarms</Text>
                 <Text style={styles.bannerBody}>
-                  Allow exact alarms so planner items can ring like the system
+                  Allow exact alarms so planner events can ring like the system
                   clock. Until then, a quieter notification reminder is used.
                 </Text>
                 <SoftPressable
@@ -388,23 +431,13 @@ export function DailyRoutineScreen() {
                 </SoftPressable>
               </View>
             ) : null}
-            {isToday ? (
-              <SoftPressable style={styles.addBtn} onPress={openCreate}>
-                <AppIcon
-                  name="add-circle-outline"
-                  size={20}
-                  color={colors.chromeInk}
-                />
-                <Text style={styles.addBtnText}>Add Item</Text>
-              </SoftPressable>
-            ) : null}
           </View>
         }
         ListEmptyComponent={
           <Text style={styles.empty}>
             {isToday
-              ? 'No items yet. Add something timed for your day.'
-              : 'No planner items for this day.'}
+              ? 'No events yet for today.'
+              : 'No events for this day.'}
           </Text>
         }
         renderItem={({ item }) => {
@@ -530,7 +563,7 @@ export function DailyRoutineScreen() {
                 <Pressable
                   onPress={() => void removeRow(item)}
                   hitSlop={10}
-                  accessibilityLabel="Delete item"
+                  accessibilityLabel="Delete event"
                 >
                   <AppIcon name="trash-outline" size={20} color={colors.danger} />
                 </Pressable>
@@ -538,6 +571,27 @@ export function DailyRoutineScreen() {
             </View>
           );
         }}
+      />
+
+      {isToday ? (
+        <View style={styles.bottomBar}>
+          <SoftPressable style={styles.addBtn} onPress={openCreate}>
+            <AppIcon
+              name="add-circle-outline"
+              size={20}
+              color={colors.chromeInk}
+            />
+            <Text style={styles.addBtnText}>Add Event</Text>
+          </SoftPressable>
+        </View>
+      ) : null}
+      </View>
+
+      <DayPlannerHistoryModal
+        visible={historyOpen}
+        selectedDay={selectedDay}
+        onSelectDay={setSelectedDay}
+        onClose={() => setHistoryOpen(false)}
       />
 
       <Modal
@@ -553,7 +607,7 @@ export function DailyRoutineScreen() {
               keyboardShouldPersistTaps="handled"
             >
               <Text style={styles.modalTitle}>
-                {editor?.id ? 'Edit Item' : 'New Item'}
+                {editor?.id ? 'Edit Event' : 'New Event'}
               </Text>
               <TextInput
                 style={styles.input}
@@ -777,14 +831,65 @@ function makeStyles(c: ThemeColors) {
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
     },
+    screenBody: {
+      flex: 1,
+    },
     list: {
       padding: 16,
-      paddingBottom: 40,
+      paddingBottom: 24,
       gap: 10,
+      flexGrow: 1,
     },
     headerBlock: {
       gap: 12,
       marginBottom: 8,
+    },
+    toolbar: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      gap: 10,
+    },
+    filterRow: {
+      flexDirection: 'row' as const,
+      flexWrap: 'wrap' as const,
+      gap: 8,
+      flex: 1,
+    },
+    filterChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+    },
+    filterChipActive: {
+      backgroundColor: c.chrome,
+      borderColor: c.chrome,
+    },
+    filterChipText: {
+      color: c.textMuted,
+      fontSize: 13,
+      fontWeight: '600' as const,
+    },
+    filterChipTextActive: {
+      color: c.chromeInk,
+    },
+    toolbarBtn: {
+      padding: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+    },
+    bottomBar: {
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 12,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+      backgroundColor: c.bg,
     },
     dayNav: {
       flexDirection: 'row' as const,
@@ -863,17 +968,18 @@ function makeStyles(c: ThemeColors) {
     addBtn: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
+      justifyContent: 'center' as const,
       gap: 8,
-      alignSelf: 'flex-start' as const,
+      alignSelf: 'stretch' as const,
       backgroundColor: c.chrome,
       paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 10,
+      paddingVertical: 14,
+      borderRadius: 12,
     },
     addBtnText: {
       color: c.chromeInk,
       fontWeight: '700' as const,
-      fontSize: 14,
+      fontSize: 15,
     },
     empty: {
       color: c.textMuted,

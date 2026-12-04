@@ -246,10 +246,6 @@ beforeEach(() => {
   // A test that drove the app offline must not leak that into the next one.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   require('./src/net/networkStatus').resetNetworkStatus();
-  // Same for the cold-start warm-up: one test's "already warm" would make
-  // the next one's notice silently never appear.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  require('./src/perf/serverWarmup').resetWarmup();
 });
 
 jest.mock('expo-image-manipulator', () => ({

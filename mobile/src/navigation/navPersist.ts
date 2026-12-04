@@ -10,6 +10,7 @@ type Stored = { phase: NavPhase; state: NavigationState };
 /** In-memory mirror so NavigationContainer can read sync on first paint. */
 let memory: Stored | null = null;
 let hydrateStarted = false;
+let hydratePromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function diskRead(): Promise<Stored | null> {
@@ -47,19 +48,25 @@ async function diskWrite(payload: Stored) {
   }
 }
 
-/** Call once at boot (App.tsx) so cold start can restore the last screen. */
+/**
+ * Call once at boot and await before mounting NavigationContainer.
+ * Fire-and-forget used to race auth ready → default OrgHome/Chat instead of
+ * the screen the user left on.
+ */
 export function hydrateNavPersist(): Promise<void> {
-  if (hydrateStarted) return Promise.resolve();
+  if (hydratePromise) return hydratePromise;
   hydrateStarted = true;
   if (
     typeof jest !== 'undefined' ||
     process.env.NODE_ENV === 'test'
   ) {
-    return Promise.resolve();
+    hydratePromise = Promise.resolve();
+    return hydratePromise;
   }
-  return diskRead().then((stored) => {
+  hydratePromise = diskRead().then((stored) => {
     if (stored?.phase && stored.state) memory = stored;
   });
+  return hydratePromise;
 }
 
 export function loadPersistedNavState(
@@ -104,4 +111,33 @@ export function persistNavState(
     persistTimer = null;
     if (memory) void diskWrite(memory);
   }, 350);
+}
+
+/** Flush debounced disk write — call when the app backgrounds / process may die. */
+export function flushNavPersist() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (!memory) return;
+  if (Platform.OS === 'web') {
+    try {
+      localStorage.setItem(NAV_STATE_KEY, JSON.stringify(memory));
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  void diskWrite(memory);
+}
+
+/** Test-only: clear hydrate + memory between suites. */
+export function resetNavPersistForTests() {
+  memory = null;
+  hydrateStarted = false;
+  hydratePromise = null;
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
 }

@@ -330,6 +330,16 @@ model Org {
   // in Org Settings.
   historyVisibleToNewMembers Boolean @default(true)
 
+  // Per-org public social / contact handles (Social Handles screen). Empty
+  // for new orgs — Sacred Esports is seeded in migration; other orgs add
+  // their own. Never fall back to a global Sacred default in the app.
+  contactEmail  String?
+  instagramUrl  String?
+  discordUrl    String?
+  youtubeUrl    String?
+  kickUrl       String?
+  telegramUrl   String?
+
   // The creation-request row that produced this org (null for legacy orgs
   // created before the admin-approval gate, or for e2e direct creates).
   creationRequest OrgCreationRequest?
@@ -1034,7 +1044,7 @@ model GameMatchPlayer {
 model HealthGoal {
   userId        String   @id
   stepGoal      Int      @default(10000)
-  heartGoal     Int      @default(30)
+  heartGoal     Int      @default(40)
   /// Body weight in kg, user-set — powers the calorie-burned estimate.
   weightKg      Float?
   /// Consecutive local days the step goal has been met, up to today.

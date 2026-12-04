@@ -1,3 +1,9 @@
+import { FormEvent, useEffect, useState } from 'react';
+import * as orgApi from '../api/org';
+import type { OrgSocialHandles } from '../api/types';
+import { IconButton } from '../ui/IconButton';
+import { useAuth } from '../auth/AuthContext';
+
 type PlatformKey =
   | 'email'
   | 'instagram'
@@ -5,51 +11,69 @@ type PlatformKey =
   | 'youtube'
   | 'kick'
   | 'telegram';
-import { IconButton } from '../ui/IconButton';
 
-const CONTACTS: Array<{
+type FieldKey = keyof OrgSocialHandles;
+
+const FIELDS: Array<{
   key: PlatformKey;
+  field: FieldKey;
   label: string;
-  value: string;
-  href: string;
+  placeholder: string;
 }> = [
   {
     key: 'email',
+    field: 'contactEmail',
     label: 'Email',
-    value: 'sacredesportsss@gmail.com',
-    href: 'mailto:sacredesportsss@gmail.com',
+    placeholder: 'org@example.com',
   },
   {
     key: 'instagram',
+    field: 'instagramUrl',
     label: 'Instagram',
-    value: 'https://www.instagram.com/sacredesportss',
-    href: 'https://www.instagram.com/sacredesportss',
+    placeholder: 'https://instagram.com/username',
   },
   {
     key: 'discord',
+    field: 'discordUrl',
     label: 'Discord',
-    value: 'https://discord.gg/mUES4kcAE',
-    href: 'https://discord.gg/mUES4kcAE',
+    placeholder: 'https://discord.gg/invite',
   },
   {
     key: 'youtube',
+    field: 'youtubeUrl',
     label: 'YouTube',
-    value: 'https://www.youtube.com/channel/UC_SatA-81Ycr3gpQnqRix3g',
-    href: 'https://www.youtube.com/channel/UC_SatA-81Ycr3gpQnqRix3g',
+    placeholder: 'https://youtube.com/@channel',
   },
   {
     key: 'kick',
+    field: 'kickUrl',
     label: 'Kick',
-    value: 'https://kick.com/sacred-esports',
-    href: 'https://kick.com/sacred-esports',
+    placeholder: 'https://kick.com/username',
   },
   {
     key: 'telegram',
+    field: 'telegramUrl',
     label: 'Telegram',
-    value: 'https://t.me/Sacredesports',
-    href: 'https://t.me/Sacredesports',
+    placeholder: 'https://t.me/username',
   },
 ];
+
+const EMPTY: OrgSocialHandles = {
+  contactEmail: null,
+  instagramUrl: null,
+  discordUrl: null,
+  youtubeUrl: null,
+  kickUrl: null,
+  telegramUrl: null,
+};
+
+function hrefFor(key: PlatformKey, value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  if (key === 'email') return `mailto:${v}`;
+  if (v.includes('http')) return v;
+  return null;
+}
 
 function PlatformIcon({ name }: { name: PlatformKey }) {
   switch (name) {
@@ -111,52 +135,162 @@ function PlatformIcon({ name }: { name: PlatformKey }) {
 }
 
 export function SocialHandlesPage() {
+  const { org } = useAuth();
+  const [handles, setHandles] = useState<OrgSocialHandles>(EMPTY);
+  const [isOwner, setIsOwner] = useState(false);
+  const [orgName, setOrgName] = useState(org?.name ?? 'Your org');
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<(typeof FIELDS)[number] | null>(null);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      try {
+        const detail = await orgApi.getMyOrg();
+        if (cancelled) return;
+        setHandles(detail.socialHandles ?? EMPTY);
+        setIsOwner(detail.isOwner);
+        setOrgName(detail.name);
+      } catch {
+        if (!cancelled) setError('Could not load social handles');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const openEdit = (field: (typeof FIELDS)[number]) => {
+    if (!isOwner) return;
+    setEditing(field);
+    setDraft(handles[field.field] ?? '');
+    setError(null);
+  };
+
+  const onSave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const next = await orgApi.updateOrgSocialHandles({
+        [editing.field]: draft.trim(),
+      });
+      setHandles(next);
+      setEditing(null);
+    } catch {
+      setError('Could not save — check the link format');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <>
       <div className="topbar">
         <div>
           <h1>Social Handles</h1>
-          <p>Partnerships, tryouts, and org inquiries</p>
+          <p>
+            {orgName} · partnerships &amp; inquiries
+            {isOwner ? ' · owners can edit' : ''}
+          </p>
         </div>
       </div>
       <div className="content">
-        <div className="contact-list">
-          {CONTACTS.map((c) => (
-            <div key={c.key} className="contact-card">
-              <div className="contact-card-main">
-                <span className={`contact-platform-icon platform-${c.key}`} aria-hidden="true">
-                  <PlatformIcon name={c.key} />
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div className="label">{c.label}</div>
-                  {c.href ? (
-                    <a
-                      className="value"
-                      href={c.href}
-                      target={c.key === 'email' ? undefined : '_blank'}
-                      rel={c.key === 'email' ? undefined : 'noreferrer'}
+        {loading ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <div className="contact-list">
+            {FIELDS.map((c) => {
+              const value = (handles[c.field] ?? '').trim();
+              const href = hrefFor(c.key, value);
+              return (
+                <div key={c.field} className="contact-card">
+                  <div className="contact-card-main">
+                    <span
+                      className={`contact-platform-icon platform-${c.key}`}
+                      aria-hidden="true"
                     >
-                      {c.value}
-                    </a>
-                  ) : (
-                    <div
-                      className="value"
-                      style={{ fontStyle: 'italic', color: 'var(--text-dim)' }}
-                    >
-                      Add your link here
+                      <PlatformIcon name={c.key} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="label">{c.label}</div>
+                      {href ? (
+                        <a
+                          className="value"
+                          href={href}
+                          target={c.key === 'email' ? undefined : '_blank'}
+                          rel={c.key === 'email' ? undefined : 'noreferrer'}
+                        >
+                          {value}
+                        </a>
+                      ) : (
+                        <div
+                          className="value"
+                          style={{ fontStyle: 'italic', color: 'var(--text-dim)' }}
+                        >
+                          {isOwner ? 'Add your link here' : 'Not set'}
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {isOwner ? (
+                      <IconButton
+                        icon="edit"
+                        label="Edit"
+                        onClick={() => openEdit(c)}
+                      />
+                    ) : null}
+                    <IconButton
+                      icon="copy"
+                      label="Copy"
+                      disabled={!value}
+                      onClick={() => navigator.clipboard.writeText(value)}
+                    />
+                  </div>
                 </div>
-              </div>
-              <IconButton
-                icon="copy"
-                label="Copy"
-                disabled={!c.value}
-                onClick={() => navigator.clipboard.writeText(c.value)}
+              );
+            })}
+          </div>
+        )}
+
+        {editing ? (
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={() => setEditing(null)}
+          >
+            <form
+              className="modal-card"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={onSave}
+            >
+              <h2>Edit {editing.label}</h2>
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={editing.placeholder}
+                autoComplete="off"
               />
-            </div>
-          ))}
-        </div>
+              {error ? <p className="error">{error}</p> : null}
+              <div className="modal-actions">
+                <button type="button" onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : null}
       </div>
     </>
   );

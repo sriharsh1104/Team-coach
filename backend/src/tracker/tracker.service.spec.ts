@@ -53,7 +53,7 @@ describe('TrackerService', () => {
       prisma.healthGoal.findUnique.mockResolvedValue(null);
       await expect(service.getGoals('u1')).resolves.toEqual({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
         weightKg: null,
         currentStreak: 0,
         longestStreak: 0,
@@ -63,7 +63,7 @@ describe('TrackerService', () => {
     it('computes calories burned from steps and the user-set weight', async () => {
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
         weightKg: 70,
       });
       prisma.dailyHealthSample.findUnique.mockResolvedValue({
@@ -80,7 +80,7 @@ describe('TrackerService', () => {
     it('omits calories when no weight has been set', async () => {
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
       });
       prisma.dailyHealthSample.findUnique.mockResolvedValue({
         steps: 5000,
@@ -96,7 +96,7 @@ describe('TrackerService', () => {
     it('computes remaining steps and heart points from the synced sample', async () => {
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
       });
       prisma.dailyHealthSample.findUnique.mockResolvedValue({
         steps: 7500,
@@ -111,9 +111,9 @@ describe('TrackerService', () => {
         steps: 7500,
         heartPoints: 12,
         stepsRemaining: 2500,
-        heartRemaining: 18,
+        heartRemaining: 28,
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
       });
     });
   });
@@ -182,7 +182,11 @@ describe('TrackerService', () => {
       });
       expect(prisma.dailyHealthSample.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          update: expect.objectContaining({ steps: 4500 }),
+          update: expect.objectContaining({
+            steps: 4500,
+            // 4500 steps → floor(4500/100) when client omits heartPoints
+            heartPoints: 45,
+          }),
         }),
       );
       expect(result.steps).toBe(4500);
@@ -201,8 +205,8 @@ describe('TrackerService', () => {
         notifiedPct: 0,
       });
       prisma.healthGoal.findUnique
-        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 6, longestStreak: 6 })
-        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 7, longestStreak: 7 });
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 40, currentStreak: 6, longestStreak: 6 })
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 40, currentStreak: 7, longestStreak: 7 });
       prisma.dailyHealthSample.findUnique
         .mockResolvedValueOnce({ streakCounted: true }) // yesterday
         .mockResolvedValueOnce({
@@ -242,8 +246,8 @@ describe('TrackerService', () => {
         notifiedPct: 0,
       });
       prisma.healthGoal.findUnique
-        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 6, longestStreak: 6 })
-        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 30, currentStreak: 1, longestStreak: 6 });
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 40, currentStreak: 6, longestStreak: 6 })
+        .mockResolvedValueOnce({ stepGoal: 10000, heartGoal: 40, currentStreak: 1, longestStreak: 6 });
       prisma.dailyHealthSample.findUnique
         .mockResolvedValueOnce(null) // no sample yesterday — gap in the streak
         .mockResolvedValueOnce({
@@ -275,7 +279,7 @@ describe('TrackerService', () => {
       });
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
         currentStreak: 7,
         longestStreak: 7,
       });
@@ -302,7 +306,7 @@ describe('TrackerService', () => {
       });
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
         currentStreak: 0,
         longestStreak: 0,
       });
@@ -515,7 +519,7 @@ describe('TrackerService', () => {
     it('lists saved daily samples newest first and never deletes them', async () => {
       prisma.healthGoal.findUnique.mockResolvedValue({
         stepGoal: 10000,
-        heartGoal: 30,
+        heartGoal: 40,
         weightKg: 70,
         currentStreak: 2,
         longestStreak: 5,

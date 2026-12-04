@@ -1,11 +1,12 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import {
   listRoutineHistory,
   localDay,
@@ -29,21 +30,21 @@ function shiftDay(day: string, delta: number): string {
   return localDay(d);
 }
 
-/**
- * Collapsible day-planner history — each day’s done/skipped marks stay saved;
- * tapping a row jumps the parent screen to that day.
- */
-export function DayPlannerHistoryPanel({
+/** History sheet — pick a past day to jump the planner. */
+export function DayPlannerHistoryModal({
+  visible,
   selectedDay,
   onSelectDay,
+  onClose,
 }: {
+  visible: boolean;
   selectedDay: string;
   onSelectDay: (day: string) => void;
+  onClose: () => void;
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { formatDate } = useDateTimeFormat();
-  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<RoutineHistoryDay[]>([]);
   const today = localDay();
@@ -51,7 +52,7 @@ export function DayPlannerHistoryPanel({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await listRoutineHistory(14));
+      setRows(await listRoutineHistory(30));
     } catch {
       setRows([]);
     } finally {
@@ -59,113 +60,124 @@ export function DayPlannerHistoryPanel({
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (open) void load();
-    }, [open, load]),
-  );
+  useEffect(() => {
+    if (visible) void load();
+  }, [visible, load]);
 
   return (
-    <View style={styles.card}>
-      <Pressable
-        style={styles.header}
-        onPress={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) void load();
-        }}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel="Day Planner History"
-      >
-        <Text style={styles.title}>History</Text>
-        <View style={open ? styles.chevronOpen : styles.chevronClosed}>
-          <AppIcon name="chevron-back" size={18} color={colors.icon} />
-        </View>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>History</Text>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close">
+              <AppIcon name="close" size={22} color={colors.icon} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.body}>
+            {loading && rows.length === 0 ? (
+              <ActivityIndicator color={colors.chrome} style={styles.loader} />
+            ) : rows.length === 0 ? (
+              <Text style={styles.empty}>No history yet.</Text>
+            ) : (
+              rows.map((row) => {
+                const isToday = row.day === today;
+                const active = row.day === selectedDay;
+                const label = isToday
+                  ? 'Today'
+                  : row.day === shiftDay(today, -1)
+                    ? 'Yesterday'
+                    : formatDate(dayToDate(row.day));
+                return (
+                  <Pressable
+                    key={row.day}
+                    style={[styles.row, active && styles.rowActive]}
+                    onPress={() => {
+                      onSelectDay(row.day);
+                      onClose();
+                    }}
+                  >
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowDay}>{label}</Text>
+                      <Text style={styles.rowMeta}>
+                        {row.due === 0
+                          ? 'No events due'
+                          : `${row.done} done · ${row.skipped} skipped · ${row.pending} pending`}
+                      </Text>
+                    </View>
+                    {row.due > 0 ? (
+                      <Text style={styles.rowPct}>
+                        {Math.round(
+                          ((row.done + row.skipped) / row.due) * 100,
+                        )}
+                        %
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+        </Pressable>
       </Pressable>
-
-      {open ? (
-        <View style={styles.body}>
-          {loading && rows.length === 0 ? (
-            <ActivityIndicator color={colors.chrome} style={styles.loader} />
-          ) : (
-            rows.map((row) => {
-              const isToday = row.day === today;
-              const active = row.day === selectedDay;
-              const label = isToday
-                ? 'Today'
-                : row.day === shiftDay(today, -1)
-                  ? 'Yesterday'
-                  : formatDate(dayToDate(row.day));
-              return (
-                <Pressable
-                  key={row.day}
-                  style={[styles.row, active && styles.rowActive]}
-                  onPress={() => onSelectDay(row.day)}
-                >
-                  <View style={styles.rowMain}>
-                    <Text style={styles.rowDay}>{label}</Text>
-                    <Text style={styles.rowMeta}>
-                      {row.due === 0
-                        ? 'No items due'
-                        : `${row.done} done · ${row.skipped} skipped · ${row.pending} pending`}
-                    </Text>
-                  </View>
-                  {row.due > 0 ? (
-                    <Text style={styles.rowPct}>
-                      {Math.round(((row.done + row.skipped) / row.due) * 100)}%
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })
-          )}
-        </View>
-      ) : null}
-    </View>
+    </Modal>
   );
 }
 
 function makeStyles(c: ThemeColors) {
   return {
-    card: {
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      justifyContent: 'flex-end' as const,
+    },
+    sheet: {
+      maxHeight: '80%',
+      backgroundColor: c.surface,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.surface,
-      borderRadius: 12,
-      padding: 12,
-      gap: 8,
-      marginBottom: 4,
+      paddingBottom: 24,
     },
-    header: {
+    sheetHeader: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       justifyContent: 'space-between' as const,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
     },
-    title: {
+    sheetTitle: {
       color: c.text,
-      fontSize: 14,
+      fontSize: 17,
       fontWeight: '700' as const,
-      textTransform: 'capitalize' as const,
-    },
-    chevronClosed: {
-      transform: [{ rotate: '-90deg' }],
-    },
-    chevronOpen: {
-      transform: [{ rotate: '90deg' }],
     },
     body: {
-      gap: 4,
+      paddingHorizontal: 8,
+      paddingBottom: 16,
     },
     loader: {
-      marginVertical: 10,
+      marginVertical: 24,
+    },
+    empty: {
+      color: c.textMuted,
+      fontSize: 13,
+      lineHeight: 19,
+      padding: 16,
     },
     row: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       gap: 10,
-      paddingVertical: 8,
-      paddingHorizontal: 8,
+      paddingVertical: 12,
+      paddingHorizontal: 12,
       borderRadius: 8,
     },
     rowActive: {

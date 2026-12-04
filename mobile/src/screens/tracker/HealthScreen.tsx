@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -33,7 +34,7 @@ import {
   requestActivityRecognition,
 } from '../../tracker/phoneSteps';
 import { getStepDeviceId } from '../../tracker/stepDevice';
-import { HealthHistoryPanel } from './HealthHistoryPanel';
+import { HealthHistoryModal } from './HealthHistoryPanel';
 
 const BADGE_MILESTONES: { value: number; label: string }[] = [
   { value: 7, label: '7 Days' },
@@ -100,8 +101,9 @@ export function HealthScreen() {
   const [badges, setBadges] = useState<StepBadge[]>([]);
   const [stepGoalInput, setStepGoalInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
-  const [goalsInitialized, setGoalsInitialized] = useState(false);
   const [savingGoals, setSavingGoals] = useState(false);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const loadBadges = useCallback(async () => {
     try {
@@ -137,12 +139,8 @@ export function HealthScreen() {
       }
 
       setData(today);
-      setGoalsInitialized((already) => {
-        if (already) return already;
-        setStepGoalInput(String(today.stepGoal));
-        setWeightInput(today.weightKg != null ? String(today.weightKg) : '');
-        return true;
-      });
+      setStepGoalInput(String(today.stepGoal));
+      setWeightInput(today.weightKg != null ? String(today.weightKg) : '');
     } catch {
       emitToast('Could not load health data');
     } finally {
@@ -150,6 +148,14 @@ export function HealthScreen() {
       setLoading(false);
     }
   }, []);
+
+  const openGoalModal = () => {
+    if (data) {
+      setStepGoalInput(String(data.stepGoal));
+      setWeightInput(data.weightKg != null ? String(data.weightKg) : '');
+    }
+    setGoalModalOpen(true);
+  };
 
   const saveGoals = async () => {
     const stepGoal = Number(stepGoalInput);
@@ -169,6 +175,7 @@ export function HealthScreen() {
     try {
       await updateHealthGoals({ stepGoal, weightKg });
       emitToast('Goal updated');
+      setGoalModalOpen(false);
       await refresh();
     } catch {
       emitToast('Could not update your goal');
@@ -238,7 +245,7 @@ export function HealthScreen() {
   const stepsLeft = data?.stepsRemaining ?? Math.max(0, stepGoal - steps);
   const stepsDone = stepsLeft <= 0;
   const heartPoints = data?.heartPoints ?? 0;
-  const heartGoal = data?.heartGoal ?? 30;
+  const heartGoal = data?.heartGoal ?? 40;
   const heartLeft = data?.heartRemaining ?? Math.max(0, heartGoal - heartPoints);
   const streakTint = '#f59e0b';
 
@@ -254,6 +261,25 @@ export function HealthScreen() {
           />
         }
       >
+        <View style={styles.toolbar}>
+          <Pressable
+            onPress={() => setHistoryOpen(true)}
+            hitSlop={10}
+            accessibilityLabel="Open history"
+            style={styles.toolbarBtn}
+          >
+            <AppIcon name="book-outline" size={20} color={colors.icon} />
+          </Pressable>
+          <Pressable
+            onPress={openGoalModal}
+            hitSlop={10}
+            accessibilityLabel="Edit goals"
+            style={styles.toolbarBtn}
+          >
+            <AppIcon name="pencil-outline" size={20} color={colors.icon} />
+          </Pressable>
+        </View>
+
         {!phoneOk ? (
           <View style={styles.banner}>
             <View style={styles.bannerHeaderRow}>
@@ -313,7 +339,7 @@ export function HealthScreen() {
             <Text style={styles.cardMetaInline}>
               {data?.calories != null
                 ? `≈ ${data.calories.toLocaleString()} kcal burned today`
-                : 'Set your weight below to see calories burned'}
+                : 'Set your weight (edit icon) to see calories burned'}
             </Text>
           </View>
         </View>
@@ -327,7 +353,9 @@ export function HealthScreen() {
           <Text style={styles.cardValue}>{heartPoints.toLocaleString()}</Text>
           <Text style={styles.cardMeta}>
             Goal {heartGoal.toLocaleString()} ·{' '}
-            {heartLeft <= 0 ? 'goal reached 🎉' : `${heartLeft.toLocaleString()} left`}
+            {heartLeft <= 0
+              ? 'goal reached 🎉'
+              : `${heartLeft.toLocaleString()} left`}
           </Text>
           <ProgressBar
             value={heartPoints}
@@ -335,6 +363,9 @@ export function HealthScreen() {
             color={colors.danger}
             track={colors.border}
           />
+          <Text style={styles.cardHint}>
+            ~1 heart point per 100 steps (from your phone step count)
+          </Text>
         </View>
 
         <View style={styles.card}>
@@ -374,49 +405,6 @@ export function HealthScreen() {
           </View>
         </View>
 
-        <View style={styles.goalCard}>
-          <CardHeader
-            icon="settings-outline"
-            label="Your Goal"
-            tint={colors.link}
-          />
-          <View style={styles.goalRow}>
-            <View style={styles.goalField}>
-              <Text style={styles.goalFieldLabel}>Daily steps</Text>
-              <TextInput
-                style={styles.goalInput}
-                keyboardType="number-pad"
-                value={stepGoalInput}
-                onChangeText={setStepGoalInput}
-                placeholder="10000"
-                placeholderTextColor={colors.textDim}
-              />
-            </View>
-            <View style={styles.goalField}>
-              <Text style={styles.goalFieldLabel}>Weight (kg)</Text>
-              <TextInput
-                style={styles.goalInput}
-                keyboardType="decimal-pad"
-                value={weightInput}
-                onChangeText={setWeightInput}
-                placeholder="70"
-                placeholderTextColor={colors.textDim}
-              />
-            </View>
-          </View>
-          <SoftPressable
-            style={[styles.saveGoalBtn, savingGoals && styles.btnDisabled]}
-            onPress={() => void saveGoals()}
-            disabled={savingGoals}
-          >
-            <Text style={styles.saveGoalBtnText}>
-              {savingGoals ? 'Saving…' : 'Save Goal'}
-            </Text>
-          </SoftPressable>
-        </View>
-
-        <HealthHistoryPanel />
-
         <Pressable onPress={onRefresh} disabled={syncing}>
           <Text style={styles.syncLine}>
             {syncing
@@ -425,6 +413,68 @@ export function HealthScreen() {
           </Text>
         </Pressable>
       </ScrollView>
+
+      <HealthHistoryModal
+        visible={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      />
+
+      <Modal
+        visible={goalModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGoalModalOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setGoalModalOpen(false)}
+        >
+          <Pressable
+            style={styles.modalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.modalTitle}>Edit goals</Text>
+            <Text style={styles.goalFieldLabel}>Daily steps</Text>
+            <TextInput
+              style={styles.goalInput}
+              keyboardType="number-pad"
+              value={stepGoalInput}
+              onChangeText={setStepGoalInput}
+              placeholder="10000"
+              placeholderTextColor={colors.textDim}
+            />
+            <Text style={styles.goalFieldLabel}>Weight (kg)</Text>
+            <TextInput
+              style={styles.goalInput}
+              keyboardType="decimal-pad"
+              value={weightInput}
+              onChangeText={setWeightInput}
+              placeholder="70"
+              placeholderTextColor={colors.textDim}
+            />
+            <Text style={styles.modalHint}>
+              Heart point goal is {heartGoal} (~1 point per 100 steps).
+            </Text>
+            <View style={styles.modalActions}>
+              <SoftPressable
+                style={styles.cancelBtn}
+                onPress={() => setGoalModalOpen(false)}
+              >
+                <Text style={styles.cancelText}>Cancel</Text>
+              </SoftPressable>
+              <SoftPressable
+                style={[styles.saveBtn, savingGoals && styles.btnDisabled]}
+                onPress={() => void saveGoals()}
+                disabled={savingGoals}
+              >
+                <Text style={styles.saveText}>
+                  {savingGoals ? 'Saving…' : 'Save'}
+                </Text>
+              </SoftPressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -453,6 +503,19 @@ function makeStyles(c: ThemeColors) {
       padding: 16,
       paddingBottom: 32,
       gap: 12,
+    },
+    toolbar: {
+      flexDirection: 'row' as const,
+      justifyContent: 'flex-end' as const,
+      gap: 4,
+      marginBottom: -4,
+    },
+    toolbarBtn: {
+      padding: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
     },
     banner: {
       borderWidth: 1,
@@ -514,28 +577,6 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 14,
       padding: 16,
     },
-    goalCard: {
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      padding: 16,
-      gap: 14,
-    },
-    saveGoalBtn: {
-      alignSelf: 'stretch' as const,
-      alignItems: 'center' as const,
-      backgroundColor: c.chrome,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      borderRadius: 10,
-      marginTop: 2,
-    },
-    saveGoalBtnText: {
-      color: c.chromeInk,
-      fontWeight: '700' as const,
-      fontSize: 14,
-    },
     cardHeaderRow: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
@@ -566,6 +607,12 @@ function makeStyles(c: ThemeColors) {
       color: c.textMuted,
       fontSize: 13,
       marginTop: 2,
+    },
+    cardHint: {
+      color: c.textDim,
+      fontSize: 12,
+      marginTop: 8,
+      lineHeight: 17,
     },
     inlineRow: {
       flexDirection: 'row' as const,
@@ -613,18 +660,12 @@ function makeStyles(c: ThemeColors) {
     badgeChipTextEarned: {
       color: c.text,
     },
-    goalRow: {
-      flexDirection: 'row' as const,
-      gap: 12,
-    },
-    goalField: {
-      flex: 1,
-      gap: 4,
-    },
     goalFieldLabel: {
       color: c.textDim,
       fontSize: 12,
       fontWeight: '600' as const,
+      marginBottom: 4,
+      marginTop: 10,
     },
     goalInput: {
       borderWidth: 1,
@@ -634,6 +675,58 @@ function makeStyles(c: ThemeColors) {
       paddingVertical: 10,
       color: c.text,
       fontSize: 16,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      justifyContent: 'center' as const,
+      padding: 24,
+    },
+    modalCard: {
+      backgroundColor: c.surface,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 16,
+    },
+    modalTitle: {
+      color: c.text,
+      fontSize: 17,
+      fontWeight: '700' as const,
+      marginBottom: 4,
+    },
+    modalHint: {
+      color: c.textDim,
+      fontSize: 12,
+      marginTop: 12,
+      lineHeight: 17,
+    },
+    modalActions: {
+      flexDirection: 'row' as const,
+      justifyContent: 'flex-end' as const,
+      gap: 10,
+      marginTop: 16,
+    },
+    cancelBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    cancelText: {
+      color: c.textMuted,
+      fontWeight: '600' as const,
+    },
+    saveBtn: {
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: c.chrome,
+    },
+    saveText: {
+      color: c.chromeInk,
+      fontWeight: '700' as const,
     },
   };
 }

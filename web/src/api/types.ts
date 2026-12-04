@@ -91,6 +91,16 @@ export interface OrgCreateJoinResponse {
   isOwner: boolean;
 }
 
+/** Per-org public contact / social links (Social Handles screen). */
+export interface OrgSocialHandles {
+  contactEmail: string | null;
+  instagramUrl: string | null;
+  discordUrl: string | null;
+  youtubeUrl: string | null;
+  kickUrl: string | null;
+  telegramUrl: string | null;
+}
+
 export interface OrgDetail {
   id: string;
   name: string;
@@ -106,6 +116,7 @@ export interface OrgDetail {
   historyVisibleToNewMembers: boolean;
   /** Free Fire in-game guild ID — editable in Org Settings. */
   freeFireGuildId: string | null;
+  socialHandles: OrgSocialHandles;
   members: OrgMember[];
 }
 
@@ -151,6 +162,8 @@ export interface GuildDetail {
   orgCode: string | null;
   /** Free Fire in-game guild ID (digits), if the owner set one. */
   freeFireGuildId: string | null;
+  socialHandles: OrgSocialHandles;
+  isOwner: boolean;
   /** Personal /join/<token>?ref=<me> link — guild join only, not roster. */
   referralLink: string | null;
   /** How many guild members joined via this user's invite link. */

@@ -32,6 +32,7 @@ import { RemoveMemberDto } from './dto/remove-member.dto';
 import { AddRosterMemberDto } from './dto/add-roster-member.dto';
 import { UpdateOrgSettingsDto } from './dto/update-org-settings.dto';
 import { UpdateFreeFireGuildDto } from './dto/update-freefire-guild.dto';
+import { UpdateOrgSocialHandlesDto } from './dto/update-org-social-handles.dto';
 import { SetOwnRosterRoleDto } from './dto/set-own-roster-role.dto';
 
 // An org code is guessable by brute force without a limit here — tighter
@@ -219,6 +220,15 @@ export class OrgController {
       user.userId,
       dto.freeFireGuildId,
     );
+  }
+
+  /** Owner-only — this org's Social Handles (not a global Sacred default). */
+  @Patch('social-handles')
+  updateSocialHandles(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: UpdateOrgSocialHandlesDto,
+  ) {
+    return this.orgService.updateSocialHandles(user.userId, dto);
   }
 
   @Post('guild/achievements')

@@ -14,10 +14,14 @@ export const YOUTUBE_URL_REGEX =
 
 export const KICK_URL_REGEX = /^https:\/\/(www\.)?kick\.com\/.+/i;
 
+export const TELEGRAM_URL_REGEX =
+  /^https:\/\/(www\.)?(t\.me|telegram\.me)\/.+/i;
+
 export const SOCIAL_URL_MESSAGES = {
   whatsappUrl: 'WhatsApp link must be a wa.me / whatsapp.com URL',
   instagramUrl: 'Instagram link must be an instagram.com URL',
   discordUrl: 'Discord link must be a discord.gg / discord.com invite URL',
   youtubeUrl: 'YouTube link must be a youtube.com / youtu.be URL',
   kickUrl: 'Kick link must be a kick.com URL',
+  telegramUrl: 'Telegram link must be a t.me / telegram.me URL',
 } as const;

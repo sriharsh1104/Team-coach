@@ -6,6 +6,7 @@ import {
   MembershipRole,
   OrgCreateJoinResponse,
   OrgDetail,
+  OrgSocialHandles,
 } from './types';
 
 export type OrgCreationRequestResponse = {
@@ -67,6 +68,12 @@ export function joinOrg(code: {
 
 export function getMyOrg() {
   return apiClient.get<OrgDetail>('/orgs/me').then((res) => res.data);
+}
+
+export function updateOrgSocialHandles(body: Partial<OrgSocialHandles>) {
+  return apiClient
+    .patch<OrgSocialHandles>('/orgs/social-handles', body)
+    .then((res) => res.data);
 }
 
 export function joinGuild(code: {

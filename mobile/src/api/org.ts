@@ -9,6 +9,7 @@ import {
   MembershipRole,
   OrgCreateJoinResponse,
   OrgDetail,
+  OrgSocialHandles,
 } from './types';
 
 export type OrgCreationRequestResponse = {
@@ -219,6 +220,12 @@ export function updateOrgSettings(historyVisibleToNewMembers: boolean) {
     .patch<{ historyVisibleToNewMembers: boolean }>('/orgs/settings', {
       historyVisibleToNewMembers,
     })
+    .then((res) => res.data);
+}
+
+export function updateOrgSocialHandles(body: Partial<OrgSocialHandles>) {
+  return apiClient
+    .patch<OrgSocialHandles>('/orgs/social-handles', body)
     .then((res) => res.data);
 }
 

@@ -1,11 +1,12 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import {
   HealthHistoryDay,
   listHealthHistory,
@@ -23,15 +24,17 @@ function dayToDate(day: string): Date {
   return new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]));
 }
 
-/**
- * Collapsible history list inside Health — past daily samples stay in the
- * database; this panel only reads them.
- */
-export function HealthHistoryPanel() {
+/** Full-screen-ish modal listing past health days. */
+export function HealthHistoryModal({
+  visible,
+  onClose,
+}: {
+  visible: boolean;
+  onClose: () => void;
+}) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { formatDate } = useDateTimeFormat();
-  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<HealthHistoryDay[]>([]);
   const today = localDay();
@@ -47,141 +50,126 @@ export function HealthHistoryPanel() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (open) void load();
-    }, [open, load]),
-  );
+  useEffect(() => {
+    if (visible) void load();
+  }, [visible, load]);
 
   return (
-    <View style={styles.card}>
-      <Pressable
-        style={styles.header}
-        onPress={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) void load();
-        }}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel="Health History"
-      >
-        <View style={styles.headerLeft}>
-          <View style={[styles.iconCircle, { backgroundColor: colors.link }]}>
-            <AppIcon name="book-outline" size={16} color="#fff" />
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable
+          style={styles.sheet}
+          onPress={(e) => e.stopPropagation()}
+        >
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>History</Text>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close">
+              <AppIcon name="close" size={22} color={colors.icon} />
+            </Pressable>
           </View>
-          <Text style={styles.cardLabel}>History</Text>
-        </View>
-        <View style={open ? styles.chevronOpen : styles.chevronClosed}>
-          <AppIcon name="chevron-back" size={18} color={colors.icon} />
-        </View>
-      </Pressable>
-
-      {open ? (
-        <View style={styles.body}>
-          {loading && rows.length === 0 ? (
-            <ActivityIndicator color={colors.chrome} style={styles.loader} />
-          ) : rows.length === 0 ? (
-            <Text style={styles.empty}>
-              No saved days yet. Each day’s steps stay in your account once
-              synced.
-            </Text>
-          ) : (
-            rows.map((row) => {
-              const isToday = row.day === today;
-              const hitGoal = row.steps >= row.stepGoal;
-              return (
-                <View key={row.day} style={styles.row}>
-                  <View style={styles.rowMain}>
-                    <Text style={styles.rowDay}>
-                      {isToday ? 'Today' : formatDate(dayToDate(row.day))}
-                    </Text>
-                    <Text style={styles.rowMeta}>
-                      {row.steps.toLocaleString()} steps
-                      {hitGoal ? ' · goal met' : ''}
-                      {row.calories != null
-                        ? ` · ≈ ${row.calories.toLocaleString()} kcal`
-                        : ''}
+          <ScrollView contentContainerStyle={styles.body}>
+            {loading && rows.length === 0 ? (
+              <ActivityIndicator color={colors.chrome} style={styles.loader} />
+            ) : rows.length === 0 ? (
+              <Text style={styles.empty}>
+                No saved days yet. Each day’s steps stay in your account once
+                synced.
+              </Text>
+            ) : (
+              rows.map((row) => {
+                const isToday = row.day === today;
+                const hitGoal = row.steps >= row.stepGoal;
+                return (
+                  <View key={row.day} style={styles.row}>
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowDay}>
+                        {isToday ? 'Today' : formatDate(dayToDate(row.day))}
+                      </Text>
+                      <Text style={styles.rowMeta}>
+                        {row.steps.toLocaleString()} steps
+                        {hitGoal ? ' · goal met' : ''}
+                        {` · ${row.heartPoints.toLocaleString()} HP`}
+                        {row.calories != null
+                          ? ` · ≈ ${row.calories.toLocaleString()} kcal`
+                          : ''}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.rowPct,
+                        hitGoal ? styles.rowPctDone : null,
+                      ]}
+                    >
+                      {row.stepGoal > 0
+                        ? `${Math.min(999, Math.round((row.steps / row.stepGoal) * 100))}%`
+                        : '—'}
                     </Text>
                   </View>
-                  <Text
-                    style={[
-                      styles.rowPct,
-                      hitGoal ? styles.rowPctDone : null,
-                    ]}
-                  >
-                    {row.stepGoal > 0
-                      ? `${Math.min(999, Math.round((row.steps / row.stepGoal) * 100))}%`
-                      : '—'}
-                  </Text>
-                </View>
-              );
-            })
-          )}
-        </View>
-      ) : null}
-    </View>
+                );
+              })
+            )}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
 function makeStyles(c: ThemeColors) {
   return {
-    card: {
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      justifyContent: 'flex-end' as const,
+    },
+    sheet: {
+      maxHeight: '80%',
+      backgroundColor: c.surface,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.surface,
-      borderRadius: 14,
-      padding: 16,
-      gap: 12,
+      paddingBottom: 24,
     },
-    header: {
+    sheetHeader: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       justifyContent: 'space-between' as const,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
     },
-    headerLeft: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      gap: 8,
-    },
-    iconCircle: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-    },
-    cardLabel: {
-      color: c.textDim,
-      fontSize: 12,
+    sheetTitle: {
+      color: c.text,
+      fontSize: 17,
       fontWeight: '700' as const,
-      letterSpacing: 0.4,
-      textTransform: 'uppercase' as const,
-    },
-    chevronClosed: {
-      transform: [{ rotate: '-90deg' }],
-    },
-    chevronOpen: {
-      transform: [{ rotate: '90deg' }],
     },
     body: {
-      gap: 8,
+      paddingHorizontal: 16,
+      paddingBottom: 16,
     },
     loader: {
-      marginVertical: 12,
+      marginVertical: 24,
     },
     empty: {
       color: c.textMuted,
       fontSize: 13,
       lineHeight: 19,
+      paddingVertical: 20,
     },
     row: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       gap: 10,
-      paddingVertical: 8,
-      borderTopWidth: 1,
-      borderTopColor: c.border,
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
     },
     rowMain: {
       flex: 1,

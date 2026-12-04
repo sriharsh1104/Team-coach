@@ -16,11 +16,19 @@ import {
 import { mergeDeviceSteps } from './merge-device-steps';
 
 const DEFAULT_STEP_GOAL = 10000;
-const DEFAULT_HEART_GOAL = 30;
+const DEFAULT_HEART_GOAL = 40;
 
 // Rough kcal-per-step-per-kg used by most consumer fitness apps: ~350 kcal
 // for a 70kg person walking 10,000 steps.
 const CALORIES_PER_STEP_PER_KG = 0.0005;
+
+/**
+ * Heart points when the client only syncs steps (phone sensor has no HP).
+ * Approximate Google Fit moderate-intensity walking: ~1 point per 100 steps.
+ */
+export function heartPointsFromSteps(steps: number): number {
+  return Math.max(0, Math.floor(steps / 100));
+}
 
 // Consecutive goal-met days worth a permanent badge.
 const STREAK_BADGE_MILESTONES = [7, 30, 90, 180, 365];
@@ -76,9 +84,18 @@ export class TrackerService {
 
   async getGoals(userId: string) {
     const row = await this.prisma.healthGoal.findUnique({ where: { userId } });
+    // Bump the previous product default (30) to 40 once for existing rows.
+    let heartGoal = row?.heartGoal ?? DEFAULT_HEART_GOAL;
+    if (row && row.heartGoal === 30) {
+      await this.prisma.healthGoal.update({
+        where: { userId },
+        data: { heartGoal: DEFAULT_HEART_GOAL },
+      });
+      heartGoal = DEFAULT_HEART_GOAL;
+    }
     return {
       stepGoal: row?.stepGoal ?? DEFAULT_STEP_GOAL,
-      heartGoal: row?.heartGoal ?? DEFAULT_HEART_GOAL,
+      heartGoal,
       weightKg: row?.weightKg ?? null,
       currentStreak: row?.currentStreak ?? 0,
       longestStreak: row?.longestStreak ?? 0,
@@ -166,7 +183,6 @@ export class TrackerService {
   }
 
   async upsertDay(userId: string, dto: UpsertHealthDayDto) {
-    const heartPoints = dto.heartPoints ?? 0;
     const deviceId = dto.source?.trim() || null;
 
     let mergedSteps = dto.steps;
@@ -200,6 +216,12 @@ export class TrackerService {
           ? `multi:${deviceRows.length}`
           : deviceId;
     }
+
+    // Phone syncs often omit heartPoints; never zero them out — derive from steps.
+    const heartPoints =
+      dto.heartPoints != null
+        ? dto.heartPoints
+        : heartPointsFromSteps(mergedSteps);
 
     // Upsert only this calendar day — other days' rows are left untouched.
     const sample = await this.prisma.dailyHealthSample.upsert({

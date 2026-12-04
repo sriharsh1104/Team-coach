@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ImageSourcePropType,
   Modal,
@@ -7,16 +8,24 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import * as orgApi from '../api/org';
+import { OrgSocialHandles } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
 import { MainStackParamList } from '../navigation/types';
 import { Screen } from '../brand/Screen';
 import { SoftPressable } from '../ui/SoftPressable';
 import { MarqueeText } from '../ui/MarqueeText';
+import { AppIcon } from '../ui/AppIcon';
 import { CopyButton } from './profile/CopyButton';
 import { ThemeColors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { emitToast } from '../ui/toastBus';
 import {
   openSocialUrl,
   SocialOpenPlatform,
@@ -25,82 +34,79 @@ import {
 const DISCORD_QR = require('../../assets/sacred-discord-qr.jpg');
 const INSTAGRAM_QR = require('../../assets/sacred-instagram-qr.jpg');
 
+/** Sacred QR assets only apply when the org still uses these exact links. */
+const SACRED_IG = 'https://www.instagram.com/sacredesportss';
+const SACRED_DISCORD = 'https://discord.gg/mUES4kcAE';
+
 type Props = NativeStackScreenProps<MainStackParamList, 'SocialHandles'>;
+
+type FieldKey = keyof OrgSocialHandles;
 
 type SocialContact = {
   key: SocialOpenPlatform;
+  field: FieldKey;
   label: string;
-  value: string;
-  href?: string;
-  qr?: {
-    title: string;
-    source: ImageSourcePropType;
-    linkLabel: string;
-  };
+  placeholder: string;
 };
 
-const SOCIAL_CONTACTS: SocialContact[] = [
+const SOCIAL_FIELDS: SocialContact[] = [
   {
     key: 'email',
+    field: 'contactEmail',
     label: 'Email',
-    value: 'sacredesportsss@gmail.com',
-    href: 'mailto:sacredesportsss@gmail.com?subject=Sacred%20Esports%20%E2%80%94%20Business%20inquiry',
+    placeholder: 'org@example.com',
   },
   {
     key: 'instagram',
+    field: 'instagramUrl',
     label: 'Instagram',
-    value: 'https://www.instagram.com/sacredesportss',
-    href: 'https://www.instagram.com/sacredesportss',
-    qr: {
-      title: '@SACREDESPORTSS',
-      source: INSTAGRAM_QR,
-      linkLabel: 'instagram.com/sacredesportss',
-    },
+    placeholder: 'https://instagram.com/username',
   },
   {
     key: 'discord',
+    field: 'discordUrl',
     label: 'Discord',
-    value: 'https://discord.gg/mUES4kcAE',
-    href: 'https://discord.gg/mUES4kcAE',
-    qr: {
-      title: 'SACRED ESPORTS',
-      source: DISCORD_QR,
-      linkLabel: 'discord.gg/mUES4kcAE',
-    },
+    placeholder: 'https://discord.gg/invite',
   },
   {
     key: 'youtube',
+    field: 'youtubeUrl',
     label: 'YouTube',
-    value: 'https://www.youtube.com/channel/UC_SatA-81Ycr3gpQnqRix3g',
-    href: 'https://www.youtube.com/channel/UC_SatA-81Ycr3gpQnqRix3g',
+    placeholder: 'https://youtube.com/@channel',
   },
   {
     key: 'kick',
+    field: 'kickUrl',
     label: 'Kick',
-    value: 'https://kick.com/sacred-esports',
-    href: 'https://kick.com/sacred-esports',
+    placeholder: 'https://kick.com/username',
   },
   {
     key: 'telegram',
+    field: 'telegramUrl',
     label: 'Telegram',
-    value: 'https://t.me/Sacredesports',
-    href: 'https://t.me/Sacredesports',
+    placeholder: 'https://t.me/username',
   },
 ];
 
-async function openContact(contact: SocialContact) {
-  if (!contact.href?.trim() && !contact.value.trim()) return;
-  const url =
-    contact.href?.trim() ||
-    (contact.value.includes('http')
-      ? contact.value
-      : contact.key === 'email'
-        ? `mailto:${contact.value}`
-        : contact.key === 'telegram' && contact.value.startsWith('@')
-          ? `https://t.me/${contact.value.slice(1)}`
-          : contact.key === 'instagram' && contact.value.startsWith('@')
-            ? `https://instagram.com/${contact.value.slice(1)}`
-            : null);
+const EMPTY_HANDLES: OrgSocialHandles = {
+  contactEmail: null,
+  instagramUrl: null,
+  discordUrl: null,
+  youtubeUrl: null,
+  kickUrl: null,
+  telegramUrl: null,
+};
+
+function hrefFor(contact: SocialContact, value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  if (contact.key === 'email') return `mailto:${v}`;
+  if (v.includes('http')) return v;
+  return null;
+}
+
+async function openContact(contact: SocialContact, value: string) {
+  const url = hrefFor(contact, value);
   if (!url) return;
   await openSocialUrl(url, contact.key);
 }
@@ -115,8 +121,74 @@ type FullscreenQr = {
 };
 
 export function SocialHandlesScreen(_props: Props) {
+  const { colors } = useTheme();
   const styles = useThemedStyles(socialHandlesStyles);
+  const { org } = useAuth();
+  const [handles, setHandles] = useState<OrgSocialHandles>(EMPTY_HANDLES);
+  const [isOwner, setIsOwner] = useState(false);
+  const [orgName, setOrgName] = useState(org?.name ?? 'Your org');
+  const [loading, setLoading] = useState(true);
   const [fullscreenQr, setFullscreenQr] = useState<FullscreenQr | null>(null);
+  const [editing, setEditing] = useState<SocialContact | null>(null);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const detail = await orgApi.getMyOrg();
+      setHandles(detail.socialHandles ?? EMPTY_HANDLES);
+      setIsOwner(detail.isOwner);
+      setOrgName(detail.name);
+    } catch {
+      emitToast('Could not load social handles');
+      setHandles(EMPTY_HANDLES);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const openEdit = (contact: SocialContact) => {
+    if (!isOwner) {
+      emitToast('Only the org owner can edit social handles');
+      return;
+    }
+    setEditing(contact);
+    setDraft(handles[contact.field] ?? '');
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setSaving(true);
+    try {
+      const next = await orgApi.updateOrgSocialHandles({
+        [editing.field]: draft.trim(),
+      });
+      setHandles(next);
+      setEditing(null);
+      emitToast('Saved');
+    } catch {
+      emitToast('Could not save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Screen>
+        <View style={staticStyles.center}>
+          <ActivityIndicator color={colors.chrome} />
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -126,17 +198,43 @@ export function SocialHandlesScreen(_props: Props) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <Text style={styles.subtitle}>
+          {orgName} · public contact links
+          {isOwner ? ' · tap a row to edit' : ''}
+        </Text>
         <View style={staticStyles.contactList}>
-          {SOCIAL_CONTACTS.map((contact) => {
-            const filled = !!contact.value.trim();
+          {SOCIAL_FIELDS.map((contact) => {
+            const value = (handles[contact.field] ?? '').trim();
+            const filled = !!value;
+            const igQr =
+              contact.field === 'instagramUrl' && value === SACRED_IG
+                ? {
+                    title: '@SACREDESPORTSS',
+                    source: INSTAGRAM_QR,
+                    linkLabel: 'instagram.com/sacredesportss',
+                  }
+                : null;
+            const discordQr =
+              contact.field === 'discordUrl' && value === SACRED_DISCORD
+                ? {
+                    title: 'SACRED ESPORTS',
+                    source: DISCORD_QR,
+                    linkLabel: 'discord.gg/mUES4kcAE',
+                  }
+                : null;
+            const qr = igQr ?? discordQr;
+
             return (
-              <View key={contact.key} style={staticStyles.contactRow}>
+              <View key={contact.field} style={staticStyles.contactRow}>
                 <View style={staticStyles.contactMain}>
                   <SoftPressable
-                    onPress={() => openContact(contact)}
-                    disabled={!filled}
+                    onPress={() => {
+                      if (filled) void openContact(contact, value);
+                      else if (isOwner) openEdit(contact);
+                    }}
+                    disabled={!filled && !isOwner}
                     accessibilityRole="button"
-                    accessibilityLabel={`${contact.label}${filled ? `: ${contact.value}` : ' not set yet'}`}
+                    accessibilityLabel={`${contact.label}${filled ? `: ${value}` : ' not set yet'}`}
                     pressScale={0.99}
                   >
                     <Text style={styles.contactLabel}>{contact.label}</Text>
@@ -145,21 +243,25 @@ export function SocialHandlesScreen(_props: Props) {
                         filled ? styles.contactValue : styles.contactEmpty
                       }
                       lineHeight={20}
-                      autoPlay={filled && contact.value.length > 28}
+                      autoPlay={filled && value.length > 28}
                     >
-                      {filled ? contact.value : 'Add your link here'}
+                      {filled
+                        ? value
+                        : isOwner
+                          ? 'Add your link here'
+                          : 'Not set'}
                     </MarqueeText>
                   </SoftPressable>
                 </View>
-                {contact.qr ? (
+                {qr ? (
                   <SoftPressable
                     onPress={() =>
                       setFullscreenQr({
                         label: contact.label,
-                        title: contact.qr!.title,
-                        source: contact.qr!.source,
-                        href: contact.href || contact.value,
-                        linkLabel: contact.qr!.linkLabel,
+                        title: qr.title,
+                        source: qr.source,
+                        href: value,
+                        linkLabel: qr.linkLabel,
                         platform: contact.key,
                       })
                     }
@@ -169,21 +271,85 @@ export function SocialHandlesScreen(_props: Props) {
                     style={staticStyles.qrChip}
                   >
                     <Image
-                      source={contact.qr.source}
+                      source={qr.source}
                       style={staticStyles.qrChipImage}
                       resizeMode="cover"
                       accessibilityLabel={`${contact.label} QR preview`}
                     />
                   </SoftPressable>
                 ) : null}
+                {isOwner ? (
+                  <Pressable
+                    onPress={() => openEdit(contact)}
+                    hitSlop={10}
+                    accessibilityLabel={`Edit ${contact.label}`}
+                    style={staticStyles.editSlot}
+                  >
+                    <AppIcon
+                      name="pencil-outline"
+                      size={18}
+                      color={colors.icon}
+                    />
+                  </Pressable>
+                ) : null}
                 <View style={staticStyles.copySlot}>
-                  <CopyButton value={contact.value} />
+                  <CopyButton value={value} />
                 </View>
               </View>
             );
           })}
         </View>
       </ScrollView>
+
+      <Modal
+        visible={!!editing}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditing(null)}
+      >
+        <Pressable
+          style={staticStyles.modalBackdrop}
+          onPress={() => setEditing(null)}
+        >
+          <Pressable
+            style={styles.modalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.modalTitle}>
+              {editing ? `Edit ${editing.label}` : ''}
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={draft}
+              onChangeText={setDraft}
+              placeholder={editing?.placeholder}
+              placeholderTextColor={colors.textDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType={
+                editing?.key === 'email' ? 'email-address' : 'url'
+              }
+            />
+            <View style={staticStyles.modalActions}>
+              <SoftPressable
+                style={styles.cancelBtn}
+                onPress={() => setEditing(null)}
+              >
+                <Text style={styles.cancelText}>Cancel</Text>
+              </SoftPressable>
+              <SoftPressable
+                style={[styles.saveBtn, saving && { opacity: 0.6 }]}
+                onPress={() => void saveEdit()}
+                disabled={saving}
+              >
+                <Text style={styles.saveText}>
+                  {saving ? 'Saving…' : 'Save'}
+                </Text>
+              </SoftPressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={!!fullscreenQr}
@@ -238,8 +404,8 @@ export function SocialHandlesScreen(_props: Props) {
   );
 }
 
-/** Layout-only — identical across every theme, safe as a static StyleSheet. */
 const staticStyles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scroll: { flex: 1 },
   content: { padding: 20, paddingBottom: 48 },
   contactList: { gap: 10 },
@@ -274,11 +440,29 @@ const staticStyles = StyleSheet.create({
     flexShrink: 0,
   },
   qrChipImage: { width: '100%', height: '100%' },
+  editSlot: {
+    width: 36,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   copySlot: {
     width: 44,
     flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 16,
   },
   qrModalBackdrop: {
     flex: 1,
@@ -309,9 +493,14 @@ const staticStyles = StyleSheet.create({
   },
 });
 
-/** Theme-dependent — rebuilt live by useThemedStyles() on every theme change. */
 function socialHandlesStyles(c: ThemeColors) {
   return {
+    subtitle: {
+      color: c.textMuted,
+      fontSize: 13,
+      marginBottom: 14,
+      lineHeight: 18,
+    },
     contactLabel: {
       color: c.textDim,
       fontWeight: '700' as const,
@@ -329,6 +518,49 @@ function socialHandlesStyles(c: ThemeColors) {
       color: c.textDim,
       fontStyle: 'italic' as const,
       fontSize: 13,
+    },
+    modalCard: {
+      backgroundColor: c.surface,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 16,
+    },
+    modalTitle: {
+      color: c.text,
+      fontSize: 17,
+      fontWeight: '700' as const,
+      marginBottom: 12,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      color: c.text,
+      fontSize: 15,
+    },
+    cancelBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    cancelText: {
+      color: c.textMuted,
+      fontWeight: '600' as const,
+    },
+    saveBtn: {
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: c.chrome,
+    },
+    saveText: {
+      color: c.chromeInk,
+      fontWeight: '700' as const,
     },
     qrModalLabel: {
       color: c.textDim,
