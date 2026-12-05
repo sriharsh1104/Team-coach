@@ -703,8 +703,17 @@ export class OrgService {
     const role = MembershipRole.PLAYER;
     // An existing guild seat (same org, confirmed above) pins the game — a
     // roster seat must match it, never a separately chosen dto.game, or the
-    // two seats end up on different games for the same person.
-    const game = existingGuild ? existingGuild.game : (dto.game ?? 'FREE_FIRE');
+    // two seats end up on different games for the same person. Otherwise the
+    // profile primaryGame (set once at signup) wins over the client picker.
+    const profile = existingGuild
+      ? null
+      : await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { primaryGame: true },
+        });
+    const game = existingGuild
+      ? existingGuild.game
+      : (profile?.primaryGame ?? dto.game ?? 'FREE_FIRE');
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -1116,6 +1125,12 @@ export class OrgService {
           data: { game: dto.game },
         });
       }
+      // Keep the locked personal primary in sync with the roster seat the
+      // owner just moved — members cannot flip this themselves.
+      await tx.user.update({
+        where: { id: dto.targetUserId },
+        data: { primaryGame: dto.game },
+      });
     });
 
     this.notifyMembersChanged(current.orgId);
@@ -1685,7 +1700,16 @@ export class OrgService {
     // An existing roster seat (same org, confirmed above) pins the game —
     // the new guild seat must match it, never a separately chosen
     // dto.game, or the two seats end up on different games for one person.
-    const game = roster ? roster.game : (dto.game ?? 'FREE_FIRE');
+    // Otherwise the locked profile primaryGame wins over the client picker.
+    const profile = roster
+      ? null
+      : await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { primaryGame: true },
+        });
+    const game = roster
+      ? roster.game
+      : (profile?.primaryGame ?? dto.game ?? 'FREE_FIRE');
 
     try {
       const created = await this.prisma.guildMembership.create({

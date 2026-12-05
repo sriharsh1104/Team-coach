@@ -15,6 +15,10 @@ import { ConfirmPhoneCodeDto, StartPhoneVerifyDto } from './dto';
 import { PhoneVerifyService } from './phone-verify.service';
 import { TelegramBot, TelegramUpdate } from './telegram-bot';
 
+/**
+ * TODO(phone-verify): PhoneVerifyModule is commented out of AppModule for
+ * now — re-enable the module import to restore these routes.
+ */
 @Controller()
 export class PhoneVerifyController {
   private readonly logger = new Logger(PhoneVerifyController.name);

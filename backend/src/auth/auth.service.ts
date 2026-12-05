@@ -26,7 +26,10 @@ import { ResendEmailVerificationDto } from './dto/resend-email-verification.dto'
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { GuildRole, User } from '@prisma/client';
-import { isProfileComplete } from '../users/users.service';
+import {
+  isProfileComplete,
+  profileCompletionDeadline,
+} from '../users/users.service';
 import {
   generateBackupCodes,
   generateQrCodeDataUrl,
@@ -42,6 +45,8 @@ export type AuthSessionClientMeta = {
   platform?: string;
   userAgent?: string;
   ip?: string;
+  /** Stable per-install id — same phone re-login revokes prior sessions. */
+  installationId?: string;
 };
 
 const BCRYPT_SALT_ROUNDS = 12;
@@ -296,7 +301,14 @@ export class AuthService {
     });
     const updated = await this.prisma.user.update({
       where: { id: user.id },
-      data: { emailVerified: true },
+      data: {
+        emailVerified: true,
+        // Start the 5-minute profile gate only once the email is proven —
+        // earlier would race the 10-minute OTP window.
+        profileCompletionExpiresAt: isProfileComplete(user)
+          ? null
+          : profileCompletionDeadline(),
+      },
     });
     return this.buildAuthResponse(updated, mobile, meta);
   }
@@ -592,6 +604,7 @@ export class AuthService {
             avatarUrl: payload.picture,
             passwordHash,
             emailVerified: true,
+            profileCompletionExpiresAt: profileCompletionDeadline(),
           },
         });
         this.logger.log(
@@ -949,6 +962,8 @@ export class AuthService {
     // Tokens minted before AuthSession existed still need a row so "This
     // device" shows up the first time Account Settings opens Sessions.
     let current = rows.find((row) => row.jti === currentJti);
+    const installationId =
+      meta.installationId?.trim().slice(0, 80) || null;
     if (!current && currentJti) {
       const expiresAt = currentExp
         ? new Date(currentExp * 1000)
@@ -961,6 +976,7 @@ export class AuthService {
           platform: meta.platform?.trim().slice(0, 40) || null,
           userAgent: meta.userAgent?.trim().slice(0, 400) || null,
           ip: meta.ip?.trim().slice(0, 64) || null,
+          installationId,
           expiresAt,
           lastSeenAt: now,
         },
@@ -968,13 +984,31 @@ export class AuthService {
       rows = [current, ...rows];
     } else if (current) {
       // Touch current session so "last active" stays meaningful without a
-      // per-request write on every API call.
+      // per-request write on every API call. Also backfill installationId
+      // once so later re-logins on this install can replace this row.
       await this.prisma.authSession.update({
         where: { id: current.id },
-        data: { lastSeenAt: now },
+        data: {
+          lastSeenAt: now,
+          ...(installationId && !current.installationId
+            ? { installationId }
+            : {}),
+        },
       });
       current.lastSeenAt = now;
+      if (installationId && !current.installationId) {
+        current.installationId = installationId;
+      }
     }
+
+    // This device first, then trusted, then most recently active.
+    rows = [...rows].sort((a, b) => {
+      const aCurrent = a.jti === currentJti ? 1 : 0;
+      const bCurrent = b.jti === currentJti ? 1 : 0;
+      if (aCurrent !== bCurrent) return bCurrent - aCurrent;
+      if (a.trusted !== b.trusted) return Number(b.trusted) - Number(a.trusted);
+      return b.lastSeenAt.getTime() - a.lastSeenAt.getTime();
+    });
 
     return {
       sessions: rows.map((row) => ({
@@ -1218,6 +1252,40 @@ export class AuthService {
     });
   }
 
+  /** Soft-revoke every active session for this install and block those JTIs. */
+  private async revokeSessionsForInstallation(
+    userId: string,
+    installationId: string,
+  ) {
+    const previous = await this.prisma.authSession.findMany({
+      where: {
+        userId,
+        installationId,
+        revokedAt: null,
+      },
+    });
+    if (previous.length === 0) return;
+
+    const now = new Date();
+    await this.prisma.$transaction([
+      ...previous.map((session) =>
+        this.prisma.revokedToken.upsert({
+          where: { jti: session.jti },
+          create: { jti: session.jti, expiresAt: session.expiresAt },
+          update: {},
+        }),
+      ),
+      this.prisma.authSession.updateMany({
+        where: {
+          userId,
+          installationId,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      }),
+    ]);
+  }
+
   async currentSession(userId: string) {
     const [membership, guild] = await Promise.all([
       this.prisma.membership.findFirst({
@@ -1288,6 +1356,14 @@ export class AuthService {
       ? new Date(decoded.exp * 1000)
       : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
+    const installationId =
+      meta.installationId?.trim().slice(0, 80) || null;
+    // Same phone / browser install logging in again should replace its old
+    // JWT(s) rather than stacking duplicate Active Sessions rows.
+    if (installationId) {
+      await this.revokeSessionsForInstallation(user.id, installationId);
+    }
+
     await this.prisma.authSession.create({
       data: {
         userId: user.id,
@@ -1296,6 +1372,7 @@ export class AuthService {
         platform: meta.platform?.trim().slice(0, 40) || null,
         userAgent: meta.userAgent?.trim().slice(0, 400) || null,
         ip: meta.ip?.trim().slice(0, 64) || null,
+        installationId,
         expiresAt,
       },
     });

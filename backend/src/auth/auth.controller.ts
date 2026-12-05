@@ -49,17 +49,25 @@ const resendVerificationThrottleLimit = () =>
 // see MOBILE_ACCESS_TOKEN_EXPIRES_IN in auth.service.ts.
 const isMobileClient = (platform?: string) => platform === 'mobile';
 
+function headerValue(
+  value: string | string[] | undefined,
+): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  return trimmed || undefined;
+}
+
 function sessionClientMeta(
   req: Request,
   platform?: string,
 ): AuthSessionClientMeta {
-  const deviceHeader = req.headers['x-device-name'];
-  const deviceName = Array.isArray(deviceHeader)
-    ? deviceHeader[0]
-    : deviceHeader;
   return {
     platform: platform?.trim() || undefined,
-    deviceName: deviceName?.trim() || undefined,
+    deviceName: headerValue(req.headers['x-device-name']),
+    installationId: headerValue(req.headers['x-installation-id'])?.slice(
+      0,
+      80,
+    ),
     userAgent: req.headers['user-agent'],
     ip: req.ip,
   };

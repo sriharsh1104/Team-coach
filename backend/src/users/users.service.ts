@@ -41,6 +41,7 @@ const PROFILE_SELECT = {
   roles: true,
   inGameName: true,
   inGameUid: true,
+  primaryGame: true,
   phone: true,
   phoneVerifiedAt: true,
   whatsappUrl: true,
@@ -106,6 +107,15 @@ export function isProfileComplete(user: {
 }): boolean {
   // Phone is optional: it can be added and verified later from the profile.
   return !!(user.inGameName && user.inGameUid);
+}
+
+/** New accounts must finish IGN+UID within this window or the row is deleted. */
+export const PROFILE_COMPLETION_TTL_MINUTES = 5;
+
+export function profileCompletionDeadline(
+  from: Date = new Date(),
+): Date {
+  return new Date(from.getTime() + PROFILE_COMPLETION_TTL_MINUTES * 60 * 1000);
 }
 
 /** Digits only; strip IN trunk `0` / country `91` so +91-… and 10-digit match. */
@@ -187,9 +197,9 @@ export class UsersService {
   async updateMyProfile(userId: string, dto: UpdateProfileDto) {
     const data: UpdateProfileDto = { ...dto };
     if (typeof data.phone === 'string') {
-      // Phone is only ever set by Telegram verification (see PhoneVerifyService).
-      // Re-sending the number already on file is a harmless no-op; anything
-      // else must go through the verify flow.
+      // TODO(phone-verify): Phone is only ever set by Telegram verification
+      // (PhoneVerifyService). Re-sending the number already on file is a
+      // harmless no-op; anything else must go through the verify flow.
       const requested = normalizePhone(data.phone);
       if (requested) {
         const current = await this.prisma.user.findUniqueOrThrow({
@@ -198,7 +208,7 @@ export class UsersService {
         });
         if (requested !== current.phone) {
           throw new BadRequestException(
-            'Verify your phone number with Telegram to set or change it.',
+            'Phone verification is temporarily unavailable. Ask your team owner if you need it updated.',
           );
         }
       }
@@ -211,13 +221,39 @@ export class UsersService {
       data.inGameUid = data.inGameUid.trim();
     }
 
+    const touchingGameIdentity =
+      data.inGameName !== undefined ||
+      data.inGameUid !== undefined ||
+      data.roles !== undefined;
+
+    let existingPrimary: string | null = null;
+    if (touchingGameIdentity) {
+      const current = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { primaryGame: true },
+      });
+      existingPrimary = current.primaryGame;
+      if (existingPrimary && existingPrimary !== 'FREE_FIRE') {
+        throw new ForbiddenException(
+          'Your primary game is locked. Ask your team owner to change it from Members.',
+        );
+      }
+    }
+
     await this.assertUniqueProfileFields(userId, data);
 
     try {
       const [updated, membership] = await Promise.all([
         this.prisma.user.update({
           where: { id: userId },
-          data,
+          data: {
+            ...data,
+            // First legacy IGN/UID save pins Free Fire as the primary game.
+            ...(!existingPrimary &&
+            (data.inGameName !== undefined || data.inGameUid !== undefined)
+              ? { primaryGame: 'FREE_FIRE' }
+              : {}),
+          },
           select: PROFILE_SELECT,
         }),
         this.prisma.membership.findFirst({ where: { userId } }),
@@ -225,16 +261,16 @@ export class UsersService {
 
       // Keep the FREE_FIRE game-profile row aligned with the legacy columns
       // that chat / stats / the completion gate still read.
-      if (
-        data.roles !== undefined ||
-        data.inGameName !== undefined ||
-        data.inGameUid !== undefined
-      ) {
+      if (touchingGameIdentity) {
         await this.mirrorFreeFireGameProfile(userId, {
           inGameName: updated.inGameName,
           inGameUid: updated.inGameUid,
           role: updated.roles[0] ?? null,
         });
+      }
+
+      if (isProfileComplete(updated)) {
+        await this.clearProfileCompletionDeadline(userId);
       }
 
       const refreshed = await this.prisma.user.findUniqueOrThrow({
@@ -258,10 +294,11 @@ export class UsersService {
   }
 
   /**
-   * Upsert one title's IGN / UID / role. FREE_FIRE also writes the legacy
-   * User columns so existing chat/stats/completion code keeps working.
-   * Clearing every field deletes that game's row (optional titles only —
-   * Free Fire still needs IGN+UID for a complete profile).
+   * Upsert the member's primary-game IGN / UID / role. The game is chosen
+   * once (User.primaryGame); later saves must target that same title —
+   * only the org owner can move someone via PATCH /orgs/members/game.
+   * Always mirrors name/uid onto the legacy User columns so chat / stats /
+   * isProfileComplete keep working for every title.
    */
   async upsertGameProfile(userId: string, dto: UpsertGameProfileDto) {
     if (!isGameId(dto.game)) {
@@ -286,70 +323,61 @@ export class UsersService {
       );
     }
 
-    const empty = !inGameName && !inGameUid && !role;
-    if (empty) {
-      if (game === 'FREE_FIRE') {
-        throw new BadRequestException(
-          'Free Fire needs at least an in-game name or UID',
-        );
-      }
-      await this.prisma.userGameProfile.deleteMany({
-        where: { userId, game },
-      });
-      return this.getMyProfile(userId);
+    const current = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { primaryGame: true },
+    });
+    if (current.primaryGame && current.primaryGame !== game) {
+      throw new ForbiddenException(
+        'Your primary game is locked. Ask your team owner to change it from Members.',
+      );
     }
 
-    if (game === 'FREE_FIRE') {
-      // Write the legacy User columns chat / stats / completion still read,
-      // then mirror into UserGameProfile.
-      await this.assertUniqueProfileFields(userId, {
-        inGameName: inGameName ?? undefined,
-        inGameUid: inGameUid ?? undefined,
-      });
-      try {
-        await this.prisma.user.update({
+    if (!inGameName || !inGameUid) {
+      throw new BadRequestException(
+        `${game} needs both an in-game name and UID`,
+      );
+    }
+
+    await this.assertUniqueProfileFields(userId, {
+      inGameName,
+      inGameUid,
+    });
+    await this.assertGameProfileUnique(userId, game, inGameName, inGameUid);
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({
           where: { id: userId },
           data: {
+            primaryGame: game,
             inGameName,
             inGameUid,
             roles: role ? [role] : [],
           },
         });
-      } catch (err) {
-        if (
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === 'P2002'
-        ) {
-          throw new ConflictException(this.uniqueConflictMessage(err));
-        }
-        throw err;
-      }
-      await this.mirrorFreeFireGameProfile(userId, {
-        inGameName,
-        inGameUid,
-        role,
-      });
-      return this.getMyProfile(userId);
-    }
-
-    await this.assertGameProfileUnique(userId, game, inGameName, inGameUid);
-
-    try {
-      await this.prisma.userGameProfile.upsert({
-        where: { userId_game: { userId, game } },
-        create: { userId, game, inGameName, inGameUid, role },
-        update: { inGameName, inGameUid, role },
+        await tx.userGameProfile.upsert({
+          where: { userId_game: { userId, game } },
+          create: { userId, game, inGameName, inGameUid, role },
+          update: { inGameName, inGameUid, role },
+        });
+        // Drop leftover optional-title rows from the old multi-game UI so
+        // the profile shows only the locked primary.
+        await tx.userGameProfile.deleteMany({
+          where: { userId, game: { not: game } },
+        });
       });
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
       ) {
-        throw new ConflictException('That in-game name or UID is already in use');
+        throw new ConflictException(this.uniqueConflictMessage(err));
       }
       throw err;
     }
 
+    await this.clearProfileCompletionDeadline(userId);
     return this.getMyProfile(userId);
   }
 
@@ -357,9 +385,13 @@ export class UsersService {
     if (!isGameId(gameRaw)) {
       throw new BadRequestException('Unsupported game');
     }
-    if (gameRaw === 'FREE_FIRE') {
+    const current = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { primaryGame: true },
+    });
+    if (!current.primaryGame || current.primaryGame === gameRaw) {
       throw new BadRequestException(
-        'Free Fire is your primary game identity — clear it from the Game tab instead of deleting it',
+        'Your primary game cannot be cleared — ask your team owner to change it',
       );
     }
     await this.prisma.userGameProfile.deleteMany({
@@ -832,5 +864,16 @@ export class UsersService {
       role: targetMembership?.role ?? null,
       isOwner: targetMembership?.isOwner ?? false,
     };
+  }
+
+  /** Drop the signup TTL once IGN+UID are both set. */
+  private async clearProfileCompletionDeadline(userId: string) {
+    await this.prisma.user.updateMany({
+      where: {
+        id: userId,
+        profileCompletionExpiresAt: { not: null },
+      },
+      data: { profileCompletionExpiresAt: null },
+    });
   }
 }

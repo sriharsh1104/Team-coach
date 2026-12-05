@@ -20,7 +20,8 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { WebsiteModule } from './website/website.module';
 import { MapsModule } from './maps/maps.module';
 import { GamesModule } from './games/games.module';
-import { PhoneVerifyModule } from './phone-verify/phone-verify.module';
+// TODO(phone-verify): re-enable Telegram phone verification when ready.
+// import { PhoneVerifyModule } from './phone-verify/phone-verify.module';
 import { LiveModule } from './live/live.module';
 import { TrackerModule } from './tracker/tracker.module';
 
@@ -55,7 +56,7 @@ import { TrackerModule } from './tracker/tracker.module';
     WebsiteModule,
     MapsModule,
     GamesModule,
-    PhoneVerifyModule,
+    // TODO(phone-verify): PhoneVerifyModule,
     LiveModule,
     TrackerModule,
   ],

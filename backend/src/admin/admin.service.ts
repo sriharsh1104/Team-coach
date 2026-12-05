@@ -901,17 +901,15 @@ export class AdminService {
   }
 
   private checkPhoneVerify(): AdminServiceCheck {
-    const configured =
-      !!this.config.get<string>('TELEGRAM_BOT_TOKEN')?.trim() &&
-      !!this.config.get<string>('TELEGRAM_BOT_USERNAME')?.trim();
+    // TODO(phone-verify): module is commented out of AppModule — report off
+    // even when Telegram env vars are present until it is re-enabled.
     return {
       key: 'phone-verify',
       label: 'Phone verify (Telegram)',
-      status: configured ? 'up' : 'off',
+      status: 'off',
       kind: 'config',
-      detail: configured
-        ? `@${this.config.get<string>('TELEGRAM_BOT_USERNAME')?.trim()}`
-        : 'TELEGRAM_BOT_TOKEN / USERNAME not set — phone verification disabled',
+      detail:
+        'Temporarily disabled in AppModule — re-enable PhoneVerifyModule to restore',
     };
   }
 
