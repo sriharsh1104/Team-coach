@@ -11,7 +11,12 @@ import { registerBackInterceptor } from '../../navigation/backInterceptors';
 import { AppIcon } from '../../ui/AppIcon';
 import * as chatApi from '../../api/chat';
 import * as voiceApi from '../../api/voice';
-import { CacheKeys, hasFreshEnough, revalidate } from '../../api/queryCache';
+import {
+  CacheKeys,
+  cacheInvalidate,
+  hasFreshEnough,
+  revalidate,
+} from '../../api/queryCache';
 import { ChatChannel, ChatTeammate, UserPresence } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { getToken } from '../../storage/tokenStorage';
@@ -341,6 +346,8 @@ export function ChatHubScreen({ onLoadError }: Props) {
   }, []);
 
   // Notification tap → open that exact thread (DM / team / guild).
+  // Open immediately from the push payload — never wait on inbox HTTP first
+  // (that was the lag between tap and the thread appearing).
   useEffect(() => {
     return subscribeOpenChat((req) => {
       const apply = (channelRows: ChatChannel[], mateRows: ChatTeammate[]) => {
@@ -377,18 +384,35 @@ export function ChatHubScreen({ onLoadError }: Props) {
         });
       };
 
-      if (channels.length > 0 || teammates.length > 0) {
-        apply(channels, teammates);
-        return;
-      }
+      apply(channels, teammates);
+      if (channels.some((c) => c.channelKey === req.channelKey)) return;
+      if (teammates.some((t) => t.channelKey === req.channelKey)) return;
+      // Background refresh so mute/avatar/title catch up without blocking open.
       void chatApi
         .getChatChannels()
         .then((data) => {
           setChannels(data.channels);
           setTeammates(data.teammates);
-          apply(data.channels, data.teammates);
+          const existing = data.channels.find(
+            (c) => c.channelKey === req.channelKey,
+          );
+          if (existing) openChannel(existing);
+          else {
+            const mate = data.teammates.find(
+              (t) => t.channelKey === req.channelKey,
+            );
+            if (mate) {
+              openChannel({
+                channelKey: mate.channelKey,
+                title: mate.name,
+                type: 'DM',
+                peerUserId: mate.userId,
+                peerAvatarUrl: mate.avatarUrl,
+              });
+            }
+          }
         })
-        .catch(() => apply([], []));
+        .catch(() => undefined);
     });
   }, [channels, teammates, openChannel]);
 
@@ -752,6 +776,8 @@ export function ChatHubScreen({ onLoadError }: Props) {
           muted={!!active.muted}
           onClose={() => setSettingsOpen(false)}
           onCleared={() => {
+            cacheInvalidate(CacheKeys.chatHistory(active.channelKey));
+            cacheInvalidate(CacheKeys.chatHistory(active.channelKey, true));
             setStarredOnly(false);
             setChatEpoch((n) => n + 1);
           }}

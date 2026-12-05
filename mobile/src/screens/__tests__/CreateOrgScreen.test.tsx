@@ -120,7 +120,7 @@ describe('CreateOrgScreen', () => {
     expect(refreshUser).toHaveBeenCalled();
   });
 
-  it('allows picking a logo but does not upload until after approval', async () => {
+  it('allows picking an optional org logo before submit', async () => {
     mockedUseAuth.mockReturnValue(authMocks());
     mockedImagePicker.requestMediaLibraryPermissionsAsync.mockResolvedValue({
       granted: true,

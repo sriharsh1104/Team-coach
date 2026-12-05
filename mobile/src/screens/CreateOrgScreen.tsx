@@ -79,7 +79,21 @@ export function CreateOrgScreen({ navigation }: Props) {
       fileName: asset.fileName ?? `org-logo-${Date.now()}.jpg`,
       mimeType: asset.mimeType ?? 'image/jpeg',
     });
-    emitToast('Logo can be uploaded after an admin approves your org');
+  };
+
+  const uploadLogoAfterCreate = async (
+    mode: 'pending' | 'owner',
+    pick: LogoPick,
+  ) => {
+    try {
+      if (mode === 'pending') {
+        await orgApi.uploadPendingOrgLogo(pick);
+      } else {
+        await orgApi.uploadOwnerDefaultLogo(pick);
+      }
+    } catch {
+      emitToast('Org created, but logo upload failed — set it in chat settings');
+    }
   };
 
   const onSubmit = async () => {
@@ -100,7 +114,12 @@ export function CreateOrgScreen({ navigation }: Props) {
           createdAt: result.createdAt,
         };
         setPendingOrgCreation(pending);
-        emitToast('Request sent — waiting for admin approval');
+        if (logo) {
+          await uploadLogoAfterCreate('pending', logo);
+          emitToast('Request sent with logo — waiting for admin approval');
+        } else {
+          emitToast('Request sent — waiting for admin approval');
+        }
         return;
       }
       // Test / unexpected direct create — keep prior continue path.
@@ -110,6 +129,9 @@ export function CreateOrgScreen({ navigation }: Props) {
         role: result.myRole,
         isOwner: result.isOwner,
       });
+      if (logo) {
+        await uploadLogoAfterCreate('owner', logo);
+      }
     } catch {
       // API message is shown by the global axios → toaster interceptor.
     } finally {
@@ -166,8 +188,8 @@ export function CreateOrgScreen({ navigation }: Props) {
           marginBottom: 16,
         }}
       >
-        Submit for admin approval. After approval you become the owner — logo
-        can be set then for Team, Guild, and Organization chat.
+        Submit for admin approval. Optional logo becomes the default for Team,
+        Guild, and Organization chat — you can change each one later.
       </Text>
 
       <SoftPressable
@@ -191,7 +213,7 @@ export function CreateOrgScreen({ navigation }: Props) {
           )}
         </View>
         <Text style={styles.logoHint}>
-          {logo ? 'Change Logo' : 'Add Logo (after approval)'}
+          {logo ? 'Change Logo' : 'Add Logo (optional)'}
         </Text>
       </SoftPressable>
       {logo ? (

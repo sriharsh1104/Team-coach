@@ -25,6 +25,12 @@ import {
   isGuildChannelKey,
   isTeamChannelKey,
 } from '../../api/channelKeys';
+import {
+  CacheKeys,
+  MAX_CACHED_CHAT_MESSAGES,
+  cacheGet,
+  cacheSet,
+} from '../../api/queryCache';
 import { ChatMessage, ChatReaction, ChatTeammate, UserPresence } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
@@ -298,46 +304,130 @@ export function ChatScreen({
     };
   }, []);
 
-  const mergeHistory = useCallback((incoming: ChatMessage[]) => {
-    setMessages((prev) => {
-      // Keep any still-unreconciled optimistic rows the server hasn't echoed.
-      const pending = prev.filter(
-        (m) => m.id.startsWith('pending:') && !incoming.some((h) => h.clientId === m.id),
-      );
-      const byId = new Map<string, ChatMessage>();
-      for (const m of incoming) byId.set(m.id, m);
-      for (const m of pending) byId.set(m.id, m);
-      return [...byId.values()].sort(
-        (a, b) =>
-          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-      );
-    });
-    setHasOlderMessages(incoming.length === chatApi.CHAT_HISTORY_PAGE_SIZE);
+  // `replace` = cold open (no local tip). `merge` = delta / reconnect — keep
+  // older scrolled-in pages and only upsert by id (incoming wins).
+  const applyHistory = useCallback(
+    (incoming: ChatMessage[], mode: 'replace' | 'merge') => {
+      setMessages((prev) => {
+        const pending = prev.filter(
+          (m) =>
+            m.id.startsWith('pending:') &&
+            !incoming.some((h) => h.clientId === m.id),
+        );
+        const byId = new Map<string, ChatMessage>();
+        if (mode === 'merge') {
+          for (const m of prev) {
+            if (!m.id.startsWith('pending:')) byId.set(m.id, m);
+          }
+        }
+        for (const m of incoming) byId.set(m.id, m);
+        for (const m of pending) byId.set(m.id, m);
+        return [...byId.values()].sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        );
+      });
+      if (mode === 'replace') {
+        setHasOlderMessages(
+          incoming.length >= chatApi.CHAT_HISTORY_PAGE_SIZE,
+        );
+      }
+    },
+    [],
+  );
+
+  const persistHistory = useCallback(
+    (rows: ChatMessage[]) => {
+      const durable = rows.filter((m) => !m.id.startsWith('pending:'));
+      if (!durable.length) return;
+      const trimmed =
+        durable.length > MAX_CACHED_CHAT_MESSAGES
+          ? durable.slice(-MAX_CACHED_CHAT_MESSAGES)
+          : durable;
+      cacheSet(CacheKeys.chatHistory(channelKey, starredOnly), trimmed);
+    },
+    [channelKey, starredOnly],
+  );
+
+  const newestDurableId = useCallback((rows: ChatMessage[]) => {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const id = rows[i]?.id;
+      if (id && !id.startsWith('pending:')) return id;
+    }
+    return undefined;
   }, []);
+
+  const syncNewerThan = useCallback(
+    async (afterId: string) => {
+      let cursor = afterId;
+      for (;;) {
+        const page = await chatApi.getChatHistory(channelKey, undefined, {
+          starredOnly,
+          after: cursor,
+        });
+        if (!page.length) return;
+        applyHistory(page, 'merge');
+        if (page.length < chatApi.CHAT_HISTORY_PAGE_SIZE) return;
+        const next = newestDurableId(page);
+        if (!next || next === cursor) return;
+        cursor = next;
+      }
+    },
+    [applyHistory, channelKey, newestDurableId, starredOnly],
+  );
 
   const refreshHistory = useCallback(async () => {
     try {
-      const history = await chatApi.getChatHistory(channelKey, undefined, {
-        starredOnly,
-      });
-      mergeHistory(history);
+      const tipId = newestDurableId(messagesRef.current);
+      if (tipId) {
+        await syncNewerThan(tipId);
+      } else {
+        const history = await chatApi.getChatHistory(channelKey, undefined, {
+          starredOnly,
+        });
+        applyHistory(history, 'replace');
+      }
       await chatApi.markChatRead(channelKey).catch(() => undefined);
     } catch {
       /* keep existing rows */
     }
-  }, [channelKey, mergeHistory, starredOnly]);
+  }, [
+    applyHistory,
+    channelKey,
+    newestDurableId,
+    starredOnly,
+    syncNewerThan,
+  ]);
 
   useEffect(() => {
     setActiveChatChannel(channelKey);
     stickToBottomRef.current = true;
     initialScrollDoneRef.current = false;
-    setListReady(false);
     setTypingUsers(new Map());
     setPeerPresence(null);
+    // Paint local tip immediately — never blank the list when cache hits
+    // (that opacity:0 flash was the flicker between channels / reopen).
+    const cached = cacheGet<ChatMessage[]>(
+      CacheKeys.chatHistory(channelKey, starredOnly),
+    );
+    if (cached?.length) {
+      applyHistory(cached, 'replace');
+      initialScrollDoneRef.current = true;
+      setListReady(true);
+    } else {
+      setMessages([]);
+      setListReady(false);
+    }
     return () => {
       setActiveChatChannel(null);
     };
-  }, [channelKey]);
+  }, [applyHistory, channelKey, starredOnly]);
+
+  // Keep disk/RAM warm so the next open paints without waiting on HTTP.
+  useEffect(() => {
+    if (!listReady || messages.length === 0) return;
+    persistHistory(messages);
+  }, [listReady, messages, persistHistory]);
 
   useEffect(() => {
     let cancelled = false;
@@ -354,13 +444,28 @@ export function ChatScreen({
     setConnectError(null);
 
     const loadHistory = async () => {
-      try {
-        const history = await chatApi.getChatHistory(channelKey, undefined, {
-          starredOnly,
-        });
-        if (cancelled) return;
+      const historyKey = CacheKeys.chatHistory(channelKey, starredOnly);
+      const cached = cacheGet<ChatMessage[]>(historyKey);
+      const hadCache = !!(cached && cached.length);
+      if (hadCache && !cancelled) {
         stickToBottomRef.current = true;
-        mergeHistory(history);
+        applyHistory(cached, 'replace');
+        revealList();
+      }
+      try {
+        const afterId = hadCache ? newestDurableId(cached!) : undefined;
+        if (afterId) {
+          // Local tip already on screen — only pull what we don't have.
+          await syncNewerThan(afterId);
+        } else {
+          const history = await chatApi.getChatHistory(channelKey, undefined, {
+            starredOnly,
+          });
+          if (cancelled) return;
+          stickToBottomRef.current = true;
+          applyHistory(history, 'replace');
+        }
+        if (cancelled) return;
         await chatApi.markChatRead(channelKey).catch(() => undefined);
         chatApi.getReadReceipts(channelKey).then((r) => {
           if (!cancelled) setReceipts(r);
@@ -369,7 +474,7 @@ export function ChatScreen({
           if (!cancelled) setDeliveries(d);
         }).catch(() => undefined);
       } catch {
-        /* keep empty — still reveal */
+        /* keep cache / empty — still reveal */
       }
       if (!cancelled) {
         // inverted list already shows newest at the bottom — no scroll-to-end flash.
@@ -584,14 +689,16 @@ export function ChatScreen({
       detach.length = 0;
     };
   }, [
+    applyHistory,
     channelKey,
     clearPendingUpload,
     dmPeerId,
-    mergeHistory,
+    newestDurableId,
     pinToBottom,
     refreshHistory,
     scrollToLatest,
     starredOnly,
+    syncNewerThan,
     user?.id,
   ]);
 

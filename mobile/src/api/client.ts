@@ -62,6 +62,14 @@ function shouldSkipLoader(cfg?: RequestConfigWithFlags): boolean {
   // on every tap — skip them; mutations still show the delayed overlay.
   const method = (cfg?.method ?? 'get').toLowerCase();
   if (method === 'get' || method === 'head') return true;
+  // Chat uses optimistic bubbles / its own progress UI. mark-read, mute,
+  // star, send, media register, etc. were flashing SES every open/message.
+  // Keep the overlay only for channel-avatar uploads (settings action).
+  const url = requestUrl(cfg);
+  if (url.includes('/chat/')) {
+    if (url.includes('/meta/avatar')) return false;
+    return true;
+  }
   return false;
 }
 

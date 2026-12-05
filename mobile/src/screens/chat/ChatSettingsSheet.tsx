@@ -342,7 +342,8 @@ export function ChatSettingsSheet({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowLabel}>Change group photo</Text>
                     <Text style={styles.rowHint}>
-                      Applies to Team, Guild, and Organization chat
+                      Only this chat — Team, Guild, and Organization each have
+                      their own photo
                     </Text>
                   </View>
                 </Pressable>

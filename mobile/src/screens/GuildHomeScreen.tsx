@@ -133,8 +133,9 @@ export function GuildHomeScreen({ navigation }: Props) {
                   onPress={() => void copyGuildCode()}
                   accessibilityRole="button"
                   accessibilityLabel={`Copy ${guildLabel} Code`}
-                  hitSlop={6}
+                  hitSlop={8}
                   pressScale={0.97}
+                  style={styles.guildCodeChip}
                 >
                   <Text style={[styles.guildCode, { color: theme.link }]}>
                     {guildLabel} Code: {detail.orgCode}
@@ -176,7 +177,17 @@ export function GuildHomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  subtitleRow: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  subtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  guildCodeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   guildCode: { fontSize: 11, fontWeight: '700' },
   subtitle: { fontSize: 11 },
   chat: { flex: 1, minWidth: 0 },

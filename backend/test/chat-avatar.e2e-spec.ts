@@ -74,13 +74,13 @@ describe('Chat channel avatar + profile avatar (e2e)', () => {
     );
     expect(orgChannel.peerAvatarUrl).toEqual(expect.any(String));
 
-    // Same upload is the default for Guild + Organization too.
+    // Per-channel photos: Team upload must not overwrite Guild / Organization.
     for (const channelKey of ['guild', 'organization'] as const) {
       const sibling = await request(server)
         .get(`/chat/meta?channelKey=${channelKey}`)
         .set('Authorization', `Bearer ${player.accessToken}`)
         .expect(200);
-      expect(sibling.body.avatarUrl).toEqual(expect.any(String));
+      expect(sibling.body.avatarUrl ?? null).toBeNull();
     }
 
     // The bit the app actually renders: the URL must serve the image.

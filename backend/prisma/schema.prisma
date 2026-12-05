@@ -857,6 +857,10 @@ model OrgCreationRequest {
   freeFireGuildId String?
   // Optional owner roster role override (defaults to COACH on approve).
   role            MembershipRole?
+  // Optional logo picked at request time — on approve, applied as the default
+  // Team + Guild + Organization chat photo (owner can change each later).
+  logoFileKey     String?
+  logoUrl         String?
   status          OrgCreationRequestStatus  @default(PENDING)
   createdAt       DateTime                  @default(now())
   updatedAt       DateTime                  @updatedAt

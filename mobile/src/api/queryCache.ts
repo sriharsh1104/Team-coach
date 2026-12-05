@@ -7,6 +7,7 @@ const store = new Map<string, CacheEntry<unknown>>();
 /** Keys worth keeping across process death so reopen paints instantly. */
 const PERSIST_PREFIXES = [
   'chat:inbox',
+  'chat:history:',
   'org:detail',
   'org:members',
   'media:list:',
@@ -14,7 +15,9 @@ const PERSIST_PREFIXES = [
 ] as const;
 
 const DISK_FILE = 'team-coach.query-cache.json';
-const MAX_DISK_ENTRIES = 40;
+const MAX_DISK_ENTRIES = 48;
+/** Cap durable chat threads so disk stays light; older pages re-fetch on scroll. */
+export const MAX_CACHED_CHAT_MESSAGES = 200;
 let hydrateStarted = false;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -180,6 +183,8 @@ export const CacheKeys = {
     `media:list:${uploaderId ?? 'all'}`,
   scrimsList: () => 'scrims:list',
   chatInbox: () => 'chat:inbox',
+  chatHistory: (channelKey: string, starredOnly = false) =>
+    `chat:history:${channelKey}${starredOnly ? ':starred' : ''}`,
   orgDetail: () => 'org:detail',
   orgMembers: () => 'org:members',
 } as const;

@@ -11,6 +11,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { MainStackParamList } from '../../navigation/types';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
 import { isGroupChannelKey } from '../../api/channelKeys';
+import { CacheKeys, cacheInvalidate } from '../../api/queryCache';
 
 interface Props {
   channelKey: string;
@@ -108,6 +109,8 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
         isGroup={isGroup}
         onClose={() => setSettingsOpen(false)}
         onCleared={() => {
+          cacheInvalidate(CacheKeys.chatHistory(channelKey));
+          cacheInvalidate(CacheKeys.chatHistory(channelKey, true));
           setStarredOnly(false);
           setChatEpoch((n) => n + 1);
         }}

@@ -35,6 +35,7 @@ export function CreateOrgPage() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [freeFireGuildId, setFreeFireGuildId] = useState('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -55,6 +56,13 @@ export function CreateOrgPage() {
           status: result.status,
           createdAt: result.createdAt,
         });
+        if (logoFile) {
+          try {
+            await orgApi.uploadPendingOrgLogo(logoFile);
+          } catch {
+            /* request still pending without logo */
+          }
+        }
         return;
       }
       setOrg({
@@ -63,6 +71,13 @@ export function CreateOrgPage() {
         role: result.myRole,
         isOwner: result.isOwner,
       });
+      if (logoFile) {
+        try {
+          await orgApi.uploadOwnerDefaultLogo(logoFile);
+        } catch {
+          /* org exists; owner can set photos in chat settings */
+        }
+      }
       navigate('/guild');
     } catch (err: unknown) {
       const msg =
@@ -110,8 +125,19 @@ export function CreateOrgPage() {
       <form className="auth-card" onSubmit={onSubmit}>
         <h1 className="brand">Create org</h1>
         <p className="auth-sub">
-          Submit for admin approval. After approval you become the owner.
+          Submit for admin approval. Optional logo becomes the default for
+          Team, Guild, and Organization chat — change each later in chat
+          settings.
         </p>
+        <div className="field">
+          <label htmlFor="orgLogo">Logo (optional)</label>
+          <input
+            id="orgLogo"
+            type="file"
+            accept="image/*"
+            onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
+          />
+        </div>
         <div className="field">
           <label htmlFor="orgName">Org name</label>
           <input

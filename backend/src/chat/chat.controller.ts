@@ -106,13 +106,17 @@ export class ChatController {
     @CurrentUser() user: { userId: string },
     @Query('channelKey') channelKey?: string,
     @Query('before') before?: string,
+    @Query('after') after?: string,
     @Query('starred') starred?: string,
   ) {
     return this.chatService.listMessages(
       user.userId,
       channelKey?.trim() || ORG_CHANNEL,
       before,
-      { starredOnly: starred === '1' || starred === 'true' },
+      {
+        starredOnly: starred === '1' || starred === 'true',
+        after: after?.trim() || undefined,
+      },
     );
   }
 

@@ -70,6 +70,28 @@ export function getMyOrg() {
   return apiClient.get<OrgDetail>('/orgs/me').then((res) => res.data);
 }
 
+/** Pending create-org logo — applied to Team/Guild/Organization on approve. */
+export function uploadPendingOrgLogo(file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return apiClient
+    .post<{ requestId: string; logoUrl: string | null }>(
+      '/orgs/creation-request/logo',
+      form,
+      { timeout: 60_000 },
+    )
+    .then((res) => res.data);
+}
+
+/** Owner default logo on all three group chats. */
+export function uploadOwnerDefaultLogo(file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return apiClient
+    .post<{ ok: true }>('/orgs/me/default-logo', form, { timeout: 60_000 })
+    .then((res) => res.data);
+}
+
 export function updateOrgSocialHandles(body: Partial<OrgSocialHandles>) {
   return apiClient
     .patch<OrgSocialHandles>('/orgs/social-handles', body)

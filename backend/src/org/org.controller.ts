@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -16,6 +17,7 @@ import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { mediaFileInterceptorOptions } from '../media/multer-options';
+import { MediaStorageService } from '../media/media-storage.service';
 import { OrgService } from './org.service';
 import { CreateOrgDto } from './dto/create-org.dto';
 import { CreateAchievementDto } from './dto/create-achievement.dto';
@@ -42,7 +44,10 @@ const joinThrottleLimit = () => (process.env.NODE_ENV === 'test' ? 100000 : 5);
 @UseGuards(JwtAuthGuard)
 @Controller('orgs')
 export class OrgController {
-  constructor(private readonly orgService: OrgService) {}
+  constructor(
+    private readonly orgService: OrgService,
+    private readonly storage: MediaStorageService,
+  ) {}
 
   /**
    * Production: queues an OrgCreationRequest for platform-admin approval.
@@ -58,6 +63,43 @@ export class OrgController {
   @Get('creation-request')
   myCreationRequest(@CurrentUser() user: { userId: string }) {
     return this.orgService.getMyOrgCreationRequest(user.userId);
+  }
+
+  /** Attach a logo to the pending create-org request (applied on approve). */
+  @Post('creation-request/logo')
+  @UseInterceptors(
+    FileInterceptor('file', mediaFileInterceptorOptions(8 * 1024 * 1024)),
+  )
+  async uploadPendingOrgLogo(
+    @CurrentUser() user: { userId: string },
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Image file is required');
+    if (!file.mimetype.startsWith('image/')) {
+      throw new BadRequestException('Only image files are allowed for logos');
+    }
+    const stored = await this.storage.storeUploadedFile(file);
+    return this.orgService.attachPendingOrgLogo(user.userId, stored);
+  }
+
+  /**
+   * Owner default logo → Team + Guild + Organization chats (same starting
+   * photo). Later each chat can set its own photo via /chat/meta/avatar.
+   */
+  @Post('me/default-logo')
+  @UseInterceptors(
+    FileInterceptor('file', mediaFileInterceptorOptions(8 * 1024 * 1024)),
+  )
+  async uploadOwnerDefaultLogo(
+    @CurrentUser() user: { userId: string },
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Image file is required');
+    if (!file.mimetype.startsWith('image/')) {
+      throw new BadRequestException('Only image files are allowed for logos');
+    }
+    const stored = await this.storage.storeUploadedFile(file);
+    return this.orgService.setOwnerDefaultLogo(user.userId, stored);
   }
 
   @Throttle({ default: { limit: joinThrottleLimit, ttl: 60000 } })

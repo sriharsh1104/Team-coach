@@ -6,11 +6,13 @@ import * as orgApi from '../api/org';
 import { useAuth } from '../auth/AuthContext';
 import { OrgDetail } from '../api/types';
 import { guildLabelFor } from '../api/profileGames';
+import { CacheKeys, revalidate } from '../api/queryCache';
 import { MainStackParamList } from '../navigation/types';
 import { useOrgRealtimeOptional } from '../realtime/OrgRealtimeProvider';
 import { Screen } from '../brand/Screen';
 import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
 import { SoftPressable } from '../ui/SoftPressable';
+import { AppIcon } from '../ui/AppIcon';
 import { AppShellHeader } from '../ui/AppShellHeader';
 import { updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
 import { emitToast } from '../ui/toastBus';
@@ -47,14 +49,24 @@ export function OrgHomeScreen({ navigation }: Props) {
     emitToast('Org code copied');
   };
 
-  const load = useCallback(async () => {
-    const data = await orgApi.getMyOrg();
-    setDetail(data);
-    updateOrgHeaderCache(data);
+  const load = useCallback(async (opts?: { force?: boolean }) => {
+    try {
+      await revalidate(
+        CacheKeys.orgDetail(),
+        () => orgApi.getMyOrg(),
+        (data) => {
+          setDetail(data);
+          updateOrgHeaderCache(data);
+        },
+        opts,
+      );
+    } catch {
+      emitToast('Could not load org details');
+    }
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {
@@ -67,7 +79,7 @@ export function OrgHomeScreen({ navigation }: Props) {
   useEffect(() => {
     if (!realtime) return;
     return realtime.subscribe((event) => {
-      if (event.type === 'members.changed') void load();
+      if (event.type === 'members.changed') void load({ force: true });
     });
   }, [realtime, load]);
 
@@ -205,15 +217,17 @@ export function OrgHomeScreen({ navigation }: Props) {
         onMenu={() => setMenuOpen(true)}
         onSettings={() => navigation.navigate('Settings')}
         subtitle={
-          detail ? (
+          detail?.orgCode ? (
             <View style={styles.subtitleRow}>
               <SoftPressable
                 onPress={copyOrgCode}
                 accessibilityRole="button"
                 accessibilityLabel="Copy Org Code"
-                hitSlop={6}
+                hitSlop={8}
                 pressScale={0.97}
+                style={styles.orgCodeChip}
               >
+                <AppIcon name="copy-outline" size={12} color={theme.link} />
                 <Text style={[styles.orgCode, { color: theme.link }]}>
                   Org Code: {detail.orgCode}
                 </Text>
@@ -223,6 +237,10 @@ export function OrgHomeScreen({ navigation }: Props) {
                 · {detail.members.length} Member(s)
               </Text>
             </View>
+          ) : detail ? (
+            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+              {detail.members.length} Member(s)
+            </Text>
           ) : undefined
         }
       />
@@ -254,10 +272,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     marginTop: 2,
+    gap: 4,
+  },
+  orgCodeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   orgCode: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   subtitle: { fontSize: 12 },
   chat: { flex: 1 },

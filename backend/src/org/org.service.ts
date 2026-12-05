@@ -31,6 +31,11 @@ import { RemoveMemberDto } from './dto/remove-member.dto';
 import { AddRosterMemberDto } from './dto/add-roster-member.dto';
 import { SetOwnRosterRoleDto } from './dto/set-own-roster-role.dto';
 import { UpdateOrgSocialHandlesDto } from './dto/update-org-social-handles.dto';
+import {
+  ORGANIZATION_CHANNEL,
+  guildChannelKeyFor,
+  teamChannelKeyFor,
+} from '../chat/chat.service';
 
 const SOCIAL_HANDLE_KEYS = [
   'contactEmail',
@@ -366,8 +371,105 @@ export class OrgService {
       },
     });
 
+    if (request.logoFileKey) {
+      await this.applyDefaultGroupLogos(org.id, request.userId, request.game, {
+        fileKey: request.logoFileKey,
+        deliveryUrl: request.logoUrl,
+      });
+    }
+
     this.notifyMembershipChanged(request.userId, org.id);
     return org;
+  }
+
+  /**
+   * Pending create-org: attach a logo that will become Team + Guild +
+   * Organization chat photos when an admin approves.
+   */
+  async attachPendingOrgLogo(
+    userId: string,
+    stored: { fileKey: string; deliveryUrl: string | null },
+  ) {
+    const request = await this.prisma.orgCreationRequest.findFirst({
+      where: { userId, status: OrgCreationRequestStatus.PENDING },
+    });
+    if (!request) {
+      throw new NotFoundException('No pending org creation request');
+    }
+    const oldKey = request.logoFileKey;
+    const updated = await this.prisma.orgCreationRequest.update({
+      where: { id: request.id },
+      data: {
+        logoFileKey: stored.fileKey,
+        logoUrl: stored.deliveryUrl,
+      },
+    });
+    if (oldKey && oldKey !== stored.fileKey) {
+      await this.storage.deleteFile(oldKey);
+    }
+    return {
+      requestId: updated.id,
+      logoUrl: stored.deliveryUrl,
+    };
+  }
+
+  /**
+   * Owner just got an org (direct create / e2e): set the same logo on Team,
+   * Guild, and Organization chats as the starting default.
+   */
+  async setOwnerDefaultLogo(
+    userId: string,
+    stored: { fileKey: string; deliveryUrl: string | null },
+  ) {
+    const membership = await this.prisma.membership.findFirst({
+      where: { userId },
+    });
+    if (!membership) {
+      throw new NotFoundException('You are not part of an org yet');
+    }
+    if (!membership.isOwner) {
+      throw new ForbiddenException('Only the org owner can set the default logo');
+    }
+    await this.applyDefaultGroupLogos(
+      membership.orgId,
+      userId,
+      membership.game,
+      stored,
+    );
+    return { ok: true as const };
+  }
+
+  /** Same fileKey on Team + Guild + Organization for the founding game. */
+  private async applyDefaultGroupLogos(
+    orgId: string,
+    userId: string,
+    game: string,
+    stored: { fileKey: string; deliveryUrl: string | null },
+  ) {
+    const keys = [
+      teamChannelKeyFor(game),
+      guildChannelKeyFor(game),
+      ORGANIZATION_CHANNEL,
+    ];
+    await Promise.all(
+      keys.map((channelKey) =>
+        this.prisma.chatChannelMeta.upsert({
+          where: { orgId_channelKey: { orgId, channelKey } },
+          create: {
+            orgId,
+            channelKey,
+            avatarUrl: stored.deliveryUrl,
+            avatarFileKey: stored.fileKey,
+            updatedById: userId,
+          },
+          update: {
+            avatarUrl: stored.deliveryUrl,
+            avatarFileKey: stored.fileKey,
+            updatedById: userId,
+          },
+        }),
+      ),
+    );
   }
 
   /**

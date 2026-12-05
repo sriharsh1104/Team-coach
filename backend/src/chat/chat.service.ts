@@ -585,11 +585,13 @@ export class ChatService {
   // `before` is a message id cursor — pass the oldest message id currently
   // loaded on the client to fetch the next (older) page. Omit it for the
   // initial/most-recent page.
+  // `after` (WhatsApp-style delta): when the client already has a local tip,
+  // pass the newest cached id to receive only newer rows — not a full page.
   async listMessages(
     userId: string,
     channelKey = ORG_CHANNEL,
     before?: string,
-    opts?: { starredOnly?: boolean },
+    opts?: { starredOnly?: boolean; after?: string },
   ) {
     const place = await this.resolveChannel(userId, channelKey);
     const orgId = place.orgId;
@@ -622,19 +624,43 @@ export class ChatService {
         ).map((s) => s.messageId)
       : null;
 
+    // Delta sync wins over tip-page when `after` is set and `before` is not
+    // (pagination still uses `before` exclusively).
+    let afterCreatedAt: Date | undefined;
+    if (opts?.after && !before) {
+      const afterRow = await this.prisma.chatMessage.findFirst({
+        where: { id: opts.after, orgId, channelKey },
+        select: { createdAt: true },
+      });
+      if (afterRow) afterCreatedAt = afterRow.createdAt;
+    }
+
     const messages = await this.prisma.chatMessage.findMany({
       where: {
         orgId,
         channelKey,
-        ...(lowerBound ? { createdAt: { gte: lowerBound } } : {}),
+        ...(afterCreatedAt
+          ? {
+              createdAt: {
+                gt: afterCreatedAt,
+                ...(lowerBound ? { gte: lowerBound } : {}),
+              },
+            }
+          : lowerBound
+            ? { createdAt: { gte: lowerBound } }
+            : {}),
         ...(starredIds
           ? { id: { in: starredIds.length ? starredIds : ['__none__'] } }
           : {}),
       },
       include: { sender: { select: { name: true } } },
-      orderBy: { createdAt: 'desc' },
+      // Delta (`after`): oldest→newest so the client can append in order.
+      // Tip / `before`: newest first, reversed below to chronological.
+      orderBy: { createdAt: afterCreatedAt ? 'asc' : 'desc' },
       take: HISTORY_LIMIT,
-      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+      ...(before && !afterCreatedAt
+        ? { cursor: { id: before }, skip: 1 }
+        : {}),
     });
 
     // Role/ownership shown in chat always reflects the sender's *current*
@@ -676,8 +702,9 @@ export class ChatService {
     );
     const nickByTarget = await this.loadNicknames(userId, orgId);
 
+    const chronological = afterCreatedAt ? messages : messages.reverse();
     return this.rescopeForViewer(
-      messages.reverse().map((m) => {
+      chronological.map((m) => {
         const reply = m.replyToId ? replyMap.get(m.replyToId) : undefined;
         return {
           ...this.toResponse(
@@ -1359,18 +1386,6 @@ export class ChatService {
     };
   }
 
-  /**
-   * Default group rooms that share one org logo: Team chat, Guild/Clan chat,
-   * and cross-game Organization chat — for the caller's current game.
-   */
-  private defaultGroupAvatarKeys(game: string): string[] {
-    return [
-      teamChannelKeyFor(game),
-      guildChannelKeyFor(game),
-      ORGANIZATION_CHANNEL,
-    ];
-  }
-
   async setChannelAvatar(
     userId: string,
     channelKey: string,
@@ -1383,50 +1398,38 @@ export class ChatService {
     const { orgId } = await this.resolveChannel(userId, key);
     await this.assertCanManageGroup(userId, orgId);
 
-    // One upload becomes the default photo for Team + Guild + Organization
-    // for this game (create-org logo and Chat Settings "group photo").
-    const { game } = await this.getChatContext(userId);
-    const keysToSet = this.defaultGroupAvatarKeys(game).includes(key)
-      ? this.defaultGroupAvatarKeys(game)
-      : [key];
-
-    const existingRows = await this.prisma.chatChannelMeta.findMany({
-      where: { orgId, channelKey: { in: keysToSet } },
-      select: { channelKey: true, avatarFileKey: true },
+    // Per-channel photo — Team / Guild / Organization each keep their own.
+    // Create-org applies one logo to all three via OrgService; chat settings
+    // only change the room you edited.
+    const existing = await this.prisma.chatChannelMeta.findUnique({
+      where: { orgId_channelKey: { orgId, channelKey: key } },
+      select: { avatarFileKey: true },
     });
-    const oldKeys = [
-      ...new Set(
-        existingRows
-          .map((r) => r.avatarFileKey)
-          .filter((k): k is string => Boolean(k) && k !== stored.fileKey),
-      ),
-    ];
+    const oldKey =
+      existing?.avatarFileKey && existing.avatarFileKey !== stored.fileKey
+        ? existing.avatarFileKey
+        : null;
 
     // Persist fileKey as source of truth; delivery URL is reminted on read
     // (same pattern as profile avatars). Never store a bare `/chat/files/…`
     // path — that endpoint requires a signed token and would 404 forever.
-    await Promise.all(
-      keysToSet.map((channel) =>
-        this.prisma.chatChannelMeta.upsert({
-          where: { orgId_channelKey: { orgId, channelKey: channel } },
-          create: {
-            orgId,
-            channelKey: channel,
-            avatarUrl: stored.deliveryUrl,
-            avatarFileKey: stored.fileKey,
-            updatedById: userId,
-          },
-          update: {
-            avatarUrl: stored.deliveryUrl,
-            avatarFileKey: stored.fileKey,
-            updatedById: userId,
-          },
-        }),
-      ),
-    );
+    await this.prisma.chatChannelMeta.upsert({
+      where: { orgId_channelKey: { orgId, channelKey: key } },
+      create: {
+        orgId,
+        channelKey: key,
+        avatarUrl: stored.deliveryUrl,
+        avatarFileKey: stored.fileKey,
+        updatedById: userId,
+      },
+      update: {
+        avatarUrl: stored.deliveryUrl,
+        avatarFileKey: stored.fileKey,
+        updatedById: userId,
+      },
+    });
 
-    // Drop replaced blobs only if nothing else in this org still points at them.
-    for (const oldKey of oldKeys) {
+    if (oldKey) {
       const stillUsed = await this.prisma.chatChannelMeta.count({
         where: { orgId, avatarFileKey: oldKey },
       });

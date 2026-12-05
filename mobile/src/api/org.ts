@@ -52,6 +52,61 @@ export function getMyOrgCreationRequest() {
     .then((res) => res.data);
 }
 
+/** Logo on a pending create-org request — applied to all 3 chats on approve. */
+export async function uploadPendingOrgLogo(file: {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+}) {
+  const prepared = await compressForUpload(file);
+  const form = new FormData();
+  await appendFileToFormData(form, {
+    uri: prepared.uri,
+    name: prepared.fileName,
+    type: prepared.mimeType,
+  });
+  return apiClient
+    .post<{ requestId: string; logoUrl: string | null }>(
+      '/orgs/creation-request/logo',
+      form,
+      {
+        timeout: 60_000,
+        transformRequest: stripMultipartContentType,
+      },
+    )
+    .then((res) => res.data);
+}
+
+/** Owner: set the same starting logo on Team + Guild + Organization. */
+export async function uploadOwnerDefaultLogo(file: {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+}) {
+  const prepared = await compressForUpload(file);
+  const form = new FormData();
+  await appendFileToFormData(form, {
+    uri: prepared.uri,
+    name: prepared.fileName,
+    type: prepared.mimeType,
+  });
+  return apiClient
+    .post<{ ok: true }>('/orgs/me/default-logo', form, {
+      timeout: 60_000,
+      transformRequest: stripMultipartContentType,
+    })
+    .then((res) => res.data);
+}
+
+function stripMultipartContentType(data: unknown, headers?: unknown) {
+  if (headers && typeof headers === 'object') {
+    const h = headers as Record<string, unknown>;
+    delete h['Content-Type'];
+    delete h['content-type'];
+  }
+  return data;
+}
+
 /** Owner sets / clears the Free Fire guild ID shown on the Guild screen. */
 export function setFreeFireGuildId(freeFireGuildId: string | null) {
   return apiClient

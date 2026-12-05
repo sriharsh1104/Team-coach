@@ -19,18 +19,21 @@ export function getChatChannels() {
 // `before` is the oldest currently-loaded message's id — pass it to fetch
 // the next (older) page. A returned page shorter than CHAT_HISTORY_PAGE_SIZE
 // means there's nothing older left.
+// `after` is the newest locally-cached id — backend returns only newer rows
+// (WhatsApp-style delta) so reopen doesn't re-download the whole tip.
 export const CHAT_HISTORY_PAGE_SIZE = 50;
 
 export function getChatHistory(
   channelKey = 'org',
   before?: string,
-  opts?: { starredOnly?: boolean },
+  opts?: { starredOnly?: boolean; after?: string },
 ) {
   return apiClient
     .get<ChatMessage[]>('/chat/messages', {
       params: {
         channelKey,
         before,
+        ...(opts?.after ? { after: opts.after } : {}),
         ...(opts?.starredOnly ? { starred: '1' } : {}),
       },
     })
