@@ -262,12 +262,19 @@ export class OrgService {
   /**
    * Immediate create (owner + LEADER). Used by admin approve and by e2e when
    * the approval gate is off.
+   *
+   * `excludePendingRequestId` — when approving, skip the self-match on the
+   * pending request that is becoming this org (otherwise name check 409s).
    */
-  async createOrg(userId: string, dto: CreateOrgDto) {
+  async createOrg(
+    userId: string,
+    dto: CreateOrgDto,
+    opts?: { excludePendingRequestId?: string },
+  ) {
     await this.assertUserHasNoOrg(userId);
 
     const name = dto.name.trim();
-    await this.assertOrgNameAvailable(name);
+    await this.assertOrgNameAvailable(name, opts?.excludePendingRequestId);
 
     const freeFireGuildId = normalizeFreeFireGuildId(dto.freeFireGuildId);
 
@@ -354,12 +361,16 @@ export class OrgService {
       throw new ConflictException('That request has already been decided');
     }
 
-    const org = await this.createOrg(request.userId, {
-      name: request.name,
-      game: request.game as CreateOrgDto['game'],
-      role: request.role ?? MembershipRole.COACH,
-      freeFireGuildId: request.freeFireGuildId ?? undefined,
-    });
+    const org = await this.createOrg(
+      request.userId,
+      {
+        name: request.name,
+        game: request.game as CreateOrgDto['game'],
+        role: request.role ?? MembershipRole.COACH,
+        freeFireGuildId: request.freeFireGuildId ?? undefined,
+      },
+      { excludePendingRequestId: request.id },
+    );
 
     await this.prisma.orgCreationRequest.update({
       where: { id: request.id },
@@ -533,7 +544,10 @@ export class OrgService {
     };
   }
 
-  private async assertOrgNameAvailable(name: string) {
+  private async assertOrgNameAvailable(
+    name: string,
+    excludePendingRequestId?: string,
+  ) {
     const existingName = await this.prisma.org.findFirst({
       where: { name: { equals: name, mode: 'insensitive' } },
       select: { id: true },
@@ -546,6 +560,9 @@ export class OrgService {
       where: {
         status: OrgCreationRequestStatus.PENDING,
         name: { equals: name, mode: 'insensitive' },
+        ...(excludePendingRequestId
+          ? { id: { not: excludePendingRequestId } }
+          : {}),
       },
       select: { id: true },
     });
