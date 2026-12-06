@@ -702,7 +702,9 @@ export function RootNavigator() {
               getComponent={() =>
                 require('../screens/stats/StatsHomeScreen').StatsHomeScreen
               }
-              options={sectionOptions(orgDrawer.openWith, () => ({ title: 'Stats' }))}
+              options={sectionOptions(orgDrawer.openWith, () => ({
+                title: 'Stats & Schedule',
+              }))}
             />
             <MainStack.Screen
               name="ExtractionReview"

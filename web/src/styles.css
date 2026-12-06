@@ -1629,8 +1629,107 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
   margin-bottom: 4px;
 }
 
-.scrim-round-card input[type='datetime-local'] {
+.sched-dt {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.sched-dt-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sched-dt-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.sched-dt-date {
   width: 100%;
+  min-block-size: 42px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  color-scheme: dark;
+}
+
+.sched-dt-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sched-dt-num {
+  inline-size: 3.25rem;
+  min-block-size: 42px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sched-dt-colon {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.sched-dt-period {
+  display: inline-flex;
+  margin-inline-start: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.sched-dt-period-btn {
+  min-block-size: 42px;
+  padding: 8px 14px;
+  border: none;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.sched-dt-period-btn + .sched-dt-period-btn {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sched-dt-period-btn.is-active {
+  background: var(--chrome);
+  color: var(--chrome-ink);
+}
+
+.sched-dt-period-btn:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.sched-dt-preview {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.scrim-round-card .sched-dt {
+  margin-top: 4px;
 }
 
 .modal-header {

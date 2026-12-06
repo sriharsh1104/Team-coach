@@ -9,7 +9,6 @@ import {
 import * as announcementsApi from '../api/announcements';
 import { ANNOUNCEMENTS_READ_EVENT } from '../pages/AnnouncementsPage';
 import { useAuth } from '../auth/AuthContext';
-import { isDesktopApp } from '../lib/platform';
 import { AccountMenu } from './AccountMenu';
 import { RouteTransition } from '../ui/RouteTransition';
 import { SidebarSection, pathMatchesSection } from './SidebarSection';
@@ -21,7 +20,7 @@ const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/voice', label: 'Team Voice' },
   { to: '/app/members', label: 'Roster' },
   { to: '/app/media', label: 'Media' },
-  { to: '/app/stats', label: 'Stats' },
+  { to: '/app/stats', label: 'Stats & Schedule' },
   { to: '/app/maps', label: 'Maps' },
   { to: '/app/points-table', label: 'Points Table' },
   { to: '/app/rule-book', label: 'Rule Book' },
@@ -56,7 +55,6 @@ export function AppShell() {
   const showGuild = !!guild && (!org || org.isOwner);
   const isAdmin = !!user?.isPlatformAdmin;
   const inAGuild = !!org || !!guild;
-  const desktop = isDesktopApp();
   const rosterNav: NavItem[] = ROSTER_NAV_BASE;
   const unreadAnnouncements = useUnreadAnnouncements(
     inAGuild,
@@ -168,7 +166,7 @@ export function AppShell() {
           )
         ) : null}
 
-        {desktop && inAGuild ? (
+        {inAGuild ? (
           <SidebarSection
             id="streaming"
             label="Streaming"

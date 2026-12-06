@@ -63,6 +63,20 @@ export function getLeaderboard(mode: StatMode) {
     .then((res) => res.data);
 }
 
+export type StatsModeBundle = {
+  mode: StatMode;
+  leaderboard: LeaderboardRow[];
+  extractions: StatExtraction[];
+  history: ModeHistoryResponse;
+};
+
+/** One request for grind tabs — preferred over 3 parallel GETs. */
+export function getStatsBundle(mode: StatMode) {
+  return apiClient
+    .get<StatsModeBundle>('/stats/bundle', { params: { mode } })
+    .then((res) => res.data);
+}
+
 export function getModeHistory(
   mode: StatMode,
   pagination?: { cursor?: string; limit?: number },

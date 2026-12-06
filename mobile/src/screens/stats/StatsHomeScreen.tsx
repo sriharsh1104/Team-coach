@@ -122,21 +122,17 @@ export function StatsHomeScreen({ navigation, route }: Props) {
       }
 
       try {
-        const [board, extractions, modeHistory] = await Promise.all([
-          statsApi.getLeaderboard(selected),
-          statsApi.listExtractions(selected),
-          statsApi.getModeHistory(selected),
-        ]);
+        const data = await statsApi.getStatsBundle(selected);
         const bundle: ModeBundle = {
-          board,
-          pending: extractions.filter((e) =>
+          board: data.leaderboard,
+          pending: data.extractions.filter((e) =>
             ['QUEUED', 'PROCESSING', 'PENDING', 'FAILED'].includes(e.status),
           ),
-          history: modeHistory.entries,
-          historyCursor: modeHistory.nextCursor,
+          history: data.history.entries,
+          historyCursor: data.history.nextCursor,
         };
         cacheSet(cacheKey, bundle);
-        cacheSet(CacheKeys.statsBoard(selected), board);
+        cacheSet(CacheKeys.statsBoard(selected), data.leaderboard);
         applyBundle(bundle, {
           setLeaderboard,
           setPending,

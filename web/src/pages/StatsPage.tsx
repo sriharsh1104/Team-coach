@@ -23,7 +23,7 @@ export function StatsPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>Stats</h1>
+          <h1>Stats & Schedule</h1>
           <p>{hint}</p>
         </div>
       </div>

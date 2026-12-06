@@ -82,7 +82,6 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
-  const [connected, setConnected] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -321,12 +320,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       const socket = chatApi.connectChatSocket(token);
       socketRef.current = socket;
       socket.on('connect', () => {
-        setConnected(true);
         socket.emit('channel:join', { channelKey: activeKey });
         socket.emit('channel:delivered', { channelKey: activeKey });
         socket.emit('channel:read', { channelKey: activeKey });
       });
-      socket.on('disconnect', () => setConnected(false));
       socket.on('message:new', (message: ChatMessage) => {
         if (message.channelKey && message.channelKey !== activeKey) return;
         setMessages((prev) =>
@@ -341,7 +338,6 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       cancelled = true;
       socketRef.current?.disconnect();
       socketRef.current = null;
-      setConnected(false);
     };
   }, [activeKey]);
 
@@ -605,9 +601,6 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           </h1>
           <p>{variant === 'guild' ? 'Guild chat' : 'Team chat'}</p>
         </div>
-        {!connected && activeKey ? (
-          <span className="muted">Connecting…</span>
-        ) : null}
       </div>
       <div className="content flush">
         <div className="chat-layout">

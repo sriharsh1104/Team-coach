@@ -3,9 +3,11 @@ import * as scrimsApi from '../../api/scrims';
 import { uploadMediaFile } from '../../api/media';
 import {
   CacheKeys,
+  cacheFetch,
   cacheGet,
   cacheInvalidate,
   cacheSet,
+  hasFreshEnough,
 } from '../../api/queryCache';
 import * as statsApi from '../../api/stats';
 import { useAuth } from '../../auth/AuthContext';
@@ -17,6 +19,7 @@ import {
   StatExtraction,
   StatMode,
 } from '../../api/types';
+import { ScheduleDateTimeField } from '../../ui/ScheduleDateTimeField';
 import { SesLoader } from '../../ui/SesLoader';
 import { ExtractionReviewModal } from './ExtractionReviewModal';
 import { IconButton } from '../../ui/IconButton';
@@ -130,6 +133,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
 
   const mode: StatMode = tab === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM';
   const cacheKey = CacheKeys.scrimsList(tab);
+  const historyKey = `${cacheKey}:history`;
 
   const reload = useCallback(async (opts?: { force?: boolean }) => {
     if (!opts?.force) {
@@ -138,30 +142,51 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
         history: ModeHistoryEntry[];
         extractions: StatExtraction[];
       }>(cacheKey);
-      if (cached) {
+      if (cached && hasFreshEnough(cacheKey)) {
         setItems(cached.events);
         setResultHistory(cached.history);
         setExtractions(cached.extractions);
         return;
       }
+      if (cached) {
+        setItems(cached.events);
+        setResultHistory(cached.history);
+        setExtractions(cached.extractions);
+      }
     }
-    const [data, history, extractionList] = await Promise.all([
-      scrimsApi.listScrims(),
-      statsApi
+
+    // Shared across Scrim/Tournament tabs — one /scrims round-trip.
+    const allEvents = await cacheFetch(
+      CacheKeys.scrimsAll(),
+      () => scrimsApi.listScrims(),
+      { force: opts?.force },
+    );
+    const filtered = allEvents.filter((e) => e.type === tab);
+
+    // Upcoming/Past only need events + linked extractions; history waits for Results.
+    const needHistory = scheduleTab === 'results';
+    const extractionList = await statsApi
+      .listExtractions(mode)
+      .catch(() => [] as StatExtraction[]);
+    let historyEntries =
+      cacheGet<ModeHistoryEntry[]>(historyKey) ?? ([] as ModeHistoryEntry[]);
+    if (needHistory) {
+      const history = await statsApi
         .getModeHistory(mode)
-        .catch(() => ({ entries: [] as ModeHistoryEntry[] })),
-      statsApi.listExtractions(mode).catch(() => [] as StatExtraction[]),
-    ]);
-    const filtered = data.filter((e) => e.type === tab);
+        .catch(() => ({ entries: [] as ModeHistoryEntry[] }));
+      historyEntries = history.entries;
+      cacheSet(historyKey, historyEntries);
+    }
+
     cacheSet(cacheKey, {
       events: filtered,
-      history: history.entries,
+      history: historyEntries,
       extractions: extractionList,
     });
     setItems(filtered);
-    setResultHistory(history.entries);
+    setResultHistory(historyEntries);
     setExtractions(extractionList);
-  }, [cacheKey, mode, tab]);
+  }, [cacheKey, historyKey, mode, scheduleTab, tab]);
 
   useEffect(() => {
     reload().catch(() => setListError('Could not load scrims / tournaments'));
@@ -317,7 +342,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
       } else {
         await scrimsApi.createScrim(input);
       }
-      cacheInvalidate(cacheKey);
+      cacheInvalidate('scrims:');
       await reload({ force: true });
       setModalOpen(false);
       setEditing(null);
@@ -342,7 +367,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
     setBusy(true);
     try {
       await scrimsApi.deleteScrim(event.id);
-      cacheInvalidate(cacheKey);
+      cacheInvalidate('scrims:');
       await reload({ force: true });
       if (editing?.id === event.id) {
         setModalOpen(false);
@@ -371,7 +396,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
         mediaPostIds: [post.id],
         scrimEventId: event.id,
       });
-      cacheInvalidate(cacheKey);
+      cacheInvalidate('scrims:');
       await reload({ force: true });
       if (created[0]) setReviewing(created[0]);
     } catch (err: unknown) {
@@ -704,18 +729,12 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
               </div>
 
               {type === 'SCRIM' ? (
-                <div className="field">
-                  <label htmlFor="scrim-when">Date &amp; time</label>
-                  <input
-                    id="scrim-when"
-                    type="datetime-local"
-                    value={rounds[0]?.scheduledAt ?? defaultEventLocal()}
-                    onChange={(e) =>
-                      updateRound(0, { scheduledAt: e.target.value })
-                    }
-                    required
-                  />
-                </div>
+                <ScheduleDateTimeField
+                  id="scrim-when"
+                  label="Match date & time"
+                  value={rounds[0]?.scheduledAt ?? defaultEventLocal()}
+                  onChange={(scheduledAt) => updateRound(0, { scheduledAt })}
+                />
               ) : (
                 <div className="field">
                   <span className="field-label">Rounds</span>
@@ -725,7 +744,10 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                   </p>
                   <div className="scrim-rounds">
                     {rounds.map((round, index) => (
-                      <div key={`round-${round.roundNumber}-${index}`} className="scrim-round-card">
+                      <div
+                        key={`round-${round.roundNumber}-${index}`}
+                        className="scrim-round-card"
+                      >
                         <div className="scrim-round-head">
                           <strong>Round {round.roundNumber}</strong>
                           {rounds.length > 1 ? (
@@ -737,17 +759,13 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                             />
                           ) : null}
                         </div>
-                        <label className="scrim-round-label" htmlFor={`round-when-${index}`}>
-                          Date &amp; time
-                        </label>
-                        <input
+                        <ScheduleDateTimeField
                           id={`round-when-${index}`}
-                          type="datetime-local"
+                          label={`Round ${round.roundNumber} date & time`}
                           value={round.scheduledAt}
-                          onChange={(e) =>
-                            updateRound(index, { scheduledAt: e.target.value })
+                          onChange={(scheduledAt) =>
+                            updateRound(index, { scheduledAt })
                           }
-                          required
                         />
                         <div className="scrim-type-row" style={{ marginTop: 10 }}>
                           {RESULT_OPTIONS.map((opt) => (

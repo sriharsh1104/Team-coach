@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { uploadMediaFile } from '../../api/media';
 import {
   CacheKeys,
+  cacheFetch,
   cacheGet,
   cacheInvalidate,
   cacheSet,
@@ -79,19 +80,20 @@ export function GrindPanel({
         if (hit) applyBundle(hit);
       }
 
-      const [board, extractions, modeHistory] = await Promise.all([
-        statsApi.getLeaderboard(mode),
-        statsApi.listExtractions(mode),
-        statsApi.getModeHistory(mode),
-      ]);
-      const bundle: ModeBundle = {
-        board,
-        pending: extractions.filter((e) =>
-          ['QUEUED', 'PROCESSING', 'PENDING', 'FAILED'].includes(e.status),
-        ),
-        history: modeHistory.entries,
-      };
-      cacheSet(cacheKey, bundle);
+      const bundle = await cacheFetch(
+        cacheKey,
+        async () => {
+          const data = await statsApi.getStatsBundle(mode);
+          return {
+            board: data.leaderboard,
+            pending: data.extractions.filter((e) =>
+              ['QUEUED', 'PROCESSING', 'PENDING', 'FAILED'].includes(e.status),
+            ),
+            history: data.history.entries,
+          } satisfies ModeBundle;
+        },
+        { force: opts?.force },
+      );
       applyBundle(bundle);
     },
     [applyBundle, cacheKey, mode],

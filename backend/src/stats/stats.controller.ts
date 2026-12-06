@@ -103,6 +103,15 @@ export class StatsController {
     return this.statsService.getOrgLeaderboard(user.userId, parseMode(mode));
   }
 
+  /** One round-trip for grind tabs — leaderboard + pending extractions + day history. */
+  @Get('bundle')
+  bundle(
+    @CurrentUser() user: { userId: string },
+    @Query('mode') mode: string,
+  ) {
+    return this.statsService.getModeBundle(user.userId, parseMode(mode));
+  }
+
   @Get('history')
   history(
     @CurrentUser() user: { userId: string },

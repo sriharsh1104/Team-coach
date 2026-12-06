@@ -513,6 +513,24 @@ export class StatsService {
     return [...byUser.values()].sort((a, b) => b.kills - a.kills);
   }
 
+  /**
+   * Single membership check + parallel leaderboard / extractions / history for
+   * grind tabs (BR/CS) — cuts 3 client round-trips (and CORS preflights) to 1.
+   */
+  async getModeBundle(userId: string, mode: StatMode) {
+    const [leaderboard, extractions, history] = await Promise.all([
+      this.getOrgLeaderboard(userId, mode),
+      this.list(userId, mode),
+      this.getModeHistory(userId, mode),
+    ]);
+    return {
+      mode,
+      leaderboard,
+      extractions,
+      history,
+    };
+  }
+
   /** Confirmed match rows for a mode, newest first — client groups by calendar day. */
   async getModeHistory(
     userId: string,
