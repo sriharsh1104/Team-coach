@@ -120,13 +120,6 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText('Guild Roster')).toBeTruthy();
   });
 
-  it('shows Org Links strip on team chat when handles exist', async () => {
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
-    await screen.findByLabelText('Org Links');
-    fireEvent.press(screen.getByLabelText('Org Links'));
-    expect(navigation.navigate).toHaveBeenCalledWith('SocialHandles');
-  });
-
   it('gives non-owners the Guild Roster too, but not Org Settings', async () => {
     mockedUseAuth.mockReturnValue({
       logout,

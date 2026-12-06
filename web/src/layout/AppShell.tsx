@@ -12,6 +12,7 @@ import { useAuth } from '../auth/AuthContext';
 import { isDesktopApp } from '../lib/platform';
 import { AccountMenu } from './AccountMenu';
 import { RouteTransition } from '../ui/RouteTransition';
+import { SidebarSection, pathMatchesSection } from './SidebarSection';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
 
@@ -27,6 +28,27 @@ const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/rule-book', label: 'Rule Book' },
 ];
 
+function NavItems({ items }: { items: NavItem[] }) {
+  return (
+    <>
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          viewTransition
+          className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+        >
+          {item.label}
+          {item.badge ? (
+            <span className="badge nav-badge">{item.badge}</span>
+          ) : null}
+        </NavLink>
+      ))}
+    </>
+  );
+}
+
 export function AppShell() {
   const { user, org, guild } = useAuth();
   const location = useLocation();
@@ -37,24 +59,17 @@ export function AppShell() {
   const isAdmin = !!user?.isPlatformAdmin;
   const inAGuild = !!org || !!guild;
   const desktop = isDesktopApp();
-  // Go Live lives in its own Streaming section on desktop (Windows/Linux
-  // installers) — not buried mid-roster, and not available in the browser.
   const rosterNav: NavItem[] = ROSTER_NAV_BASE;
   const unreadAnnouncements = useUnreadAnnouncements(
     inAGuild,
     location.pathname,
   );
-  // Platform admins are exempt from the player onboarding gate: an admin
-  // account has no in-game name or guild, and the profile fields it would
-  // demand are not used by anything on /admin.
   const needsProfile = !!user && !user.profileComplete && !isAdmin;
 
   if (needsProfile && location.pathname !== '/profile') {
     return <Navigate to="/profile" replace />;
   }
 
-  // An admin with no guild of their own still gets the shell — otherwise
-  // /admin renders bare, with no way back to anything.
   if (!showRoster && !showGuild && !isAdmin) {
     return (
       <RouteTransition className="auth-route-fade">
@@ -63,10 +78,6 @@ export function AppShell() {
     );
   }
 
-  // Owners already get Team Chat + Guild Chat + every 1:1 DM in one place
-  // at /app — a separate "Guild Chat" link there would just be a duplicate
-  // destination. Pure guild-only members (no org) have nowhere else to
-  // reach chat, so they keep it.
   const guildNav: NavItem[] = org
     ? [{ to: '/guild', label: 'Guild Roster', end: true }]
     : [
@@ -74,11 +85,6 @@ export function AppShell() {
         { to: '/guild', label: 'Guild Roster', end: true },
       ];
 
-  // Announcements belong to the guild section, but unlike the links above
-  // they are for EVERYONE in the org — including a roster member who is not
-  // the owner and therefore never sees the rest of that section. So the
-  // section is built as one list rather than rendered as a second block,
-  // which would print a duplicate "Guild" heading.
   const guildSection: NavItem[] = [
     ...(showGuild ? guildNav : []),
     ...(inAGuild
@@ -100,6 +106,26 @@ export function AppShell() {
       : []),
   ];
 
+  const orgSection: NavItem[] = showRoster
+    ? [
+        { to: '/social', label: 'Org Links' },
+        ...(org?.isOwner
+          ? [{ to: '/org-settings', label: 'Org Settings' }]
+          : []),
+      ]
+    : [];
+
+  const accountItems: NavItem[] = [
+    { to: '/profile', label: 'Profile', end: true },
+    { to: '/profile?tab=social', label: 'My Social Handles' },
+  ];
+
+  const streamingItems: NavItem[] = [{ to: '/app/go-live', label: 'Go Live' }];
+  const platformItems: NavItem[] = [{ to: '/admin', label: 'Dashboard' }];
+
+  const search = location.search;
+  const path = location.pathname;
+
   return (
     <div className="shell">
       <div className="brand-watermark" aria-hidden="true">
@@ -109,127 +135,117 @@ export function AppShell() {
         <div className="sidebar-brand">
           Sacred Esports
           <small>
-            {org?.name ?? guild?.name ?? (isAdmin ? 'Platform admin' : 'Team Coach')}
+            {org?.name ??
+              guild?.name ??
+              (isAdmin ? 'Platform admin' : 'Team Coach')}
           </small>
         </div>
+
         {showRoster ? (
-          <div className="sidebar-label">Esports Arena</div>
+          <SidebarSection
+            id="arena"
+            label="Esports Arena"
+            collapsedByDefault
+            pathActive={pathMatchesSection(path, search, rosterNav)}
+          >
+            <NavItems items={rosterNav} />
+          </SidebarSection>
         ) : null}
-        {showRoster
-          ? rosterNav.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                viewTransition
-                className={({ isActive }) =>
-                  `nav-item${isActive ? ' active' : ''}`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))
-          : null}
+
         {guildSection.length > 0 ? (
-          <>
-            {showRoster ? <div className="sidebar-split">Guild</div> : null}
-            {guildSection.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                viewTransition
-                className={({ isActive }) =>
-                  `nav-item${isActive ? ' active' : ''}`
-                }
-              >
-                {item.label}
-                {item.badge ? (
-                  <span className="badge nav-badge">{item.badge}</span>
-                ) : null}
-              </NavLink>
-            ))}
-          </>
+          showRoster ? (
+            <SidebarSection
+              id="guild"
+              label="Guild"
+              split
+              collapsedByDefault
+              pathActive={pathMatchesSection(path, search, guildSection)}
+            >
+              <NavItems items={guildSection} />
+            </SidebarSection>
+          ) : (
+            <>
+              <div className="sidebar-label">Guild</div>
+              <NavItems items={guildSection} />
+            </>
+          )
         ) : null}
+
         {desktop && inAGuild ? (
-          <>
-            <div className="sidebar-split">Streaming</div>
-            <NavLink
-              to="/app/go-live"
-              viewTransition
-              className={({ isActive }) =>
-                `nav-item${isActive ? ' active' : ''}`
-              }
-            >
-              Go Live
-            </NavLink>
-          </>
+          <SidebarSection
+            id="streaming"
+            label="Streaming"
+            split
+            collapsedByDefault
+            pathActive={pathMatchesSection(path, search, streamingItems)}
+          >
+            <NavItems items={streamingItems} />
+          </SidebarSection>
         ) : null}
+
         {isAdmin ? (
-          <>
-            <div className="sidebar-split">Platform</div>
-            <NavLink
-              to="/admin"
-              viewTransition
-              className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-            >
-              Dashboard
-            </NavLink>
-          </>
+          <SidebarSection
+            id="platform"
+            label="Platform"
+            split
+            collapsedByDefault
+            pathActive={pathMatchesSection(path, search, platformItems)}
+          >
+            <NavItems items={platformItems} />
+          </SidebarSection>
         ) : null}
-        {showRoster ? (
-          <>
-            <div className="sidebar-split">Organization</div>
-            <NavLink
-              to="/social"
-              viewTransition
-              className={({ isActive }) =>
-                `nav-item${isActive ? ' active' : ''}`
-              }
-            >
-              Org Links
-            </NavLink>
-            {org?.isOwner ? (
-              <NavLink
-                to="/org-settings"
-                viewTransition
-                className={({ isActive }) =>
-                  `nav-item${isActive ? ' active' : ''}`
-                }
-              >
-                Org Settings
-              </NavLink>
-            ) : null}
-          </>
+
+        {orgSection.length > 0 ? (
+          <SidebarSection
+            id="organization"
+            label="Organization"
+            split
+            collapsedByDefault={false}
+            pathActive={pathMatchesSection(path, search, orgSection)}
+          >
+            <NavItems items={orgSection} />
+          </SidebarSection>
         ) : null}
-        <div className="sidebar-split">Account</div>
-        <NavLink
-          to="/profile"
-          end
-          viewTransition
-          className={() =>
-            `nav-item${
-              location.pathname === '/profile' && profileTab !== 'social'
-                ? ' active'
-                : ''
-            }`
+
+        <SidebarSection
+          id="account"
+          label="Account"
+          split
+          collapsedByDefault={false}
+          pathActive={
+            path === '/profile' ||
+            pathMatchesSection(path, search, accountItems)
           }
         >
-          Profile
-        </NavLink>
-        <NavLink
-          to="/profile?tab=social"
-          viewTransition
-          className={() =>
-            `nav-item${
-              location.pathname === '/profile' && profileTab === 'social'
-                ? ' active'
-                : ''
-            }`
-          }
-        >
-          My Social Handles
-        </NavLink>
+          <NavLink
+            to="/profile"
+            end
+            viewTransition
+            className={() =>
+              `nav-item${
+                location.pathname === '/profile' && profileTab !== 'social'
+                  ? ' active'
+                  : ''
+              }`
+            }
+          >
+            Profile
+          </NavLink>
+          <NavLink
+            to="/profile?tab=social"
+            viewTransition
+            className={() =>
+              `nav-item${
+                location.pathname === '/profile' && profileTab === 'social'
+                  ? ' active'
+                  : ''
+              }`
+            }
+          >
+            My Social Handles
+          </NavLink>
+        </SidebarSection>
+
         <div className="sidebar-foot">
           <div className="muted" style={{ padding: '0 10px 10px' }}>
             {user?.name}
@@ -250,13 +266,6 @@ export function AppShell() {
   );
 }
 
-/**
- * Unread announcement count for the sidebar badge.
- *
- * Re-read on every navigation rather than polled on a timer: the only thing
- * that clears it is opening the section, which is itself a navigation, so a
- * timer would just be requests nobody is waiting on.
- */
 function useUnreadAnnouncements(enabled: boolean, pathname: string) {
   const [unread, setUnread] = useState(0);
 
@@ -271,7 +280,6 @@ function useUnreadAnnouncements(enabled: boolean, pathname: string) {
       .then((count) => {
         if (!cancelled) setUnread(count);
       })
-      // A member with no guild yet 404s here; the badge simply stays off.
       .catch(() => {
         if (!cancelled) setUnread(0);
       });
@@ -280,8 +288,6 @@ function useUnreadAnnouncements(enabled: boolean, pathname: string) {
     };
   }, [enabled, pathname]);
 
-  // The announcements page clears the count server-side as soon as it opens;
-  // this is how the badge hears about it without waiting for a navigation.
   useEffect(() => {
     const clear = () => setUnread(0);
     window.addEventListener(ANNOUNCEMENTS_READ_EVENT, clear);

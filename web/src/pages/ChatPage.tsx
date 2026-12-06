@@ -10,7 +10,10 @@ import { Socket } from 'socket.io-client';
 import * as chatApi from '../api/chat';
 import { TOKEN_STORAGE_KEY, resolveMediaUrl } from '../api/client';
 import { ChatChannel, ChatMessage, ChatTeammate } from '../api/types';
+import * as voiceApi from '../api/voice';
+import type { VoiceRoomKind } from '../api/voice';
 import { useAuth } from '../auth/AuthContext';
+import { VoiceJoinHeaderButton } from '../chat/VoiceJoinHeaderButton';
 import {
   CHAT_EMOJIS,
   activeMentionQuery,
@@ -58,6 +61,7 @@ function formatMessageTime(iso: string | null | undefined): string {
 
 export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' }) {
   const { user, org, guild } = useAuth();
+  const canDirectVoice = !!user?.canDirectVoice;
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammate[]>([]);
   const [rosterMentionables, setRosterMentionables] = useState<ChatTeammate[]>(
@@ -65,6 +69,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   );
   const [guildMentionables, setGuildMentionables] = useState<ChatTeammate[]>(
     [],
+  );
+  const [directVoicePeerIds, setDirectVoicePeerIds] = useState<Set<string>>(
+    () => new Set(),
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -99,6 +106,54 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     () => channels.find((c) => c.channelKey === activeKey) ?? null,
     [channels, activeKey],
   );
+
+  /** Same rules as mobile chat header headset. */
+  const voiceTarget = useMemo((): {
+    room: VoiceRoomKind;
+    peerId?: string;
+    peerName?: string;
+  } | null => {
+    if (!active) return null;
+    if (active.channelKey === 'guild' || variant === 'guild') {
+      return { room: 'guild' };
+    }
+    if (active.channelKey === 'org' || active.type === 'ORG') {
+      return { room: 'team' };
+    }
+    if (
+      active.type === 'DM' &&
+      active.peerUserId &&
+      canDirectVoice &&
+      directVoicePeerIds.has(active.peerUserId)
+    ) {
+      return {
+        room: 'direct',
+        peerId: active.peerUserId,
+        peerName: active.title,
+      };
+    }
+    return null;
+  }, [active, variant, canDirectVoice, directVoicePeerIds]);
+
+  useEffect(() => {
+    if (!canDirectVoice) {
+      setDirectVoicePeerIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    void voiceApi
+      .getDirectVoicePeers()
+      .then((res) => {
+        if (cancelled) return;
+        setDirectVoicePeerIds(new Set((res.peers ?? []).map((p) => p.id)));
+      })
+      .catch(() => {
+        if (!cancelled) setDirectVoicePeerIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canDirectVoice]);
 
   const mentionables = useMemo(() => {
     const key = activeKey ?? (variant === 'guild' ? 'guild' : 'org');
@@ -540,6 +595,13 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     ←
                   </button>
                   <h2>{active.title}</h2>
+                  {voiceTarget ? (
+                    <VoiceJoinHeaderButton
+                      room={voiceTarget.room}
+                      peerId={voiceTarget.peerId}
+                      peerName={voiceTarget.peerName}
+                    />
+                  ) : null}
                   <button
                     type="button"
                     className="btn btn-ghost"

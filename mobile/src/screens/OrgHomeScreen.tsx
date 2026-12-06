@@ -29,7 +29,6 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { ChatHubScreen } from './chat/ChatHubScreen';
-import { OrgSocialLinksBar } from '../ui/OrgSocialLinksBar';
 import { useTheme } from '../theme/ThemeContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'OrgHome'>;
@@ -262,11 +261,6 @@ export function OrgHomeScreen({ navigation }: Props) {
             </Text>
           ) : undefined
         }
-      />
-
-      <OrgSocialLinksBar
-        handles={detail?.socialHandles}
-        onPress={() => navigation.navigate('SocialHandles')}
       />
 
       <View style={styles.chat}>
