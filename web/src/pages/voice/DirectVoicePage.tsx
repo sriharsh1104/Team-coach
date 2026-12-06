@@ -8,7 +8,7 @@ import { SesLoader } from '../../ui/SesLoader';
 import { VoicePage } from './VoicePage';
 
 /**
- * 1-on-1 Contabo voice — same SFU as Team/Guild. Peer list comes from
+ * 1-on-1 voice — same SFU as Team/Guild. Peer list comes from
  * admin-granted canDirectVoice holders in the caller's guild.
  */
 export function DirectVoicePage() {
@@ -80,10 +80,7 @@ export function DirectVoicePage() {
   return (
     <div className="page">
       <h1>1-on-1 Voice</h1>
-      <p className="muted">
-        Private Contabo call with another person who also has 1-on-1 voice in
-        your guild.
-      </p>
+      <p className="muted">Pick someone in your guild who also has 1-on-1 voice.</p>
       {error ? <p className="error">{error}</p> : null}
       {!enabled ? (
         <p className="muted">

@@ -38,14 +38,16 @@ interface RoomState {
 
 export type SpeakingListener = (orgId: string, userIds: string[]) => void;
 
-// Opus (mono speech) + VP8/H264 so screen/camera share works with mic audio.
-// Mono keeps weak cellular uplinks smaller than stereo music defaults.
+// Opus + VP8/H264 so screen/camera share works with mic audio.
+// Keep channels: 2 — browsers advertise stereo Opus; channels: 1 makes
+// mediasoup throw "media codec not supported [mimeType:audio/opus]" on web.
+// Mobile still encodes mono via producer codecOptions.opusStereo = false.
 const MEDIA_CODECS: mediasoup.types.RouterRtpCodecCapability[] = [
   {
     kind: 'audio',
     mimeType: 'audio/opus',
     clockRate: 48000,
-    channels: 1,
+    channels: 2,
   },
   {
     kind: 'video',

@@ -17,9 +17,7 @@ type Props = {
   peer?: { id: string; name: string };
 };
 
-/**
- * Team / guild / direct voice over the same Contabo mediasoup SFU as mobile.
- */
+/** Team / guild / direct voice over the self-hosted mediasoup SFU. */
 export function VoicePage({ room, peer }: Props) {
   const { org, guild, user } = useAuth();
   const token = useMemo(
@@ -65,7 +63,7 @@ export function VoicePage({ room, peer }: Props) {
         if (cancelled) return;
         if (cfg.mode !== 'self') {
           setConfigError(
-            'This server uses hosted LiveKit voice. Desktop/web voice needs self-hosted mediasoup (Contabo).',
+            'This server uses hosted LiveKit voice. Desktop/web needs self-hosted mediasoup.',
           );
           return;
         }
@@ -148,19 +146,20 @@ export function VoicePage({ room, peer }: Props) {
   return (
     <div className="page voice-page">
       <div className="voice-header">
-        <div>
+        <div className="voice-header-text">
           <h1>{title}</h1>
-          <p className="muted">
-            {room === 'direct'
-              ? 'Private Contabo 1-on-1 — same SFU as mobile. Join from phone or desktop.'
-              : 'Same Contabo voice rooms as the mobile app — join from phone or desktop and talk together.'}
-            {occupancy && controller.status === 'idle'
-              ? ` ${occupancy.count}/${occupancy.max} in channel.`
-              : null}
-            {connected && controller.roomCount != null && controller.roomMax != null
-              ? ` ${controller.roomCount}/${controller.roomMax} live.`
-              : null}
-          </p>
+          {occupancy && controller.status === 'idle' ? (
+            <p className="muted">
+              {occupancy.count}/{occupancy.max} in channel
+            </p>
+          ) : null}
+          {connected &&
+          controller.roomCount != null &&
+          controller.roomMax != null ? (
+            <p className="muted">
+              {controller.roomCount}/{controller.roomMax} live
+            </p>
+          ) : null}
         </div>
         <div className="voice-actions">
           {connected || connecting ? (

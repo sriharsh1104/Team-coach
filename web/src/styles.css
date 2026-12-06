@@ -5549,6 +5549,12 @@ button.linkish:hover {
 }
 
 /* ---- Desktop / web voice (mediasoup, same rooms as mobile) ---- */
+.voice-page {
+  padding: 20px;
+  /* Clear the floating account/settings control in .shell-header-actions */
+  padding-inline-end: calc(20px + 36px + 16px);
+}
+
 .voice-page .voice-header {
   display: flex;
   flex-wrap: wrap;
@@ -5559,7 +5565,17 @@ button.linkish:hover {
 }
 
 .voice-page .voice-header h1 {
-  margin-bottom: 0.25rem;
+  margin: 0 0 0.25rem;
+  text-wrap: balance;
+}
+
+.voice-page .voice-header-text {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.voice-page .voice-header-text .muted {
+  margin: 0;
 }
 
 .voice-actions,
@@ -5567,6 +5583,12 @@ button.linkish:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.voice-actions .btn {
+  min-block-size: 36px;
+  min-inline-size: 4.5rem;
 }
 
 .voice-controls {
