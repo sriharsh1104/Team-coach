@@ -3,8 +3,10 @@ import { isDesktopApp } from '../lib/platform';
 
 export type DesktopLiveStatus = {
   streaming: boolean;
+  recording: boolean;
   ffmpegAvailable: boolean;
   message?: string;
+  recordPath?: string;
 };
 
 export function canUseDesktopLive(): boolean {
@@ -13,7 +15,12 @@ export function canUseDesktopLive(): boolean {
 
 export async function getDesktopLiveStatus(): Promise<DesktopLiveStatus> {
   if (!isDesktopApp()) {
-    return { streaming: false, ffmpegAvailable: false, message: 'Desktop app only' };
+    return {
+      streaming: false,
+      recording: false,
+      ffmpegAvailable: false,
+      message: 'Desktop app only',
+    };
   }
   return invoke<DesktopLiveStatus>('live_status');
 }
@@ -21,13 +28,15 @@ export async function getDesktopLiveStatus(): Promise<DesktopLiveStatus> {
 export async function startDesktopLive(opts: {
   destinations: string[];
   quality: '720' | '1080';
-}): Promise<void> {
+  record?: boolean;
+}): Promise<DesktopLiveStatus> {
   if (!isDesktopApp()) {
     throw new Error('Go Live is only available in the Sacred Esports desktop app');
   }
-  await invoke('live_start', {
+  return invoke<DesktopLiveStatus>('live_start', {
     destinations: opts.destinations,
     quality: opts.quality,
+    record: opts.record ?? false,
   });
 }
 

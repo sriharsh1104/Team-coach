@@ -6298,8 +6298,22 @@ button.linkish:hover {
 }
 
 /* ---- Desktop Go Live (Tauri + ffmpeg) ---- */
+.go-live-page .go-live-header {
+  margin-bottom: 1rem;
+}
+
+.go-live-page .go-live-header h1 {
+  margin-bottom: 0.35rem;
+}
+
+.go-live-page .go-live-status-line {
+  margin: 0;
+  color: var(--muted, #9aa3af);
+  max-width: 40rem;
+}
+
 .go-live-page .go-live-setup {
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, #ef4444 45%, var(--border));
   border-radius: 12px;
   padding: 12px 14px;
   margin: 0 0 16px;
@@ -6307,10 +6321,36 @@ button.linkish:hover {
   flex-direction: column;
   gap: 8px;
   max-width: 42rem;
+  background: color-mix(in srgb, #ef4444 8%, transparent);
 }
 
 .go-live-page .go-live-setup .error {
   margin: 0;
+}
+
+.go-live-page .go-live-save-msg {
+  margin: 0 0 0.75rem;
+}
+
+.go-live-page .go-live-layout {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .go-live-page .go-live-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 16.5rem);
+  }
+}
+
+.go-live-page .go-live-section {
+  margin-bottom: 1.25rem;
+}
+
+.go-live-page .go-live-section h2 {
+  font-size: 1rem;
+  margin: 0 0 0.35rem;
 }
 
 .go-live-page .go-live-platforms,
@@ -6322,12 +6362,76 @@ button.linkish:hover {
   margin: 0.75rem 0 1rem;
 }
 
+.go-live-page .go-live-platforms .btn[aria-pressed='true'],
+.go-live-page .go-live-edit-tabs .btn[aria-selected='true'],
+.go-live-page .go-live-quality .btn[aria-pressed='true'],
+.go-live-page .go-live-presets .btn[aria-pressed='true'],
+.go-live-page .go-live-controls .btn[aria-pressed='true'] {
+  background: var(--primary, #3b82f6);
+  color: #fff;
+  border-color: transparent;
+}
+
 .go-live-page .go-live-quality {
   align-items: center;
 }
 
 .go-live-page .go-live-presets {
   margin-top: 1.5rem;
+}
+
+.go-live-page .go-live-controls-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface, #12151c);
+  position: sticky;
+  top: 0.75rem;
+}
+
+.go-live-page .go-live-controls-title {
+  font-size: 0.95rem;
+  margin: 0 0 0.75rem;
+}
+
+.go-live-page .go-live-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.go-live-page .go-live-control-btn {
+  width: 100%;
+  min-block-size: 2.5rem;
+  justify-content: center;
+  text-align: center;
+}
+
+.go-live-page .go-live-control-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.go-live-page .go-live-control-danger {
+  background: color-mix(in srgb, #ef4444 85%, #000);
+  color: #fff;
+  border-color: transparent;
+}
+
+.go-live-page .go-live-end-all {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.go-live-page .go-live-controls-hint {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+@media (pointer: coarse) {
+  .go-live-page .go-live-control-btn {
+    min-block-size: 3rem;
+  }
 }
 
 /* —— Settings hub (mobile parity) —— */

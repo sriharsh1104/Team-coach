@@ -28,8 +28,7 @@ import { SesLoader } from '../../ui/SesLoader';
 
 /**
  * Go Live inside the installed Sacred Esports desktop app (Linux/Windows).
- * Not available in a normal browser tab — uses a local ffmpeg process for
- * screen + audio → YouTube / Twitch / Kick RTMPS.
+ * Screen + system audio → YouTube / Twitch / Kick (multi-dest) + optional local record.
  */
 export function GoLivePage() {
   const { user } = useAuth();
@@ -44,13 +43,19 @@ export function GoLivePage() {
   const [quality, setQuality] = useState<LiveEncodeQuality>('720');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [starting, setStarting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [ffmpegOk, setFfmpegOk] = useState(false);
+  const [ffmpegHint, setFfmpegHint] = useState<string | null>(null);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [recordPath, setRecordPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(true);
 
   const meta = LIVE_PLATFORMS.find((p) => p.id === editPlatform)!;
+  const capturing = streaming || recording;
 
   const applyPreset = useCallback((p: StreamPreset) => {
     setPresetId(p.id);
@@ -73,6 +78,7 @@ export function GoLivePage() {
         Promise.resolve(loadLiveQuality()),
         getDesktopLiveStatus().catch(() => ({
           streaming: false,
+          recording: false,
           ffmpegAvailable: false,
           message: 'Could not reach desktop live bridge',
         })),
@@ -82,8 +88,9 @@ export function GoLivePage() {
       setQuality(q);
       setEditPlatform(platforms[0] ?? 'youtube');
       setStreaming(status.streaming);
+      setRecording(status.recording);
       setFfmpegOk(status.ffmpegAvailable);
-      setStatusMsg(status.message ?? null);
+      setFfmpegHint(status.ffmpegAvailable ? null : (status.message ?? null));
       setLoading(false);
     })();
     return () => {
@@ -106,18 +113,21 @@ export function GoLivePage() {
   }, [editPlatform, loading, applyPreset]);
 
   useEffect(() => {
-    if (!streaming) return;
+    if (!capturing) return;
     const id = setInterval(() => {
       void getDesktopLiveStatus()
         .then((s) => {
           setStreaming(s.streaming);
+          setRecording(s.recording);
           setFfmpegOk(s.ffmpegAvailable);
-          if (!s.streaming) setStatusMsg('Stream ended');
+          if (!s.streaming && !s.recording) {
+            setStatusMsg('Capture ended');
+          }
         })
         .catch(() => undefined);
     }, 4000);
     return () => clearInterval(id);
-  }, [streaming]);
+  }, [capturing]);
 
   const togglePlatform = (id: LivePlatform) => {
     setSelected((prev) => {
@@ -137,23 +147,30 @@ export function GoLivePage() {
     });
   };
 
+  const persistCurrentPreset = () => {
+    const preset: StreamPreset = {
+      id: presetId || `${editPlatform}-${Date.now()}`,
+      label: label.trim() || meta.label,
+      platform: editPlatform,
+      rtmpUrl: rtmpUrl.trim() || meta.defaultUrl,
+      streamKey: streamKey.trim(),
+      title: title.trim(),
+    };
+    const next = upsertPreset(preset);
+    setPresets(next);
+    applyPreset(preset);
+    saveLiveQuality(quality);
+    saveSelectedPlatforms(selected);
+    return preset;
+  };
+
   const onSave = (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const preset: StreamPreset = {
-        id: presetId || `${editPlatform}-${Date.now()}`,
-        label: label.trim() || meta.label,
-        platform: editPlatform,
-        rtmpUrl: rtmpUrl.trim() || meta.defaultUrl,
-        streamKey: streamKey.trim(),
-        title: title.trim(),
-      };
-      const next = upsertPreset(preset);
-      setPresets(next);
-      applyPreset(preset);
-      setStatusMsg('Saved on this device');
+      persistCurrentPreset();
+      setSaveMsg('Keys saved on this device');
     } finally {
       setSaving(false);
     }
@@ -165,10 +182,7 @@ export function GoLivePage() {
       const list = loadPresetsForPlatform(platform);
       const preset =
         platform === editPlatform && presetId
-          ? {
-              rtmpUrl,
-              streamKey,
-            }
+          ? { rtmpUrl, streamKey }
           : list[0];
       if (!preset || !presetHasIngest(preset)) continue;
       const joined = joinIngestEndpoint(preset.rtmpUrl, preset.streamKey);
@@ -177,51 +191,70 @@ export function GoLivePage() {
     return outs;
   }, [selected, editPlatform, presetId, rtmpUrl, streamKey]);
 
-  const onGoLive = async () => {
-    setError(null);
-    setStarting(true);
-    try {
-      // Persist current editor fields first.
-      upsertPreset({
-        id: presetId || `${editPlatform}-${Date.now()}`,
-        label: label.trim() || meta.label,
-        platform: editPlatform,
-        rtmpUrl: rtmpUrl.trim() || meta.defaultUrl,
-        streamKey: streamKey.trim(),
-        title: title.trim(),
-      });
-      saveLiveQuality(quality);
-      saveSelectedPlatforms(selected);
+  const readyPlatforms = useMemo(() => {
+    return selected.filter((platform) => {
+      const list = loadPresetsForPlatform(platform);
+      const preset =
+        platform === editPlatform && presetId
+          ? { rtmpUrl, streamKey }
+          : list[0];
+      return preset && presetHasIngest(preset);
+    });
+  }, [selected, editPlatform, presetId, rtmpUrl, streamKey]);
 
-      const destinations = destinationsForGoLive;
-      if (destinations.length === 0) {
-        throw new Error('Add a stream URL + key for at least one selected platform');
+  const startCapture = async (opts: { stream: boolean; record: boolean }) => {
+    setError(null);
+    setSaveMsg(null);
+    setBusy(true);
+    try {
+      persistCurrentPreset();
+      const destinations = opts.stream ? destinationsForGoLive : [];
+      if (opts.stream && destinations.length === 0) {
+        throw new Error(
+          'Add a stream URL + key for each selected platform, then try again',
+        );
       }
-      await startDesktopLive({ destinations, quality });
-      setStreaming(true);
-      setStatusMsg(
-        destinations.length > 1
-          ? `Live to ${selected[0]} (v1 streams the first selected platform; multi-dest coming next)`
-          : `Live — screen is going to ${selected[0]}`,
-      );
+      const status = await startDesktopLive({
+        destinations,
+        quality,
+        record: opts.record,
+      });
+      setStreaming(status.streaming);
+      setRecording(status.recording);
+      if (status.recordPath) setRecordPath(status.recordPath);
+      const labels = readyPlatforms
+        .map((id) => LIVE_PLATFORMS.find((p) => p.id === id)?.label ?? id)
+        .join(' + ');
+      if (status.streaming && status.recording) {
+        setStatusMsg(`Live to ${labels} · recording`);
+      } else if (status.streaming) {
+        setStatusMsg(`Live to ${labels}`);
+      } else if (status.recording) {
+        setStatusMsg(
+          status.recordPath
+            ? `Recording → ${status.recordPath}`
+            : 'Recording',
+        );
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setStarting(false);
+      setBusy(false);
     }
   };
 
-  const onEnd = async () => {
-    setStarting(true);
+  const onEndAll = async () => {
+    setBusy(true);
     setError(null);
     try {
       await stopDesktopLive();
       setStreaming(false);
-      setStatusMsg('Stream ended');
+      setRecording(false);
+      setStatusMsg('Stopped');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setStarting(false);
+      setBusy(false);
     }
   };
 
@@ -234,11 +267,12 @@ export function GoLivePage() {
     try {
       const status = await getDesktopLiveStatus();
       setStreaming(status.streaming);
+      setRecording(status.recording);
       setFfmpegOk(status.ffmpegAvailable);
-      setStatusMsg(status.message ?? null);
+      setFfmpegHint(status.ffmpegAvailable ? null : (status.message ?? null));
     } catch {
       setFfmpegOk(false);
-      setStatusMsg('Could not reach desktop live bridge');
+      setFfmpegHint('Could not reach desktop live bridge');
     }
   }
 
@@ -247,25 +281,33 @@ export function GoLivePage() {
   const isWindows =
     typeof navigator !== 'undefined' &&
     /Win/i.test(navigator.platform || navigator.userAgent);
-  const ffmpegHint = isWindows
+  const installHint = isWindows
     ? 'PowerShell: winget install --id Gyan.FFmpeg -e   then restart Sacred Esports.'
     : 'Terminal: sudo apt install ffmpeg   then restart Sacred Esports. Prefer an X11 session (or XWayland) for screen capture.';
 
+  const streamDisabled =
+    busy || !ffmpegOk || !canUseDesktopLive() || capturing;
+  const recordDisabled =
+    busy || !ffmpegOk || !canUseDesktopLive() || capturing;
+
   return (
     <div className="page go-live-page">
-      <h1>Go Live</h1>
-      <p className="muted">
-        Stream this laptop&apos;s screen + system audio to YouTube, Twitch, or
-        Kick (RTMPS). Available in the Windows / Linux desktop app only — not
-        in a browser tab.
-      </p>
+      <header className="go-live-header">
+        <h1>Go Live</h1>
+        <p role="status" className="go-live-status-line">
+          {statusMsg ||
+            (ffmpegOk
+              ? 'Screen + system audio · pick platforms, then Start Streaming'
+              : 'Install ffmpeg to enable streaming')}
+        </p>
+      </header>
 
       {!ffmpegOk ? (
-        <div className="go-live-setup error-box">
+        <div className="go-live-setup" role="alert">
           <p className="error">
-            {statusMsg || 'ffmpeg is required before you can go live.'}
+            {ffmpegHint || 'ffmpeg is required before you can go live.'}
           </p>
-          <p className="muted">{ffmpegHint}</p>
+          <p className="muted">{installHint}</p>
           <button
             type="button"
             className="btn btn-ghost"
@@ -275,145 +317,281 @@ export function GoLivePage() {
           </button>
         </div>
       ) : null}
-      {statusMsg && ffmpegOk ? <p className="muted">{statusMsg}</p> : null}
-      {error ? <p className="error">{error}</p> : null}
 
-      <div className="go-live-platforms">
-        {LIVE_PLATFORMS.map((p) => {
-          const on = selected.includes(p.id);
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={`btn ${on ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => togglePlatform(p.id)}
-              disabled={streaming}
-            >
-              {p.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="go-live-edit-tabs">
-        {selected.map((id) => (
-          <button
-            key={id}
-            type="button"
-            className={`btn ${editPlatform === id ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setEditPlatform(id)}
-          >
-            Edit {LIVE_PLATFORMS.find((p) => p.id === id)?.label}
-          </button>
-        ))}
-      </div>
-
-      <form className="profile-form-grid" onSubmit={onSave}>
-        <label>
-          Preset name
-          <input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            disabled={streaming}
-          />
-        </label>
-        <label>
-          {meta.urlHint}
-          <input
-            value={rtmpUrl}
-            onChange={(e) => setRtmpUrl(e.target.value)}
-            placeholder={meta.defaultUrl}
-            disabled={streaming}
-            autoComplete="off"
-          />
-        </label>
-        <label>
-          {meta.keyHint}
-          <input
-            value={streamKey}
-            onChange={(e) => setStreamKey(e.target.value)}
-            type="password"
-            disabled={streaming}
-            autoComplete="off"
-          />
-        </label>
-        <label>
-          Stream title (saved locally)
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            disabled={streaming}
-          />
-        </label>
-        <div className="go-live-quality">
-          <span className="muted">Quality</span>
-          <button
-            type="button"
-            className={`btn ${quality === '720' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => {
-              setQuality('720');
-              saveLiveQuality('720');
-            }}
-            disabled={streaming}
-          >
-            720p
-          </button>
-          <button
-            type="button"
-            className={`btn ${quality === '1080' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => {
-              setQuality('1080');
-              saveLiveQuality('1080');
-            }}
-            disabled={streaming}
-          >
-            1080p
-          </button>
-        </div>
-        <div className="profile-actions">
-          <button className="btn btn-ghost" type="submit" disabled={saving || streaming}>
-            {saving ? 'Saving…' : 'Save keys'}
-          </button>
-          {streaming ? (
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={starting}
-              onClick={() => void onEnd()}
-            >
-              {starting ? 'Stopping…' : 'End stream'}
-            </button>
-          ) : (
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={starting || !ffmpegOk || !canUseDesktopLive()}
-              onClick={() => void onGoLive()}
-            >
-              {starting ? 'Starting…' : 'Go Live'}
-            </button>
-          )}
-        </div>
-      </form>
-
-      {presets.length > 1 ? (
-        <div className="go-live-presets">
-          <p className="muted">Saved presets for {meta.label}</p>
-          <div className="go-live-platforms">
-            {presets.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`btn ${presetId === p.id ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => applyPreset(p)}
-                disabled={streaming}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      {saveMsg ? (
+        <p role="status" className="muted go-live-save-msg">
+          {saveMsg}
+        </p>
       ) : null}
+      {error ? <p className="error">{error}</p> : null}
+      {recordPath && recording ? (
+        <p className="muted">Saving to {recordPath}</p>
+      ) : null}
+
+      <div className="go-live-layout">
+        <div className="go-live-main">
+          <section className="go-live-section" aria-labelledby="go-live-destinations">
+            <h2 id="go-live-destinations">Destinations</h2>
+            <p className="muted">
+              Select one or more — stream goes to every selected platform that
+              has a key.
+            </p>
+            <div
+              className="go-live-platforms"
+              role="group"
+              aria-label="Stream destinations"
+            >
+              {LIVE_PLATFORMS.map((p) => {
+                const on = selected.includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="btn"
+                    aria-pressed={on}
+                    onClick={() => togglePlatform(p.id)}
+                    disabled={capturing}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {showSettings ? (
+            <section className="go-live-section" aria-labelledby="go-live-settings">
+              <h2 id="go-live-settings">Stream settings</h2>
+              <div className="go-live-edit-tabs" role="tablist" aria-label="Edit platform">
+                {selected.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={editPlatform === id}
+                    className="btn"
+                    onClick={() => setEditPlatform(id)}
+                  >
+                    {LIVE_PLATFORMS.find((p) => p.id === id)?.label}
+                  </button>
+                ))}
+              </div>
+
+              <form className="profile-form-grid go-live-form" onSubmit={onSave}>
+                <label>
+                  Preset name
+                  <input
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    disabled={capturing}
+                  />
+                </label>
+                <label>
+                  {meta.urlHint}
+                  <input
+                    value={rtmpUrl}
+                    onChange={(e) => setRtmpUrl(e.target.value)}
+                    placeholder={meta.defaultUrl}
+                    disabled={capturing}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  {meta.keyHint}
+                  <input
+                    value={streamKey}
+                    onChange={(e) => setStreamKey(e.target.value)}
+                    type="password"
+                    disabled={capturing}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  Stream title (local note)
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    disabled={capturing}
+                  />
+                </label>
+                <div
+                  className="go-live-quality"
+                  role="group"
+                  aria-label="Encode quality"
+                >
+                  <span className="muted">Quality</span>
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-pressed={quality === '720'}
+                    onClick={() => {
+                      setQuality('720');
+                      saveLiveQuality('720');
+                    }}
+                    disabled={capturing}
+                  >
+                    720p
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-pressed={quality === '1080'}
+                    onClick={() => {
+                      setQuality('1080');
+                      saveLiveQuality('1080');
+                    }}
+                    disabled={capturing}
+                  >
+                    1080p
+                  </button>
+                </div>
+                <div className="profile-actions">
+                  <button
+                    className="btn btn-ghost"
+                    type="submit"
+                    disabled={saving || capturing}
+                  >
+                    {saving ? 'Saving…' : 'Save keys'}
+                  </button>
+                </div>
+              </form>
+
+              {presets.length > 1 ? (
+                <div className="go-live-presets">
+                  <p className="muted">Saved presets for {meta.label}</p>
+                  <div className="go-live-platforms">
+                    {presets.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="btn"
+                        aria-pressed={presetId === p.id}
+                        onClick={() => applyPreset(p)}
+                        disabled={capturing}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+
+        <aside className="go-live-controls-panel">
+          <h2 className="go-live-controls-title">Controls</h2>
+          <div
+            className="go-live-controls"
+            role="group"
+            aria-label="Broadcast controls"
+          >
+            {streaming ? (
+              <button
+                type="button"
+                className="btn go-live-control-btn go-live-control-danger"
+                disabled={busy}
+                onClick={() => void onEndAll()}
+              >
+                {busy ? 'Stopping…' : 'Stop Streaming'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary go-live-control-btn"
+                disabled={streamDisabled}
+                onClick={() => void startCapture({ stream: true, record: false })}
+              >
+                {busy ? 'Starting…' : 'Start Streaming'}
+              </button>
+            )}
+
+            {recording ? (
+              <button
+                type="button"
+                className="btn go-live-control-btn go-live-control-danger"
+                disabled={busy}
+                onClick={() => void onEndAll()}
+              >
+                {busy ? 'Stopping…' : 'Stop Recording'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn go-live-control-btn"
+                disabled={recordDisabled}
+                onClick={() => void startCapture({ stream: false, record: true })}
+              >
+                Start Recording
+              </button>
+            )}
+
+            {!streaming && !recording ? (
+              <button
+                type="button"
+                className="btn btn-primary go-live-control-btn"
+                disabled={streamDisabled || destinationsForGoLive.length === 0}
+                onClick={() =>
+                  void startCapture({ stream: true, record: true })
+                }
+              >
+                Stream + Record
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="btn go-live-control-btn"
+              aria-disabled="true"
+              title="Virtual camera is not available in this app yet"
+              onClick={(e) => e.preventDefault()}
+            >
+              Start Virtual Camera
+            </button>
+
+            <button
+              type="button"
+              className="btn go-live-control-btn"
+              aria-disabled="true"
+              title="Studio mode / scenes are not available yet"
+              onClick={(e) => e.preventDefault()}
+            >
+              Studio Mode
+            </button>
+
+            <button
+              type="button"
+              className="btn go-live-control-btn"
+              aria-pressed={showSettings}
+              onClick={() => setShowSettings((v) => !v)}
+            >
+              Settings
+            </button>
+          </div>
+
+          {capturing ? (
+            <button
+              type="button"
+              className="btn btn-ghost go-live-end-all"
+              disabled={busy}
+              onClick={() => void onEndAll()}
+            >
+              End all
+            </button>
+          ) : null}
+
+          <p className="muted go-live-controls-hint">
+            {readyPlatforms.length > 0
+              ? `Ready: ${readyPlatforms
+                  .map(
+                    (id) =>
+                      LIVE_PLATFORMS.find((p) => p.id === id)?.label ?? id,
+                  )
+                  .join(', ')}`
+              : 'Add stream keys under Settings'}
+          </p>
+        </aside>
+      </div>
     </div>
   );
 }

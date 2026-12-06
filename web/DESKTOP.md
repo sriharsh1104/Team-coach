@@ -126,12 +126,13 @@ Bina iske desktop app se API calls CORS pe fail hongi (dev mein `*` hai to theek
   Voice changer desktop pe nahi.
 - **Go Live (YouTube / Twitch / Kick) — Windows + Linux installers** —
   sidebar **Streaming → Go Live** (`/app/go-live`). Browser tab pe redirect.
-  Screen + system audio `ffmpeg` → RTMPS (YouTube / Twitch / Kick).
-  Linux `.deb` pulls `ffmpeg` as a package dependency; Windows pe alag install:
-  `winget install --id Gyan.FFmpeg -e` (app common paths / WinGet Links bhi
-  dhoondhta hai). Linux capture: X11/`x11grab` + Pulse (Wayland: XWayland).
-  Face-cam / BRB Android-only. Multi-platform select save hota hai; v1 pehle
-  selected platform pe stream karta hai.
+  Screen + system audio `ffmpeg` → RTMPS. Multi-select YouTube / Twitch / Kick
+  ek saath (ffmpeg tee muxer, max 3). Local MP4 record + Stream+Record controls
+  (OBS-style panel). Virtual Camera / Studio Mode UI placeholders only — not
+  wired yet. Linux `.deb` pulls `ffmpeg` as a package dependency; Windows pe
+  alag install: `winget install --id Gyan.FFmpeg -e` (app common paths /
+  WinGet Links bhi dhoondhta hai). Linux capture: X11/`x11grab` + Pulse
+  (Wayland: XWayland). Face-cam / BRB Android-only.
 - External links (Discord, Instagram, APK) `target="_blank"` se system browser mein khulte hain (`tauri-plugin-opener`).
 - Icons `public/sacred-logo-transparent.png` se bane hain. Logo badle to: `npm run desktop:icons`.
 - Version badalni ho to `src-tauri/tauri.conf.json` + `src-tauri/Cargo.toml` dono mein `version` update karo.

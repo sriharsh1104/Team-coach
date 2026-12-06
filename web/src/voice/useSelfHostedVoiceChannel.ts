@@ -94,6 +94,95 @@ function canCaptureCamera(): boolean {
   );
 }
 
+function mediaErrorName(err: unknown): string {
+  if (err && typeof err === 'object' && 'name' in err) {
+    return String((err as { name?: unknown }).name ?? '');
+  }
+  return '';
+}
+
+/** Map Chromium/WebView2 getUserMedia errors to actionable copy (esp. Windows). */
+function friendlyMicError(err: unknown): string {
+  const name = mediaErrorName(err);
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (
+    name === 'NotFoundError' ||
+    /requested device not found/i.test(raw) ||
+    /device not found/i.test(raw)
+  ) {
+    return 'No microphone found. On Windows: Settings → Privacy & security → Microphone — allow desktop apps, then plug in or enable a mic and retry. You can still join listen-only.';
+  }
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Microphone permission denied. Allow mic access for Sacred Esports in the OS / browser prompt, then retry.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'Microphone is busy or unavailable (another app may be using it). Close other call apps and retry.';
+  }
+  if (name === 'OverconstrainedError') {
+    return 'Could not open the microphone with the requested settings. Retrying with defaults…';
+  }
+  return raw || 'Could not access microphone';
+}
+
+/**
+ * Acquire a mic track with progressive fallbacks.
+ * Returns null when no audioinput exists — caller may join listen-only.
+ */
+async function acquireMicStream(): Promise<MediaStream | null> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Microphone APIs are not available in this environment');
+  }
+
+  let inputs = 0;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    inputs = devices.filter((d) => d.kind === 'audioinput').length;
+  } catch {
+    // enumerateDevices can throw before permission — continue to getUserMedia.
+  }
+
+  const attempts: MediaStreamConstraints[] = [
+    {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    },
+    { audio: true, video: false },
+  ];
+
+  let lastErr: unknown;
+  for (const constraints of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (stream.getAudioTracks()[0]) return stream;
+      stream.getTracks().forEach((t) => t.stop());
+    } catch (err) {
+      lastErr = err;
+      const name = mediaErrorName(err);
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        throw err;
+      }
+    }
+  }
+
+  if (
+    inputs === 0 ||
+    mediaErrorName(lastErr) === 'NotFoundError' ||
+    /requested device not found/i.test(
+      lastErr instanceof Error ? lastErr.message : '',
+    )
+  ) {
+    return null;
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error(friendlyMicError(lastErr));
+}
+
 /**
  * Browser / Tauri mediasoup voice — same Contabo SFU as the mobile app.
  * Mic + camera + screen + music (file → Web Audio producer).
@@ -740,17 +829,29 @@ export function useSelfHostedVoiceChannel(
     setErrorMessage(undefined);
     setStatus('connecting');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-      micStreamRef.current = stream;
-      const track = stream.getAudioTracks()[0];
-      if (!track) throw new Error('No microphone track available');
+      let micWarning: string | undefined;
+      let track: MediaStreamTrack | null = null;
+      try {
+        const stream = await acquireMicStream();
+        if (stream) {
+          micStreamRef.current = stream;
+          track = stream.getAudioTracks()[0] ?? null;
+          if (!track) {
+            stream.getTracks().forEach((t) => t.stop());
+            micStreamRef.current = null;
+          }
+        } else {
+          micWarning =
+            'No microphone found — joined listen-only. Enable a mic in Windows Privacy settings to speak.';
+        }
+      } catch (micErr: unknown) {
+        const name = mediaErrorName(micErr);
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          throw new Error(friendlyMicError(micErr));
+        }
+        // Other mic failures: still join so the user can hear the room.
+        micWarning = `${friendlyMicError(micErr)} Joined listen-only.`;
+      }
 
       const socket = connectVoiceSocket(
         authToken,
@@ -834,12 +935,18 @@ export function useSelfHostedVoiceChannel(
           .catch(errback);
       });
 
-      const producer = await sendTransport.produce({
-        track,
-        appData: { source: 'mic' },
-      });
-      producerRef.current = producer;
-      if (isMutedRef.current) producer.pause();
+      if (track) {
+        const producer = await sendTransport.produce({
+          track,
+          appData: { source: 'mic' },
+        });
+        producerRef.current = producer;
+        if (isMutedRef.current) producer.pause();
+      } else {
+        // No mic — stay muted so UI matches listen-only join.
+        isMutedRef.current = true;
+        setIsMuted(true);
+      }
 
       const existingProducers = await emitAsync<RemoteProducer[]>(
         socket,
@@ -886,6 +993,7 @@ export function useSelfHostedVoiceChannel(
       }
 
       setStatus('connected');
+      if (micWarning) setErrorMessage(micWarning);
       void logVoiceJoin(room, 'connected');
     } catch (err: unknown) {
       teardownMedia();
@@ -893,9 +1001,13 @@ export function useSelfHostedVoiceChannel(
       sessionWantedRef.current = false;
       const message =
         err instanceof Error ? err.message : 'Could not join voice channel';
-      setErrorMessage(message);
+      const mapped =
+        /device not found|NotFoundError|Permission|microphone/i.test(message)
+          ? friendlyMicError(err)
+          : message;
+      setErrorMessage(mapped);
       setStatus('error');
-      void logVoiceJoin(room, 'error', message);
+      void logVoiceJoin(room, 'error', mapped);
     } finally {
       joiningRef.current = false;
     }
