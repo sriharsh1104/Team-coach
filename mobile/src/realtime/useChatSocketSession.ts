@@ -1,12 +1,22 @@
 import { useEffect } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
 import { getToken } from '../storage/tokenStorage';
-import { connectChatSocket, disconnectChatSocket } from '../api/chat';
+import {
+  connectChatSocket,
+  disconnectChatSocket,
+  subscribeChatMessages,
+} from '../api/chat';
+import {
+  prefetchChatHistories,
+  warmChatCacheFromLiveMessage,
+} from '../chat/prefetchChatHistories';
 
 /**
  * Keeps one chat socket open for the whole signed-in session (inside an org),
- * not per chat screen. Messages then arrive live while the app is open, and
- * opening a chat no longer waits for a new handshake. Closed on sign-out.
+ * not per chat screen. Also warms inbox + recent/unread history on boot and
+ * foreground so opening a thread paints from cache instead of waiting on HTTP.
+ * Closed on sign-out.
  *
  * No in-app header toast — chat alerts while the app is open/backgrounded
  * come from Expo push banners only.
@@ -24,12 +34,34 @@ export function useChatSocketSession() {
     }
     let cancelled = false;
     void getToken().then((token) => {
-      if (token && !cancelled) connectChatSocket(token);
+      if (!token || cancelled) return;
+      connectChatSocket(token);
+      void prefetchChatHistories({ force: true });
     });
     return () => {
       cancelled = true;
     };
   }, [ready, userId, orgId]);
+
+  // Live messages while any screen is open → keep that channel's disk/RAM tip warm.
+  useEffect(() => {
+    if (!ready) return;
+    return subscribeChatMessages((message) => {
+      warmChatCacheFromLiveMessage(message);
+    });
+  }, [ready]);
+
+  // Resume from background: catch up unread/recent threads without opening them.
+  useEffect(() => {
+    if (!ready) return;
+    const onChange = (state: AppStateStatus) => {
+      if (state === 'active') {
+        void prefetchChatHistories();
+      }
+    };
+    const sub = AppState.addEventListener('change', onChange);
+    return () => sub.remove();
+  }, [ready]);
 
   useEffect(() => () => disconnectChatSocket(), []);
 }

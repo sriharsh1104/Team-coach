@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,10 +8,17 @@ import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { AppIcon } from '../../ui/AppIcon';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { useTheme } from '../../theme/ThemeContext';
+import { useAuth } from '../../auth/AuthContext';
 import { MainStackParamList } from '../../navigation/types';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
-import { isGroupChannelKey } from '../../api/channelKeys';
+import { dmChannelKey, isGroupChannelKey } from '../../api/channelKeys';
 import { CacheKeys, cacheInvalidate } from '../../api/queryCache';
+import type { ChatMessage } from '../../api/types';
+import {
+  setPrivateReplyDraft,
+  takePrivateReplyDraft,
+} from '../../chat/privateReplyDraft';
+import { requestOpenChat } from '../../notifications/openChatChannel';
 
 interface Props {
   channelKey: string;
@@ -25,17 +32,37 @@ interface Props {
 export function ChatScreenWithMedia({ channelKey, title }: Props) {
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList, 'Chat'>>();
+  const { user } = useAuth();
   const [mediaOpen, setMediaOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [chatEpoch, setChatEpoch] = useState(0);
+  const [initialReplyTo, setInitialReplyTo] = useState<ChatMessage | null>(
+    () => takePrivateReplyDraft(channelKey),
+  );
   const { colors: theme } = useTheme();
   const voiceRoom =
     channelKey === 'guild' ? 'guild' : channelKey === 'org' ? 'team' : null;
   const voiceRoute =
     channelKey === 'guild' ? 'GuildVoice' : channelKey === 'org' ? 'Voice' : null;
   const isGroup = isGroupChannelKey(channelKey);
+
+  const onReplyPrivately = useCallback(
+    (message: ChatMessage) => {
+      if (!user?.id || !message.senderId || message.senderId === user.id) return;
+      const dmKey = dmChannelKey(user.id, message.senderId);
+      setPrivateReplyDraft(dmKey, message);
+      requestOpenChat({
+        channelKey: dmKey,
+        title: message.senderName,
+        senderId: message.senderId,
+      });
+      // Prefer the inbox hub DM thread (same as notification deep-link).
+      if (navigation.canGoBack()) navigation.goBack();
+    },
+    [navigation, user?.id],
+  );
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -96,6 +123,9 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
         searchActive={searchOpen}
         onCloseSearch={() => setSearchOpen(false)}
         starredOnly={starredOnly}
+        initialReplyTo={initialReplyTo}
+        onConsumedInitialReply={() => setInitialReplyTo(null)}
+        onReplyPrivately={isGroup ? onReplyPrivately : undefined}
       />
       <ChatMediaModal
         visible={mediaOpen}

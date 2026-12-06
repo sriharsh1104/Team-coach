@@ -100,17 +100,24 @@ export const chatStyles = (c: ThemeColors) => ({
     borderBottomColor: c.border,
     backgroundColor: c.bg,
   },
+  selectBarCount: {
+    color: c.text,
+    fontSize: 18,
+    fontWeight: '700' as const,
+    minWidth: 24,
+    marginLeft: 2,
+  },
   selectBarActions: {
     flex: 1,
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'flex-end' as const,
-    gap: 0,
+    gap: 2,
     flexWrap: 'nowrap' as const,
   },
   selectBarClose: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     borderRadius: 8,
   },
   selectBarBtn: {
@@ -368,6 +375,37 @@ export const chatStyles = (c: ThemeColors) => ({
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
+  composeField: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    alignItems: 'flex-end' as const,
+    minHeight: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: c.border,
+    backgroundColor: c.surface,
+    paddingLeft: 4,
+    paddingRight: 4,
+    paddingVertical: 2,
+  },
+  composeInputInField: {
+    flex: 1,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    minHeight: 40,
+    paddingHorizontal: 10,
+  },
+  composeFieldActions: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingBottom: 2,
+  },
+  composeFieldBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
   inputRow: {
     flexDirection: 'row' as const,
     alignItems: 'flex-end' as const,
@@ -383,6 +421,14 @@ export const chatStyles = (c: ThemeColors) => ({
     justifyContent: 'center' as const,
   },
   sendIconDisabled: { opacity: 0.35 },
+  micFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: c.chrome,
+  },
 });
 
 /** What `useThemedStyles(chatStyles)` hands back. */

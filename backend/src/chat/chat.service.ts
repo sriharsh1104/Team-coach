@@ -875,18 +875,34 @@ export class ChatService {
 
     let replyToId: string | null = null;
     if (input.replyToId?.trim()) {
+      // Same-channel reply, or WhatsApp-style "Reply privately": quote a
+      // group message inside the DM with that sender.
       const parent = await this.prisma.chatMessage.findFirst({
         where: {
           id: input.replyToId.trim(),
           orgId,
-          channelKey,
         },
-        select: { id: true },
+        select: { id: true, channelKey: true, senderId: true },
       });
       if (!parent) {
-        throw new BadRequestException('Reply target not found in this chat');
+        throw new BadRequestException('Reply target not found');
       }
-      replyToId = parent.id;
+      if (parent.channelKey === channelKey) {
+        replyToId = parent.id;
+      } else {
+        const dmPeer = this.parseDmPeer(channelKey, userId);
+        const parentIsGroup = isGroupChannelKey(parent.channelKey);
+        if (
+          !dmPeer ||
+          !parentIsGroup ||
+          parent.senderId !== dmPeer
+        ) {
+          throw new BadRequestException(
+            'Reply privately is only allowed on that member’s group message in their DM',
+          );
+        }
+        replyToId = parent.id;
+      }
     }
 
     const message = await this.prisma.chatMessage.create({

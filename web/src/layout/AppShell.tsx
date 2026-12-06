@@ -196,7 +196,7 @@ export function AppShell() {
             id="organization"
             label="Organization"
             split
-            collapsedByDefault={false}
+            collapsedByDefault
             pathActive={pathMatchesSection(path, search, orgSection)}
           >
             <NavItems items={orgSection} />

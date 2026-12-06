@@ -19,7 +19,12 @@ import {
   hasFreshEnough,
   revalidate,
 } from '../../api/queryCache';
-import { ChatChannel, ChatTeammate, UserPresence } from '../../api/types';
+import {
+  ChatChannel,
+  ChatMessage,
+  ChatTeammate,
+  UserPresence,
+} from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { getToken } from '../../storage/tokenStorage';
 import { useTheme } from '../../theme/ThemeContext';
@@ -37,10 +42,12 @@ import { ChatMembersPanel } from './ChatMembersPanel';
 import { ChatMemberProfilePanel } from './ChatMemberProfilePanel';
 import {
   ORGANIZATION_CHANNEL,
+  dmChannelKey,
   isGuildChannelKey,
   isTeamChannelKey,
 } from '../../api/channelKeys';
 import { subscribeOpenChat } from '../../notifications/openChatChannel';
+import { setPrivateReplyDraft } from '../../chat/privateReplyDraft';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
@@ -97,6 +104,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [chatEpoch, setChatEpoch] = useState(0);
+  /** Set when Reply Privately opens a DM — consumed once by ChatScreen. */
+  const [pendingPrivateReply, setPendingPrivateReply] =
+    useState<ChatMessage | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingInbox, setIsLoadingInbox] = useState(true);
   const [peerOnline, setPeerOnline] = useState(false);
@@ -380,6 +390,32 @@ export function ChatHubScreen({ onLoadError }: Props) {
       });
     },
     [openChannel],
+  );
+
+  const onReplyPrivately = useCallback(
+    (message: ChatMessage) => {
+      if (!user?.id || !message.senderId) return;
+      if (message.senderId === user.id) return;
+      const mate = teammates.find((t) => t.userId === message.senderId);
+      const existing = channels.find(
+        (c) =>
+          c.type === 'DM' &&
+          (c.peerUserId === message.senderId ||
+            c.channelKey === dmChannelKey(user.id, message.senderId)),
+      );
+      const dmKey =
+        existing?.channelKey ?? dmChannelKey(user.id, message.senderId);
+      setPrivateReplyDraft(dmKey, message);
+      setPendingPrivateReply(message);
+      openChannel({
+        channelKey: dmKey,
+        title: mate?.name ?? message.senderName ?? 'Chat',
+        type: 'DM',
+        peerUserId: message.senderId,
+        peerAvatarUrl: mate?.avatarUrl ?? existing?.peerAvatarUrl ?? null,
+      });
+    },
+    [channels, openChannel, teammates, user?.id],
   );
 
   // Notification tap → open that exact thread (DM / team / guild).
@@ -797,6 +833,13 @@ export function ChatHubScreen({ onLoadError }: Props) {
           starredOnly={starredOnly}
           onPeerPresenceChange={(p: UserPresence | null) =>
             setPeerOnline(!!p?.online)
+          }
+          initialReplyTo={
+            active.type === 'DM' ? pendingPrivateReply : null
+          }
+          onConsumedInitialReply={() => setPendingPrivateReply(null)}
+          onReplyPrivately={
+            active.type === 'ORG' ? onReplyPrivately : undefined
           }
         />
         <ChatMediaModal

@@ -15,6 +15,14 @@ jest.mock('@react-navigation/native', () => ({
       mockNav.setOptions(opts);
       mockNav.headerRight = opts.headerRight;
     },
+    canGoBack: () => false,
+    goBack: jest.fn(),
+  }),
+}));
+
+jest.mock('../../../auth/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 'user-1', name: 'Tester', canDirectVoice: false },
   }),
 }));
 

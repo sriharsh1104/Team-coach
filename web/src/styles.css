@@ -3879,10 +3879,12 @@ button.invite-qr-open:hover {
 }
 
 .chat-thread {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background: transparent;
 }
 
 .chat-thread-header {
@@ -3982,57 +3984,103 @@ button.invite-qr-open:hover {
 }
 
 .messages {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  background: transparent;
+  isolation: isolate;
+}
+
+/* Mobile-parity Sacred mark — sits in the chat pane behind flat bubbles. */
+.chat-thread-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.chat-thread-watermark img {
+  width: min(72%, 300px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  opacity: var(--watermark-opacity, 0.12);
 }
 
 .bubble {
-  max-width: min(520px, 78%);
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
+  position: relative;
+  z-index: 1;
+  max-width: min(520px, 85%);
+  /* Mobile: no chrome plate around short words — watermark stays visible. */
+  padding: 2px 4px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
   align-self: flex-start;
+  font-size: 15px;
+  line-height: 1.35;
+  word-break: break-word;
 }
 
 .bubble.mine {
   align-self: flex-end;
-  background: var(--chrome);
-  color: var(--chrome-ink);
+  background: transparent;
+  color: var(--text);
 }
 
 .bubble .sender {
   font-size: 11px;
-  color: var(--text-dim);
-  margin-bottom: 4px;
-  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+  font-weight: 600;
 }
 
 .bubble.mine .sender {
-  color: rgba(10, 10, 12, 0.55);
+  color: var(--text-muted);
 }
 
 .bubble .bubble-time {
   font-size: 10px;
   color: var(--text-dim);
   text-align: right;
-  margin-top: 4px;
+  margin-top: 2px;
+  font-weight: 500;
 }
 
 .bubble.mine .bubble-time {
-  color: rgba(10, 10, 12, 0.55);
+  color: var(--text-dim);
 }
 
 .bubble.hit {
-  outline: 2px solid var(--link);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--link) 14%, transparent);
+  outline: none;
+}
+
+/* Mobile parity: media sits flush — no padded chrome plate around image/video. */
+.bubble.media-only {
+  padding: 0;
+  max-width: min(280px, 85%);
+}
+
+.bubble.media-only .sender {
+  padding-inline: 4px;
+}
+
+.bubble.media-only .bubble-time {
+  padding-inline: 4px;
+  margin-top: 4px;
 }
 
 .chat-media-link {
   display: block;
-  margin: 4px 0 6px;
+  margin: 0;
+  line-height: 0;
 }
 
 .chat-media {
@@ -4041,15 +4089,18 @@ button.invite-qr-open:hover {
   max-height: 220px;
   width: auto;
   height: auto;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
-  background: rgba(0, 0, 0, 0.25);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .chat-audio {
   display: block;
   width: min(280px, 100%);
-  margin: 4px 0 6px;
+  margin: 4px 0;
+  background: transparent;
 }
 
 .chat-attach-menu {
@@ -4222,7 +4273,7 @@ button.invite-qr-open:hover {
 }
 
 .bubble.mine .chat-poll-opt {
-  border-color: rgba(0, 0, 0, 0.18);
+  border-color: var(--border);
 }
 
 .chat-poll-opt.is-voted {
@@ -4238,7 +4289,7 @@ button.invite-qr-open:hover {
 }
 
 .bubble.mine .chat-poll-fill {
-  background: rgba(0, 0, 0, 0.1);
+  background: color-mix(in srgb, var(--link) 18%, transparent);
 }
 
 .chat-poll-opt-row {

@@ -854,16 +854,26 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 ) : null}
 
                 <div className="messages" ref={listRef}>
+                  <div className="chat-thread-watermark" aria-hidden="true">
+                    <img src="/sacred-logo-transparent.png" alt="" />
+                  </div>
                   {messages.map((m) => {
                     const mine = m.senderId === user?.id;
                     const mediaSrc = resolveMediaUrl(m.mediaUrl);
+                    const hasCaption = !!m.text?.trim() && !m.poll;
+                    const mediaOnly =
+                      !m.poll &&
+                      !hasCaption &&
+                      (m.mediaType === 'IMAGE' ||
+                        m.mediaType === 'VIDEO' ||
+                        m.mediaType === 'AUDIO');
                     return (
                       <div
                         key={m.id}
                         id={`msg-${m.id}`}
                         className={`bubble${mine ? ' mine' : ''}${
-                          highlightId === m.id ? ' hit' : ''
-                        }`}
+                          mediaOnly ? ' media-only' : ''
+                        }${highlightId === m.id ? ' hit' : ''}`}
                       >
                         {!mine ? (
                           <div className="sender">{m.senderName}</div>
@@ -913,9 +923,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                               });
                             }}
                           />
-                        ) : (
+                        ) : hasCaption ? (
                           <MessageBody text={m.text} knownIgns={knownIgns} />
-                        )}
+                        ) : null}
                         <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
                       </div>
                     );
@@ -934,7 +944,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                       <span className="chat-attach-glyph" aria-hidden>
                         🖼
                       </span>
-                      Photo
+                      Gallery
                     </button>
                     <button
                       type="button"

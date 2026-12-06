@@ -3,6 +3,7 @@ import { clearLinkPreviewCache } from '../api/chat';
 import { clearPendingOpenChat } from '../notifications/openChatChannel';
 import { clearPendingOpenVoice } from '../notifications/openVoiceChannel';
 import { setActiveChatChannel } from '../notifications/activeChatChannel';
+import { clearPrivateReplyDraft } from '../chat/privateReplyDraft';
 import { clearOrgHeaderCache } from '../ui/orgHeaderCache';
 
 /**
@@ -16,5 +17,6 @@ export async function clearAccountScopedLocalData(): Promise<void> {
   clearPendingOpenChat();
   clearPendingOpenVoice();
   setActiveChatChannel(null);
+  clearPrivateReplyDraft();
   clearLinkPreviewCache();
 }

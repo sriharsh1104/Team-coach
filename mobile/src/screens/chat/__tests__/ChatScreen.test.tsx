@@ -134,7 +134,7 @@ beforeEach(() => {
 });
 
 describe('ChatScreen', () => {
-  it('offers Voice Note from the attach menu instead of a composer mic', async () => {
+  it('offers a composer mic FAB and Audio in the attach sheet', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
     const fakeSocket = createFakeSocket();
     mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
@@ -145,11 +145,11 @@ describe('ChatScreen', () => {
     );
     await waitFor(() => expect(mockedChatApi.connectChatSocket).toHaveBeenCalled());
 
-    expect(screen.queryByLabelText('Record a voice note')).toBeNull();
+    expect(screen.getByLabelText('Voice note')).toBeTruthy();
     expect(screen.queryByLabelText('Join team voice')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('Attach'));
-    expect(screen.getByLabelText('Voice Note')).toBeTruthy();
+    expect(screen.getByLabelText('Audio')).toBeTruthy();
   });
 
   it('shows "Connecting…" until the socket connects, then hides it', async () => {
@@ -301,25 +301,13 @@ describe('ChatScreen', () => {
   it('blocks sending an empty or whitespace-only draft', async () => {
     const fakeSocket = await connectAndSettle();
 
-    // Empty draft — Send stays visible but disabled; voice notes live under +.
-    expect(screen.queryByLabelText('Record a voice note')).toBeNull();
-    expect(screen.getByLabelText('Send').props.accessibilityState).toMatchObject(
-      { disabled: true },
-    );
+    // Empty / whitespace → mic FAB (WhatsApp pattern); no Send until there is text.
+    expect(screen.getByLabelText('Voice note')).toBeTruthy();
+    expect(screen.queryByLabelText('Send')).toBeNull();
 
-    await pressAndSettle('Send');
-    expect(fakeSocket.emit).not.toHaveBeenCalledWith(
-      'message:send',
-      expect.anything(),
-    );
-
-    // Whitespace-only draft trims to empty too — same story.
     fireEvent.changeText(screen.getByPlaceholderText('Message'), '   ');
-    expect(screen.getByLabelText('Send').props.accessibilityState).toMatchObject(
-      { disabled: true },
-    );
-
-    await pressAndSettle('Send');
+    expect(screen.getByLabelText('Voice note')).toBeTruthy();
+    expect(screen.queryByLabelText('Send')).toBeNull();
     expect(fakeSocket.emit).not.toHaveBeenCalledWith(
       'message:send',
       expect.anything(),
@@ -375,31 +363,30 @@ describe('ChatScreen', () => {
     expect(screen.queryByText('Connecting…')).toBeNull();
   });
 
-  describe('attach menu (consolidated emoji / photo / video / camera)', () => {
-    it('shows the attach grid when the "+" icon is pressed, and hides it again on "✕"', async () => {
+  describe('attach menu + emoji panel (WhatsApp-style split)', () => {
+    it('shows the attach grid when Attach is pressed, and hides it again', async () => {
       await connectAndSettle();
 
-      expect(screen.queryByLabelText('Photo')).toBeNull();
+      expect(screen.queryByLabelText('Gallery')).toBeNull();
       fireEvent.press(screen.getByLabelText('Attach'));
-      expect(screen.getByLabelText('Photo')).toBeTruthy();
+      expect(screen.getByLabelText('Gallery')).toBeTruthy();
       expect(screen.getByLabelText('Video')).toBeTruthy();
-      expect(screen.getByLabelText('Camera')).toBeTruthy();
-      expect(screen.getByLabelText('Emoji')).toBeTruthy();
+      expect(screen.getByLabelText('Attachment options')).toBeTruthy();
+      // Emoji is a separate composer control, not inside attach.
+      expect(screen.queryByLabelText('Emoji panel')).toBeNull();
 
       fireEvent.press(screen.getByLabelText('Attach'));
-      expect(screen.queryByLabelText('Photo')).toBeNull();
+      expect(screen.queryByLabelText('Gallery')).toBeNull();
     });
 
-    it('appends an emoji to the draft without closing the panel', async () => {
+    it('appends an emoji from the dedicated emoji panel', async () => {
       await connectAndSettle();
-      fireEvent.press(screen.getByLabelText('Attach'));
       fireEvent.press(screen.getByLabelText('Emoji'));
 
-      fireEvent.press(screen.getByText('😀'));
+      fireEvent.press(screen.getByLabelText('Emoji 😀'));
 
       expect(screen.getByPlaceholderText('Message').props.value).toBe('😀');
-      // Still open — picking an emoji doesn't dismiss the panel.
-      expect(screen.getByText('😀')).toBeTruthy();
+      expect(screen.getByLabelText('Emoji panel')).toBeTruthy();
     });
 
     it('picks a photo restricted to images and sends it as a message', async () => {
@@ -421,7 +408,7 @@ describe('ChatScreen', () => {
 
       fireEvent.press(screen.getByLabelText('Attach'));
       await act(async () => {
-        fireEvent.press(screen.getByLabelText('Photo'));
+        fireEvent.press(screen.getByLabelText('Gallery'));
       });
 
       expect(mockedImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith(
@@ -429,7 +416,7 @@ describe('ChatScreen', () => {
       );
       // A picked photo lands in the cropper first; Send is one tap away.
       await act(async () => {
-        fireEvent.press(await screen.findByLabelText('Send photo'));
+        fireEvent.press(await screen.findByLabelText('Send'));
       });
       // The bubble is optimistic now: it carries a pending clientId so the
       // server echo (message:new) can swap it for the stored row.
@@ -445,7 +432,7 @@ describe('ChatScreen', () => {
         ),
       );
       // Panel closes once a pick completes. OCR lives under Stats modes, not chat.
-      expect(screen.queryByLabelText('Photo')).toBeNull();
+      expect(screen.queryByLabelText('Gallery')).toBeNull();
     });
 
     it('shows the picked image immediately and retries on failed upload tap', async () => {
@@ -468,10 +455,10 @@ describe('ChatScreen', () => {
 
       fireEvent.press(screen.getByLabelText('Attach'));
       await act(async () => {
-        fireEvent.press(screen.getByLabelText('Photo'));
+        fireEvent.press(screen.getByLabelText('Gallery'));
       });
       await act(async () => {
-        fireEvent.press(await screen.findByLabelText('Send photo'));
+        fireEvent.press(await screen.findByLabelText('Send'));
       });
 
       await waitFor(() =>
@@ -500,7 +487,7 @@ describe('ChatScreen', () => {
 
       fireEvent.press(screen.getByLabelText('Attach'));
       await act(async () => {
-        fireEvent.press(screen.getByLabelText('Photo'));
+        fireEvent.press(screen.getByLabelText('Gallery'));
       });
       await act(async () => {
         fireEvent.press(await screen.findByLabelText('Discard photo'));
@@ -536,7 +523,8 @@ describe('ChatScreen', () => {
 
       fireEvent.press(screen.getByLabelText('Attach'));
       await act(async () => {
-        fireEvent.press(screen.getByLabelText('Camera'));
+        // Composer also has a Camera shortcut — pick the sheet row by text.
+        fireEvent.press(screen.getByText('Camera'));
       });
 
       expect(mockedImagePicker.launchCameraAsync).toHaveBeenCalledWith(

@@ -123,7 +123,7 @@ export function useOrgDrawer() {
         key: 'organization',
         label: 'Organization',
         split: true,
-        collapsedByDefault: false,
+        collapsedByDefault: true,
         items: [
           {
             key: 'socialHandles',

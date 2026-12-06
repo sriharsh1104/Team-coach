@@ -22,3 +22,9 @@ export function isGroupChannelKey(channelKey: string): boolean {
     channelKey === ORGANIZATION_CHANNEL
   );
 }
+
+/** Sorted DM key so either side resolves the same room (matches backend). */
+export function dmChannelKey(userA: string, userB: string): string {
+  const [a, b] = [userA, userB].sort();
+  return `dm:${a}:${b}`;
+}

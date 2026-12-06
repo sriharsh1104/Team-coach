@@ -37,7 +37,51 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Boot shell: Sacred logo pulse until React mounts (desktop/web cold start). -->
+      <div
+        class="ses-boot-loader"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+      >
+        <img src="/sacred-logo-transparent.png" alt="" width="160" height="160" />
+      </div>
+    </div>
+    <style>
+      .ses-boot-loader {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #0a0a0c;
+        z-index: 9999;
+      }
+      .ses-boot-loader img {
+        width: min(240px, 62vw);
+        height: auto;
+        aspect-ratio: 1;
+        object-fit: contain;
+        animation: ses-boot-pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes ses-boot-pulse {
+        0%,
+        100% {
+          transform: scale(0.92);
+          opacity: 0.72;
+        }
+        50% {
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ses-boot-loader img {
+          animation: none;
+          opacity: 1;
+        }
+      }
+    </style>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

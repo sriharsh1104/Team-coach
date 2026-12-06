@@ -6,6 +6,7 @@ import {
   Pressable,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Alert,
   ActivityIndicator,
@@ -36,6 +37,8 @@ import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles } from '../shared';
 import { AttachMenu, AttachOption } from './AttachMenu';
+import { EmojiPanel } from './EmojiPanel';
+import { MessageSelectMoreSheet } from './MessageSelectMoreSheet';
 import { PollComposerModal } from './PollComposerModal';
 import { CameraPreviewModal } from './CameraPreviewModal';
 import { PointsCalculatorModal } from './PointsCalculatorModal';
@@ -85,6 +88,9 @@ export function ChatScreen({
   onCloseSearch,
   starredOnly = false,
   onPeerPresenceChange,
+  initialReplyTo = null,
+  onConsumedInitialReply,
+  onReplyPrivately,
 }: {
   embedded?: boolean;
   channelKey?: string;
@@ -95,6 +101,11 @@ export function ChatScreen({
   starredOnly?: boolean;
   /** DM peer online/last-seen — hub uses this for the header avatar pip. */
   onPeerPresenceChange?: (presence: UserPresence | null) => void;
+  /** Hub opens a DM after Reply Privately — seed the quote bar once. */
+  initialReplyTo?: ChatMessage | null;
+  onConsumedInitialReply?: () => void;
+  /** Group chat only — open a DM with the sender quoting this message. */
+  onReplyPrivately?: (message: ChatMessage) => void;
 } = {}) {
   const shared = useSharedStyles();
   const { user } = useAuth();
@@ -153,6 +164,8 @@ export function ChatScreen({
   // Why the live socket isn't up (shown under "Connecting…" so it's diagnosable).
   const [connectError, setConnectError] = useState<string | null>(null);
   const [showAttach, setShowAttach] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [selectMoreOpen, setSelectMoreOpen] = useState(false);
   const [voiceNoteActive, setVoiceNoteActive] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
@@ -1042,6 +1055,14 @@ export function ChatScreen({
     !selectedList[0].deleted &&
     !selectedList[0].deletedAt;
 
+  // WhatsApp-style: group message from someone else → continue in their DM.
+  const canReplyPrivately =
+    !!onReplyPrivately &&
+    isGroup &&
+    canReply &&
+    !!selectedList[0] &&
+    selectedList[0].senderId !== user?.id;
+
   // Edit only while nobody else has read it (client hint; server enforces).
   const canEdit = useMemo(() => {
     if (selectedList.length !== 1) return false;
@@ -1057,6 +1078,7 @@ export function ChatScreen({
   const exitSelectMode = useCallback(() => {
     setSelectMode(false);
     setSelectedIds(new Set());
+    setSelectMoreOpen(false);
   }, []);
 
   const toggleSelect = useCallback(
@@ -1186,6 +1208,21 @@ export function ChatScreen({
     setReplyTo(selectedList[0]);
     exitSelectMode();
   }, [canReply, exitSelectMode, selectedList]);
+
+  const onReplyPrivatelySelected = useCallback(() => {
+    if (!canReplyPrivately || !selectedList[0]) return;
+    const msg = selectedList[0];
+    exitSelectMode();
+    onReplyPrivately?.(msg);
+  }, [canReplyPrivately, exitSelectMode, onReplyPrivately, selectedList]);
+
+  // Seed quote bar when hub navigates here after Reply Privately.
+  useEffect(() => {
+    if (!initialReplyTo) return;
+    setEditingId(null);
+    setReplyTo(initialReplyTo);
+    onConsumedInitialReply?.();
+  }, [initialReplyTo, onConsumedInitialReply]);
 
   const onReactSelected = useCallback(() => {
     if (!canReply) return;
@@ -1952,101 +1989,40 @@ export function ChatScreen({
         <View style={styles.selectBar} accessibilityRole="toolbar" pointerEvents="box-none">
           <IconActionButton
             plain
-            icon="close"
+            icon="chevron-back"
             label="Cancel selection"
-            tooltip="Close"
+            tooltip="Back"
             color={colors.icon}
             iconSize={22}
             style={styles.selectBarClose}
             onPress={exitSelectMode}
           />
-          <View
-            style={styles.selectBarActions}
+          <Text
+            style={styles.selectBarCount}
             accessibilityLabel={`${selectedIds.size} selected`}
           >
-            <IconActionButton
-              plain
-              icon={selectedList[0]?.pinned ? 'pin' : 'pin-outline'}
-              label={selectedList[0]?.pinned ? 'Unpin message' : 'Pin message'}
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canPinStar}
-              onPress={() => void onPinSelected()}
-            />
-            <IconActionButton
-              plain
-              icon={selectedList[0]?.starred ? 'star' : 'star-outline'}
-              label={selectedList[0]?.starred ? 'Unstar message' : 'Star message'}
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canPinStar}
-              onPress={() => void onStarSelected()}
-            />
+            {selectedIds.size}
+          </Text>
+          <View style={styles.selectBarActions}>
             <IconActionButton
               plain
               icon="arrow-undo"
               label="Reply"
               color={colors.link}
-              iconSize={18}
+              iconSize={20}
               style={styles.selectBarClose}
               disabled={!canReply}
               onPress={onReplySelected}
             />
             <IconActionButton
               plain
-              icon="happy-outline"
-              label="React"
-              tooltip="React"
+              icon={selectedList[0]?.starred ? 'star' : 'star-outline'}
+              label={selectedList[0]?.starred ? 'Unstar message' : 'Star message'}
               color={colors.link}
-              iconSize={18}
+              iconSize={20}
               style={styles.selectBarClose}
-              disabled={!canReply}
-              onPress={onReactSelected}
-            />
-            <IconActionButton
-              plain
-              icon="share-social-outline"
-              label="Share"
-              tooltip="Share"
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canReply}
-              onPress={onSharePressSelected}
-            />
-            <IconActionButton
-              plain
-              icon="download-outline"
-              label="Save to gallery"
-              tooltip="Save"
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canSaveToGallery}
-              onPress={() => void onSaveSelectedToGallery()}
-            />
-            <IconActionButton
-              plain
-              icon="pencil-outline"
-              label="Edit"
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canEdit}
-              onPress={onEditSelected}
-            />
-            <IconActionButton
-              plain
-              icon="information-circle-outline"
-              label="Message info"
-              tooltip="Info"
-              color={colors.link}
-              iconSize={18}
-              style={styles.selectBarClose}
-              disabled={!canShowInfo}
-              onPress={onInfoSelected}
+              disabled={!canPinStar}
+              onPress={() => void onStarSelected()}
             />
             <IconActionButton
               plain
@@ -2054,10 +2030,31 @@ export function ChatScreen({
               label="Delete selected"
               tooltip="Delete"
               danger
-              iconSize={18}
+              iconSize={20}
               style={styles.selectBarClose}
               disabled={!allSelectedAreMine}
               onPress={() => void onDeleteSelected()}
+            />
+            <IconActionButton
+              plain
+              icon="share-social-outline"
+              label="Forward"
+              tooltip="Forward"
+              color={colors.link}
+              iconSize={20}
+              style={styles.selectBarClose}
+              disabled={!canReply}
+              onPress={onSharePressSelected}
+            />
+            <IconActionButton
+              plain
+              icon="ellipsis-vertical"
+              label="More"
+              tooltip="More"
+              color={colors.link}
+              iconSize={20}
+              style={styles.selectBarClose}
+              onPress={() => setSelectMoreOpen(true)}
             />
           </View>
         </View>
@@ -2251,9 +2248,16 @@ export function ChatScreen({
           {connectError ? `Connecting… (${connectError})` : 'Connecting…'}
         </Text>
       )}
-      {showAttach && (
+      {showAttach ? (
         <AttachMenu
-          onPickMedia={onPickMedia}
+          onPickMedia={(option) => {
+            setShowAttach(false);
+            void onPickMedia(option);
+          }}
+        />
+      ) : null}
+      {showEmoji ? (
+        <EmojiPanel
           onPickEmoji={(emoji) => {
             setDraft((prev) => {
               const next = prev + emoji;
@@ -2265,8 +2269,63 @@ export function ChatScreen({
           onPickCustomSticker={(stk) => {
             void onPickCustomSticker(stk);
           }}
+          onBackspace={() => {
+            setDraft((prev) => {
+              const next = prev.slice(0, -1);
+              setCaret(next.length);
+              return next;
+            });
+          }}
         />
-      )}
+      ) : null}
+      <MessageSelectMoreSheet
+        visible={selectMoreOpen}
+        onClose={() => setSelectMoreOpen(false)}
+        actions={[
+          {
+            key: 'reply-privately',
+            label: 'Reply privately',
+            icon: 'chatbubble-outline',
+            onPress: onReplyPrivatelySelected,
+            disabled: !canReplyPrivately,
+          },
+          {
+            key: 'react',
+            label: 'React',
+            icon: 'happy-outline',
+            onPress: onReactSelected,
+            disabled: !canReply,
+          },
+          {
+            key: 'pin',
+            label: selectedList[0]?.pinned ? 'Unpin' : 'Pin',
+            icon: selectedList[0]?.pinned ? 'pin' : 'pin-outline',
+            onPress: () => void onPinSelected(),
+            disabled: !canPinStar,
+          },
+          {
+            key: 'save',
+            label: 'Save to gallery',
+            icon: 'download-outline',
+            onPress: () => void onSaveSelectedToGallery(),
+            disabled: !canSaveToGallery,
+          },
+          {
+            key: 'edit',
+            label: 'Edit',
+            icon: 'pencil-outline',
+            onPress: onEditSelected,
+            disabled: !canEdit,
+          },
+          {
+            key: 'info',
+            label: 'Info',
+            icon: 'information-circle-outline',
+            onPress: onInfoSelected,
+            disabled: !canShowInfo,
+          },
+        ]}
+      />
       <PointsCalculatorModal
         // Remount on each open so a chat "Add match" seed never inherits
         // leftover matches from the last calculator session.
@@ -2371,7 +2430,13 @@ export function ChatScreen({
         <View style={styles.composeBanner}>
           <View style={styles.composeBannerBody}>
             <Text style={styles.composeBannerTitle}>
-              {editingId ? 'Edit message' : `Reply to ${replyTo?.senderName}`}
+              {editingId
+                ? 'Edit message'
+                : replyTo &&
+                    replyTo.channelKey &&
+                    replyTo.channelKey !== channelKey
+                  ? `Reply privately to ${replyTo.senderName}`
+                  : `Reply to ${replyTo?.senderName}`}
             </Text>
             <Text style={styles.composeBannerPreview} numberOfLines={1}>
               {editingId
@@ -2421,60 +2486,122 @@ export function ChatScreen({
         ) : (
           <>
             <Pressable
-              onPress={() => setShowAttach((v) => !v)}
+              onPress={() => {
+                Keyboard.dismiss();
+                setShowAttach(false);
+                setShowEmoji((v) => !v);
+              }}
               hitSlop={8}
-              accessibilityLabel="Attach"
+              accessibilityLabel={showEmoji ? 'Show keyboard' : 'Emoji'}
               style={styles.attachBtn}
               disabled={!!editingId}
             >
               <AppIcon
-                name={showAttach ? 'close' : 'add-circle-outline'}
-                size={28}
+                name={showEmoji ? 'close' : 'happy-outline'}
+                size={26}
                 color={colors.textMuted}
                 style={editingId ? { opacity: 0.35 } : undefined}
               />
             </Pressable>
-            <TextInput
-              style={[
-                shared.input,
-                styles.composeInput,
-                { flex: 1, marginBottom: 0 },
-              ]}
-              placeholder={
-                editingId
-                  ? 'Edit message…'
-                  : replyTo
-                    ? 'Reply…'
-                    : 'Message'
-              }
-              placeholderTextColor={colors.textDim}
-              value={draft}
-              multiline
-              onChangeText={(text) => {
-                setDraft(text);
-                setCaret(text.length);
-                if (text.trim()) notifyTyping();
-                else clearTypingNow();
-              }}
-              onSelectionChange={(e) => {
-                setCaret(e.nativeEvent.selection.end);
-              }}
-              onSubmitEditing={onSend}
-            />
-            <Pressable
-              style={[styles.sendIconBtn, !draft.trim() && styles.sendIconDisabled]}
-              disabled={!draft.trim()}
-              onPress={onSend}
-              accessibilityRole="button"
-              accessibilityLabel={editingId ? 'Save edit' : 'Send'}
-              hitSlop={8}
-            >
-              <AppIcon
-                name={editingId ? 'checkmark-circle' : 'send'}
-                size={24}
-                color={colors.icon}
+            <View style={styles.composeField}>
+              <TextInput
+                style={[
+                  shared.input,
+                  styles.composeInput,
+                  styles.composeInputInField,
+                  { marginBottom: 0 },
+                ]}
+                placeholder={
+                  editingId
+                    ? 'Edit message…'
+                    : replyTo
+                      ? 'Reply…'
+                      : 'Message'
+                }
+                placeholderTextColor={colors.textDim}
+                value={draft}
+                multiline
+                onFocus={() => {
+                  setShowAttach(false);
+                  setShowEmoji(false);
+                }}
+                onChangeText={(text) => {
+                  setDraft(text);
+                  setCaret(text.length);
+                  if (text.trim()) notifyTyping();
+                  else clearTypingNow();
+                }}
+                onSelectionChange={(e) => {
+                  setCaret(e.nativeEvent.selection.end);
+                }}
+                onSubmitEditing={onSend}
               />
-            </Pressable>
+              {!editingId ? (
+                <View style={styles.composeFieldActions}>
+                  <Pressable
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setShowEmoji(false);
+                      setShowAttach((v) => !v);
+                    }}
+                    hitSlop={6}
+                    accessibilityLabel="Attach"
+                    style={styles.composeFieldBtn}
+                  >
+                    <AppIcon
+                      name={showAttach ? 'close' : 'add-circle-outline'}
+                      size={22}
+                      color={colors.textMuted}
+                    />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setShowAttach(false);
+                      setShowEmoji(false);
+                      void onPickMedia('camera');
+                    }}
+                    hitSlop={6}
+                    accessibilityLabel="Camera"
+                    style={styles.composeFieldBtn}
+                  >
+                    <AppIcon
+                      name="camera-outline"
+                      size={22}
+                      color={colors.textMuted}
+                    />
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+            {draft.trim() || editingId ? (
+              <Pressable
+                style={styles.sendIconBtn}
+                onPress={onSend}
+                accessibilityRole="button"
+                accessibilityLabel={editingId ? 'Save edit' : 'Send'}
+                hitSlop={8}
+              >
+                <AppIcon
+                  name={editingId ? 'checkmark-circle' : 'send'}
+                  size={24}
+                  color={colors.icon}
+                />
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.micFab}
+                onPress={() => {
+                  setShowAttach(false);
+                  setShowEmoji(false);
+                  setVoiceNoteActive(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Voice note"
+                hitSlop={8}
+              >
+                <AppIcon name="mic" size={22} color={colors.chromeInk} />
+              </Pressable>
+            )}
           </>
         )}
       </View>

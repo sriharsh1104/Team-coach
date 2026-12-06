@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 type Props = {
   id: string;
   label: string;
-  /** Match mobile: Arena/Guild start collapsed; Organization starts open. */
+  /** Match mobile: sections start collapsed unless overridden. */
   collapsedByDefault?: boolean;
   /** True when the current route lives under this section — auto-expand once. */
   pathActive?: boolean;

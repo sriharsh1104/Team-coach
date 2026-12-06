@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { Platform, View } from 'react-native';
+import { SesLoader } from '../ui/SesLoader';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
@@ -198,16 +199,10 @@ export function RootNavigator() {
   const phase = computeNavPhase(user, org, guild);
 
   if (isLoading) {
+    // Same branded Sacred logo pulse as the global SesLoader (not a tiny spinner).
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: 'center',
-          alignItems: 'center',
-          backgroundColor: colors.bg,
-        }}
-      >
-        <ActivityIndicator color={colors.chrome} />
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <SesLoader visible />
       </View>
     );
   }
