@@ -92,6 +92,12 @@ async function bootstrap() {
   // requester shares an org with the upload, not through a public static
   // mount — see that controller for the access-control logic.
 
-  await app.listen(process.env.PORT ?? 3000);
+  // SIGTERM/SIGINT from Docker stop → finish in-flight HTTP before exit so
+  // zero-downtime deploys don't cut open requests mid-response.
+  app.enableShutdownHooks();
+
+  const port = Number(process.env.PORT ?? 3000);
+  await app.listen(port);
+  bootstrapLogger.log(`Listening on ${port}`);
 }
 bootstrap();
