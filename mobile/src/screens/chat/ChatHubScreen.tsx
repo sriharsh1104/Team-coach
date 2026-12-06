@@ -5,6 +5,8 @@ import {
   FlatList,
   StyleSheet,
   RefreshControl,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
@@ -62,9 +64,7 @@ type ActiveChat = {
   avatarUrl: string | null;
 };
 
-type PersonRow =
-  | { key: string; kind: 'dm'; channel: ChatChannel }
-  | { key: string; kind: 'start'; mate: ChatTeammate };
+type PersonRow = { key: string; kind: 'dm'; channel: ChatChannel };
 
 type InboxRow =
   | { key: string; kind: 'section'; label: string; soft?: boolean }
@@ -108,6 +108,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [directVoicePeerIds, setDirectVoicePeerIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [startedDmKeys, setStartedDmKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [newChatOpen, setNewChatOpen] = useState(false);
   /** Inbox long-press target for mute / nickname. */
   const [optionsChannel, setOptionsChannel] = useState<ChatChannel | null>(null);
 
@@ -195,11 +199,32 @@ export function ChatHubScreen({ onLoadError }: Props) {
     () => channels.filter((c) => c.type === 'DM'),
     [channels],
   );
-  // Teammates who don't already have an active DM row under Direct Messages.
+  const visibleDmChannels = useMemo(() => {
+    const byKey = new Map(dmChannels.map((c) => [c.channelKey, c]));
+    for (const key of startedDmKeys) {
+      if (byKey.has(key)) continue;
+      const mate = teammates.find((t) => t.channelKey === key);
+      if (!mate) continue;
+      byKey.set(key, {
+        channelKey: mate.channelKey,
+        type: 'DM',
+        title: mate.name,
+        peerUserId: mate.userId,
+        peerAvatarUrl: mate.avatarUrl,
+        memberCount: null,
+        unreadCount: 0,
+        lastMessageAt: null,
+        lastPreview: null,
+      });
+    }
+    return [...byKey.values()];
+  }, [dmChannels, startedDmKeys, teammates]);
+
+  // Contacts not yet shown under Direct — pick one to start (WhatsApp-style).
   const startDmTeammates = useMemo(() => {
-    const openKeys = new Set(dmChannels.map((d) => d.channelKey));
+    const openKeys = new Set(visibleDmChannels.map((d) => d.channelKey));
     return teammates.filter((t) => !openKeys.has(t.channelKey));
-  }, [teammates, dmChannels]);
+  }, [teammates, visibleDmChannels]);
 
   const teammateById = useMemo(() => {
     const map = new Map<string, ChatTeammate>();
@@ -208,25 +233,15 @@ export function ChatHubScreen({ onLoadError }: Props) {
   }, [teammates]);
 
   const peopleRows = useMemo((): PersonRow[] => {
-    const rows: PersonRow[] = [];
-    for (const ch of dmChannels) {
-      rows.push({ key: `d:${ch.channelKey}`, kind: 'dm', channel: ch });
-    }
-    for (const mate of startDmTeammates) {
-      rows.push({ key: `s:${mate.userId}`, kind: 'start', mate });
-    }
-    return rows;
-  }, [dmChannels, startDmTeammates]);
+    return visibleDmChannels.map((ch) => ({
+      key: `d:${ch.channelKey}`,
+      kind: 'dm' as const,
+      channel: ch,
+    }));
+  }, [visibleDmChannels]);
 
   const matchPerson = useCallback(
     (row: PersonRow, q: string) => {
-      if (row.kind === 'start') {
-        return matchesPersonQuery(q, {
-          name: row.mate.name,
-          email: row.mate.email,
-          inGameName: row.mate.inGameName,
-        });
-      }
       const mate = row.channel.peerUserId
         ? teammateById.get(row.channel.peerUserId)
         : undefined;
@@ -255,7 +270,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
     const ids = [
       ...new Set(
         [
-          ...dmChannels.map((c) => c.peerUserId),
+          ...visibleDmChannels.map((c) => c.peerUserId),
           ...startDmTeammates.map((t) => t.userId),
         ].filter((id): id is string => !!id),
       ),
@@ -312,7 +327,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
       detachConnect?.();
       detachUpdate?.();
     };
-  }, [dmChannels, startDmTeammates]);
+  }, [visibleDmChannels, startDmTeammates]);
 
   const pushOverlay = (overlay: ChatOverlay) => {
     setOverlayStack((prev) => [...prev, overlay]);
@@ -332,6 +347,14 @@ export function ChatHubScreen({ onLoadError }: Props) {
     peerAvatarUrl?: string | null;
     avatarUrl?: string | null;
   }) => {
+    if (channel.type === 'DM') {
+      setStartedDmKeys((prev) => {
+        if (prev.has(channel.channelKey)) return prev;
+        const next = new Set(prev);
+        next.add(channel.channelKey);
+        return next;
+      });
+    }
     setOverlayStack([]);
     setPeerOnline(false);
     setActive({
@@ -344,6 +367,20 @@ export function ChatHubScreen({ onLoadError }: Props) {
       avatarUrl: channel.peerAvatarUrl ?? channel.avatarUrl ?? null,
     });
   }, []);
+
+  const startDirectFromContact = useCallback(
+    (mate: ChatTeammate) => {
+      setNewChatOpen(false);
+      openChannel({
+        channelKey: mate.channelKey,
+        title: mate.name,
+        type: 'DM',
+        peerUserId: mate.userId,
+        peerAvatarUrl: mate.avatarUrl,
+      });
+    },
+    [openChannel],
+  );
 
   // Notification tap → open that exact thread (DM / team / guild).
   // Open immediately from the push payload — never wait on inbox HTTP first
@@ -587,22 +624,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
     }
 
     const visibleDms = visiblePeople.filter((r) => r.kind === 'dm');
-    const visibleStarts = visiblePeople.filter((r) => r.kind === 'start');
-    if (visibleDms.length > 0 || visibleStarts.length > 0 || peopleQuery) {
+    if (visibleDms.length > 0 || peopleQuery || startDmTeammates.length > 0) {
       rows.push({ key: 'sec-dm', kind: 'section', label: 'Direct Messages' });
     }
     for (const row of visibleDms) rows.push(row);
-    if (visibleStarts.length > 0) {
-      if (visibleDms.length > 0 || !peopleQuery) {
-        rows.push({
-          key: 'sec-start',
-          kind: 'section',
-          label: 'Start new',
-          soft: true,
-        });
-      }
-      for (const row of visibleStarts) rows.push(row);
-    }
     if (peopleHasMore) {
       rows.push({ key: 'loadMore', kind: 'loadMore' });
     }
@@ -610,7 +635,17 @@ export function ChatHubScreen({ onLoadError }: Props) {
       rows.push({ key: 'skeleton', kind: 'skeleton' });
     } else if (teammates.length === 0) {
       rows.push({ key: 'empty', kind: 'empty' });
-    } else if (peopleQuery && peopleTotal === 0 && !showGroups) {
+    } else if (
+      peopleQuery &&
+      peopleTotal === 0 &&
+      !showGroups
+    ) {
+      rows.push({ key: 'empty', kind: 'empty' });
+    } else if (
+      !peopleQuery &&
+      visibleDms.length === 0 &&
+      startDmTeammates.length > 0
+    ) {
       rows.push({ key: 'empty', kind: 'empty' });
     }
     return rows;
@@ -622,6 +657,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
     peopleTotal,
     isLoadingInbox,
     teammates.length,
+    startDmTeammates.length,
   ]);
 
   if (active) {
@@ -807,7 +843,23 @@ export function ChatHubScreen({ onLoadError }: Props) {
 
   return (
     <View style={styles.flex}>
-      <Text style={[styles.inboxTitle, { color: theme.text }]}>Chats</Text>
+      <View style={styles.inboxHeader}>
+        <Text style={[styles.inboxTitle, { color: theme.text }]}>Chats</Text>
+        {startDmTeammates.length > 0 ? (
+          <SoftPressable
+            style={[styles.newChatBtn, { borderColor: theme.border }]}
+            onPress={() => setNewChatOpen(true)}
+            pressScale={0.96}
+            accessibilityRole="button"
+            accessibilityLabel="New chat"
+          >
+            <AppIcon name="person-add" size={16} color={theme.link} />
+            <Text style={[styles.newChatBtnText, { color: theme.link }]}>
+              New chat
+            </Text>
+          </SoftPressable>
+        ) : null}
+      </View>
       <View style={{ paddingHorizontal: 16 }}>
         <ListSearchField
           value={peopleDraft}
@@ -875,7 +927,11 @@ export function ChatHubScreen({ onLoadError }: Props) {
           if (item.kind === 'empty') {
             return (
               <Text style={[styles.empty, { color: theme.textMuted }]}>
-                {peopleQuery ? 'No matches.' : 'No teammates yet.'}
+                {peopleQuery
+                  ? 'No matches.'
+                  : teammates.length === 0
+                    ? 'No teammates yet.'
+                    : 'Tap New chat to message someone.'}
               </Text>
             );
           }
@@ -991,43 +1047,74 @@ export function ChatHubScreen({ onLoadError }: Props) {
               </SoftPressable>
             );
           }
-          const mate = item.mate;
-          return (
-            <SoftPressable
-              style={[
-                styles.row,
-                {
-                  backgroundColor: theme.surface,
-                  borderColor: theme.border,
-                },
-              ]}
-              onPress={() =>
-                openChannel({
-                  channelKey: mate.channelKey,
-                  title: mate.name,
-                  type: 'DM',
-                  memberCount: null,
-                  peerUserId: mate.userId,
-                  avatarUrl: mate.avatarUrl,
-                })
-              }
-              pressScale={0.985}
-              haptic={false}
-            >
-              <ChannelAvatar
-                uri={mate.avatarUrl}
-                size={40}
-                fallback={(mate.name || '?').slice(0, 1).toUpperCase()}
-                previewable={!!mate.avatarUrl}
-                online={!!onlineByUserId[mate.userId]}
-              />
-              <Text style={[styles.rowTitle, { color: theme.text }]}>
-                {mate.name}
-              </Text>
-            </SoftPressable>
-          );
+          return null;
         }}
       />
+      <Modal
+        visible={newChatOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNewChatOpen(false)}
+      >
+        <Pressable
+          style={styles.newChatBackdrop}
+          onPress={() => setNewChatOpen(false)}
+        >
+          <Pressable
+            style={[
+              styles.newChatSheet,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={[styles.newChatTitle, { color: theme.text }]}>
+              New chat
+            </Text>
+            <Text style={[styles.newChatHint, { color: theme.textMuted }]}>
+              Choose a contact to start messaging
+            </Text>
+            <FlatList
+              data={startDmTeammates}
+              keyExtractor={(item) => item.userId}
+              style={styles.newChatList}
+              renderItem={({ item: mate }) => (
+                <SoftPressable
+                  style={[
+                    styles.newChatRow,
+                    { borderBottomColor: theme.border },
+                  ]}
+                  onPress={() => startDirectFromContact(mate)}
+                  pressScale={0.98}
+                >
+                  <ChannelAvatar
+                    uri={mate.avatarUrl}
+                    size={36}
+                    fallback={(mate.name || '?').slice(0, 1).toUpperCase()}
+                    online={!!onlineByUserId[mate.userId]}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: theme.text }]}>
+                      {mate.name}
+                    </Text>
+                    {mate.inGameName ? (
+                      <Text
+                        style={[styles.preview, { color: theme.textMuted }]}
+                      >
+                        @{mate.inGameName}
+                      </Text>
+                    ) : null}
+                  </View>
+                </SoftPressable>
+              )}
+              ListEmptyComponent={
+                <Text style={[styles.empty, { color: theme.textMuted }]}>
+                  No contacts left to start.
+                </Text>
+              }
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
       <ConversationOptionsSheet
         visible={!!optionsChannel}
         title={optionsChannel?.title ?? ''}
@@ -1058,6 +1145,57 @@ export function ChatHubScreen({ onLoadError }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  inboxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    gap: 12,
+  },
+  newChatBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  newChatBtnText: { fontSize: 13, fontWeight: '700' },
+  newChatBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
+  },
+  newChatSheet: {
+    maxHeight: '72%',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    paddingBottom: 24,
+  },
+  newChatTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    paddingHorizontal: 16,
+  },
+  newChatHint: {
+    fontSize: 13,
+    paddingHorizontal: 16,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  newChatList: { paddingHorizontal: 8 },
+  newChatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   starredBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1077,7 +1215,6 @@ const styles = StyleSheet.create({
   inboxTitle: {
     fontSize: 22,
     fontWeight: '700',
-    paddingHorizontal: 16,
     paddingTop: 4,
     paddingBottom: 10,
     letterSpacing: -0.3,

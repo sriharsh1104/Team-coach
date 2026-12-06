@@ -83,14 +83,13 @@ export function AppShell() {
         { to: '/guild', label: 'Guild Roster', end: true },
       ];
 
+  // 1-on-1 voice is not a sidebar item — holders get the headset on DM chat
+  // (same as mobile). Routes stay for that join path.
   const guildSection: NavItem[] = [
     ...(showGuild ? guildNav : []),
     ...(inAGuild
       ? [
           { to: '/guild/voice', label: 'Guild Voice' },
-          ...(user?.canDirectVoice
-            ? [{ to: '/app/voice/direct', label: '1-on-1 Voice' }]
-            : []),
           {
             to: '/announcements',
             label: 'Announcements',

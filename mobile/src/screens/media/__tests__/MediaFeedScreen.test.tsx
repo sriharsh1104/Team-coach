@@ -63,12 +63,19 @@ describe('MediaFeedScreen', () => {
     await screen.findByText('No uploads yet.');
   });
 
-  it('filters by uploader when a member chip is pressed', async () => {
+  it('filters by uploader from the member dropdown', async () => {
     render(<MediaFeedScreen navigation={navigation} route={{} as any} />);
     await screen.findByText('Great round');
 
     await act(async () => {
-      fireEvent.press(screen.getAllByText('Player 2')[0]);
+      fireEvent.press(
+        screen.getByLabelText(/Filter by member, All members/i),
+      );
+    });
+    await act(async () => {
+      fireEvent.press(
+        await screen.findByLabelText('Filter uploads by Player 2'),
+      );
     });
 
     expect(mockedMediaApi.listMedia).toHaveBeenLastCalledWith('user-2');

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { resolveMediaUrl } from '../api/client';
 import * as mediaApi from '../api/media';
 import * as orgApi from '../api/org';
 import { MediaPost, OrgMember } from '../api/types';
-import { BookStage, useBookTabs } from '../ui/BookTabs';
 import { SesLoader } from '../ui/SesLoader';
 
 function errorMessage(err: unknown, fallback: string) {
@@ -21,13 +20,7 @@ export function MediaFeedPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<MediaPost | null>(null);
-
-  const filterTabs = useMemo(
-    () => ['all', ...members.map((m) => m.userId)],
-    [members],
-  );
-  const { tab, openTab, turn } = useBookTabs(filterTabs, 'all');
-  const uploaderId = tab === 'all' ? null : tab;
+  const [uploaderId, setUploaderId] = useState<string | null>(null);
 
   useEffect(() => {
     orgApi
@@ -65,75 +58,66 @@ export function MediaFeedPage() {
         </div>
       </div>
       <div className="content">
-        <nav className="pill-switch" aria-label="Filter by uploader" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'all'}
-            className={`pill-switch-btn${tab === 'all' ? ' active' : ''}`}
-            onClick={() => openTab('all')}
+        <div className="field media-filter-field">
+          <label htmlFor="media-uploader-filter">Filter by member</label>
+          <select
+            id="media-uploader-filter"
+            className="brand-select"
+            value={uploaderId ?? ''}
+            onChange={(e) =>
+              setUploaderId(e.target.value ? e.target.value : null)
+            }
           >
-            All
-          </button>
-          {members.map((m) => (
-            <button
-              key={m.userId}
-              type="button"
-              role="tab"
-              aria-selected={tab === m.userId}
-              className={`pill-switch-btn${tab === m.userId ? ' active' : ''}`}
-              onClick={() => openTab(m.userId)}
-            >
-              {m.name}
-            </button>
-          ))}
-        </nav>
+            <option value="">All</option>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
         {error ? <p className="error">{error}</p> : null}
 
-        <BookStage tab={tab} turn={turn} className="media-book-stage">
-          {() =>
-            loading ? (
-              <SesLoader label="Loading media" />
-            ) : (
-              <div className="media-grid">
-                {posts.map((post) => {
-                  const url = resolveMediaUrl(post.url) ?? '';
-                  return (
-                    <button
-                      key={post.id}
-                      type="button"
-                      className="media-card"
-                      onClick={() => setViewer(post)}
-                    >
-                      {post.type === 'IMAGE' ? (
-                        <img
-                          src={url}
-                          alt={post.caption ?? 'Upload'}
-                          className="media-thumb"
-                        />
-                      ) : (
-                        <div className="media-thumb media-thumb-video">▶</div>
-                      )}
-                      <div className="media-card-meta">
-                        <strong>{post.uploaderName}</strong>
-                        {post.caption ? (
-                          <span className="media-caption">{post.caption}</span>
-                        ) : null}
-                        <span className="muted">
-                          {new Date(post.createdAt).toLocaleString()}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-                {posts.length === 0 ? (
-                  <p className="muted">No uploads yet.</p>
-                ) : null}
-              </div>
-            )
-          }
-        </BookStage>
+        {loading ? (
+          <SesLoader label="Loading media" />
+        ) : (
+          <div className="media-grid">
+            {posts.map((post) => {
+              const url = resolveMediaUrl(post.url) ?? '';
+              return (
+                <button
+                  key={post.id}
+                  type="button"
+                  className="media-card"
+                  onClick={() => setViewer(post)}
+                >
+                  {post.type === 'IMAGE' ? (
+                    <img
+                      src={url}
+                      alt={post.caption ?? 'Upload'}
+                      className="media-thumb"
+                    />
+                  ) : (
+                    <div className="media-thumb media-thumb-video">▶</div>
+                  )}
+                  <div className="media-card-meta">
+                    <strong>{post.uploaderName}</strong>
+                    {post.caption ? (
+                      <span className="media-caption">{post.caption}</span>
+                    ) : null}
+                    <span className="muted">
+                      {new Date(post.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+            {posts.length === 0 ? (
+              <p className="muted">No uploads yet.</p>
+            ) : null}
+          </div>
+        )}
       </div>
 
       {viewer ? (
@@ -150,7 +134,10 @@ export function MediaFeedPage() {
           >
             <div className="modal-header">
               <h2>
-                <Link to={`/members/${viewer.uploaderId}`} className="member-name-link">
+                <Link
+                  to={`/members/${viewer.uploaderId}`}
+                  className="member-name-link"
+                >
                   {viewer.uploaderName}
                 </Link>
               </h2>
@@ -178,7 +165,9 @@ export function MediaFeedPage() {
                 />
               )}
               {viewer.caption ? <p>{viewer.caption}</p> : null}
-              <p className="muted">{new Date(viewer.createdAt).toLocaleString()}</p>
+              <p className="muted">
+                {new Date(viewer.createdAt).toLocaleString()}
+              </p>
             </div>
           </div>
         </div>

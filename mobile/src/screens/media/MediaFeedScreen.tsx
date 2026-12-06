@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   FlatList,
   RefreshControl,
   StyleSheet,
+  Modal,
+  Pressable,
 } from 'react-native';
+import { AppIcon } from '../../ui/AppIcon';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as mediaApi from '../../api/media';
 import * as orgApi from '../../api/org';
@@ -48,6 +51,14 @@ export function MediaFeedScreen({ navigation }: Props) {
     type: 'IMAGE' | 'VIDEO';
     uri: string;
   } | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  const filterLabel = useMemo(() => {
+    if (!selectedUploaderId) return 'All members';
+    return (
+      members.find((m) => m.userId === selectedUploaderId)?.name ?? 'Member'
+    );
+  }, [members, selectedUploaderId]);
 
   const loadMembers = useCallback(async (opts?: { force?: boolean }) => {
     await revalidate(
@@ -111,31 +122,90 @@ export function MediaFeedScreen({ navigation }: Props) {
     <Screen>
       <View style={staticStyles.root}>
         <View style={styles.filterBar}>
-          <FlatList
-            horizontal
-            data={[{ userId: null, name: 'All' } as const, ...members]}
-            keyExtractor={(item) => item.userId ?? 'all'}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={staticStyles.chipRow}
-            renderItem={({ item }) => {
-              const isActive = selectedUploaderId === item.userId;
-              return (
-                <SoftPressable
-                  onPress={() => setSelectedUploaderId(item.userId)}
-                  style={[staticStyles.chip, isActive && styles.chipActive]}
-                  pressScale={0.96}
-                  haptic={false}
-                >
-                  <Text
-                    style={isActive ? styles.chipTextActive : styles.chipText}
-                  >
-                    {item.name}
-                  </Text>
-                </SoftPressable>
-              );
-            }}
-          />
+          <SoftPressable
+            style={[styles.filterSelect, { borderColor: colors.border }]}
+            onPress={() => setFilterOpen(true)}
+            pressScale={0.98}
+            accessibilityRole="button"
+            accessibilityLabel={`Filter by member, ${filterLabel}`}
+          >
+            <Text style={[styles.filterSelectText, { color: colors.text }]}>
+              {filterLabel}
+            </Text>
+            <View style={{ transform: [{ rotate: '-90deg' }] }}>
+              <AppIcon name="chevron-back" size={14} color={colors.textMuted} />
+            </View>
+          </SoftPressable>
         </View>
+        <Modal
+          visible={filterOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setFilterOpen(false)}
+        >
+          <Pressable
+            style={staticStyles.filterBackdrop}
+            onPress={() => setFilterOpen(false)}
+          >
+            <Pressable
+              style={[
+                staticStyles.filterSheet,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <Text style={[styles.filterSheetTitle, { color: colors.text }]}>
+                Filter by member
+              </Text>
+              <FlatList
+                data={[{ userId: null as string | null, name: 'All members' }, ...members]}
+                keyExtractor={(item) => item.userId ?? 'all'}
+                renderItem={({ item }) => {
+                  const active = selectedUploaderId === item.userId;
+                  return (
+                    <SoftPressable
+                      style={[
+                        staticStyles.filterRow,
+                        { borderBottomColor: colors.border },
+                      ]}
+                      onPress={() => {
+                        setSelectedUploaderId(item.userId);
+                        setFilterOpen(false);
+                      }}
+                      pressScale={0.98}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        item.userId
+                          ? `Filter uploads by ${item.name}`
+                          : 'Filter uploads by all members'
+                      }
+                    >
+                      <Text
+                        style={{
+                          color: colors.text,
+                          fontWeight: active ? '700' : '500',
+                          flex: 1,
+                        }}
+                      >
+                        {item.name}
+                      </Text>
+                      {active ? (
+                        <AppIcon
+                          name="checkmark"
+                          size={16}
+                          color={colors.link}
+                        />
+                      ) : null}
+                    </SoftPressable>
+                  );
+                }}
+              />
+            </Pressable>
+          </Pressable>
+        </Modal>
 
         <FlatList
           style={staticStyles.list}
@@ -223,18 +293,26 @@ export function MediaFeedScreen({ navigation }: Props) {
 /** Layout-only — identical across every theme, safe as a static StyleSheet. */
 const staticStyles = StyleSheet.create({
   root: { flex: 1 },
-  chipRow: {
-    paddingHorizontal: 16,
-    gap: 8,
-    alignItems: 'center',
+  filterBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
   },
-  chip: {
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+  filterSheet: {
+    maxHeight: '70%',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    paddingBottom: 20,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   list: { flex: 1, zIndex: 1 },
   listContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
@@ -270,13 +348,27 @@ function mediaFeedStyles(c: ThemeColors) {
       borderBottomColor: 'rgba(255,255,255,0.08)',
       paddingTop: 8,
       paddingBottom: 10,
+      paddingHorizontal: 16,
     },
-    chipActive: {
-      backgroundColor: c.chrome,
-      borderColor: c.chrome,
+    filterSelect: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      gap: 10,
+      minHeight: 42,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      backgroundColor: 'rgba(255,255,255,0.04)',
     },
-    chipText: { color: c.textMuted, fontWeight: '600' as const },
-    chipTextActive: { color: c.chromeInk, fontWeight: '700' as const },
+    filterSelectText: { fontSize: 14, fontWeight: '600' as const, flex: 1 },
+    filterSheetTitle: {
+      fontSize: 16,
+      fontWeight: '800' as const,
+      paddingHorizontal: 16,
+      marginBottom: 8,
+    },
     empty: {
       textAlign: 'center' as const,
       color: c.textMuted,

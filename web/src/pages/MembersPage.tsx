@@ -35,8 +35,7 @@ export function MembersPage() {
           <InviteSharePanel
             referralLink={org.rosterReferralLink}
             orgCode={org.rosterCode}
-            title="Esports Roster Invite"
-            hint="Owner/coach only. Separate from the guild code. Share this roster link (or roster code) — already registered users can join without leaving the platform. They land on the guild + roster as Player."
+            title="Roster invite"
           />
         ) : null}
 

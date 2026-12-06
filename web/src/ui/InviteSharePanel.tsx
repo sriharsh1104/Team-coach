@@ -6,13 +6,14 @@ import { InviteQr } from './InviteQr';
 export function InviteSharePanel({
   referralLink,
   orgCode,
-  title = 'Invite & Referral',
-  hint = 'Share the link or QR. New people join the guild only — owners/coaches add them to the esports roster later.',
+  title = 'Invite',
+  hint,
   inviteCount,
 }: {
   referralLink: string;
   orgCode?: string | null;
   title?: string;
+  /** Optional short note — omit for a clean QR + link card. */
   hint?: string;
   /** Total guild joins attributed to this user's invite link. */
   inviteCount?: number;
@@ -30,8 +31,15 @@ export function InviteSharePanel({
 
   return (
     <div className="panel invite-panel">
-      <h2 className="profile-section-title">{title}</h2>
-      <p className="muted invite-hint">{hint}</p>
+      <div className="invite-panel-head">
+        <h2 className="profile-section-title">{title}</h2>
+        {orgCode ? (
+          <p className="invite-org-code">
+            Code <strong>{orgCode}</strong>
+          </p>
+        ) : null}
+      </div>
+      {hint ? <p className="muted invite-hint">{hint}</p> : null}
       {typeof inviteCount === 'number' ? (
         <p className="invite-count-note">
           Your invites: <strong>{inviteCount}</strong> guild member
@@ -41,12 +49,12 @@ export function InviteSharePanel({
       <div className="invite-layout">
         <InviteQr
           url={shareUrl}
-          label="Scan To Join"
-          size={168}
+          label="Scan to join"
+          size={148}
           fileName={`invite-${orgCode || 'org'}.png`}
         />
         <div className="invite-link-block">
-          <label htmlFor="invite-link">Invite Link</label>
+          <label htmlFor="invite-link">Invite link</label>
           <div className="invite-link-row">
             <input
               id="invite-link"
@@ -62,11 +70,6 @@ export function InviteSharePanel({
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
-          {orgCode ? (
-            <p className="muted invite-org-code">
-              Code: <strong>{orgCode}</strong>
-            </p>
-          ) : null}
         </div>
       </div>
     </div>

@@ -74,6 +74,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     () => new Set(),
   );
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  /** DMs opened via New chat before the first message lands in inbox. */
+  const [startedDmKeys, setStartedDmKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -185,6 +189,38 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       cancelled = true;
     };
   }, [canDirectVoice]);
+
+  const groupChannels = useMemo(
+    () => channels.filter((c) => c.type === 'ORG'),
+    [channels],
+  );
+
+  const dmChannels = useMemo(() => {
+    const fromInbox = channels.filter((c) => c.type === 'DM');
+    const byKey = new Map(fromInbox.map((c) => [c.channelKey, c]));
+    for (const key of startedDmKeys) {
+      if (byKey.has(key)) continue;
+      const mate = teammates.find((t) => t.channelKey === key);
+      if (!mate) continue;
+      byKey.set(key, {
+        channelKey: mate.channelKey,
+        type: 'DM',
+        title: mate.name,
+        peerUserId: mate.userId,
+        peerAvatarUrl: mate.avatarUrl,
+        memberCount: null,
+        unreadCount: 0,
+        lastMessageAt: null,
+        lastPreview: null,
+      });
+    }
+    return [...byKey.values()];
+  }, [channels, startedDmKeys, teammates]);
+
+  const newChatCandidates = useMemo(() => {
+    const open = new Set(dmChannels.map((d) => d.channelKey));
+    return teammates.filter((t) => !open.has(t.channelKey));
+  }, [teammates, dmChannels]);
 
   const mentionables = useMemo(() => {
     const key = activeKey ?? (variant === 'guild' ? 'guild' : 'org');
@@ -354,6 +390,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   }, [messages?.length ?? 0, searchQuery]);
 
   function openChannel(channelKey: string) {
+    setActiveKey(channelKey);
+  }
+
+  function startDirectChat(channelKey: string) {
+    setStartedDmKeys((prev) => {
+      if (prev.has(channelKey)) return prev;
+      const next = new Set(prev);
+      next.add(channelKey);
+      return next;
+    });
     setActiveKey(channelKey);
     setSearchOpen(false);
     setShowEmoji(false);
@@ -568,7 +614,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           <div className="chat-inbox">
             <h2>Chats</h2>
             <div className="list">
-              {channels.map((ch) => (
+              {groupChannels.map((ch) => (
                 <button
                   key={ch.channelKey}
                   type="button"
@@ -587,26 +633,60 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 </button>
               ))}
             </div>
-            <h2 style={{ marginTop: 18 }}>Direct</h2>
+            <div className="chat-direct-head">
+              <h2>Direct</h2>
+              {newChatCandidates.length > 0 ? (
+                <div className="field chat-new-dm-field">
+                  <label htmlFor="chat-new-dm" className="sr-only">
+                    New chat
+                  </label>
+                  <select
+                    id="chat-new-dm"
+                    className="brand-select"
+                    value=""
+                    onChange={(e) => {
+                      const key = e.target.value;
+                      if (key) startDirectChat(key);
+                      e.target.value = '';
+                    }}
+                  >
+                    <option value="" disabled>
+                      New chat…
+                    </option>
+                    {newChatCandidates.map((t) => (
+                      <option key={t.userId} value={t.channelKey}>
+                        {t.name}
+                        {t.inGameName ? ` (@${t.inGameName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
             <div className="list">
-              {teammates.length === 0 ? (
-                <p className="muted">No teammates yet.</p>
+              {dmChannels.length === 0 ? (
+                <p className="muted">
+                  {teammates.length === 0
+                    ? 'No teammates yet.'
+                    : 'Pick someone under New chat to start messaging.'}
+                </p>
               ) : (
-                teammates.map((t) => (
+                dmChannels.map((ch) => (
                   <button
-                    key={t.userId}
+                    key={ch.channelKey}
                     type="button"
                     className={`list-row${
-                      activeKey === t.channelKey ? ' is-active' : ''
+                      activeKey === ch.channelKey ? ' is-active' : ''
                     }`}
-                    onClick={() => openChannel(t.channelKey)}
+                    onClick={() => openChannel(ch.channelKey)}
                   >
                     <div>
-                      <strong>{t.name}</strong>
-                      <span>
-                        {t.inGameName ? `@${t.inGameName}` : 'Direct message'}
-                      </span>
+                      <strong>{ch.title}</strong>
+                      <span>{ch.lastPreview ?? 'No messages yet'}</span>
                     </div>
+                    {ch.unreadCount > 0 ? (
+                      <span className="badge">{ch.unreadCount}</span>
+                    ) : null}
                   </button>
                 ))
               )}

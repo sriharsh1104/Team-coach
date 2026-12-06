@@ -460,7 +460,7 @@ function GuildHome() {
           <InviteSharePanel
             referralLink={detail.referralLink}
             orgCode={detail.orgCode}
-            title="Invite & Referral"
+            title="Guild invite"
             inviteCount={detail.myInviteCount}
           />
         ) : null}
