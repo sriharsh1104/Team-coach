@@ -25,6 +25,16 @@ export function upsertGameProfile(input: {
     .then((res) => res.data);
 }
 
+export function setGameProfileVisibility(input: {
+  game: GameId;
+  showNameToMembers?: boolean;
+  showUidToMembers?: boolean;
+}) {
+  return apiClient
+    .patch<Profile>('/users/me/game-profiles/visibility', input)
+    .then((res) => res.data);
+}
+
 export function addDevice(name: string, model: string) {
   return apiClient
     .post<Device>('/users/me/devices', { name, model })

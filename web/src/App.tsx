@@ -24,9 +24,13 @@ import {
 import { PlayerStatsPage } from './pages/stats/PlayerStatsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { RuleBookPage } from './pages/RuleBookPage';
-import { SecurityPage } from './pages/SecurityPage';
 import { StatsPage } from './pages/StatsPage';
 import { SocialHandlesPage } from './pages/SocialHandlesPage';
+import { AboutPage } from './pages/settings/AboutPage';
+import { AccountSettingsPage } from './pages/settings/AccountSettingsPage';
+import { HelpSupportPage } from './pages/settings/HelpSupportPage';
+import { PermissionsPage } from './pages/settings/PermissionsPage';
+import { SettingsPage } from './pages/settings/SettingsPage';
 import { TwoFactorPage } from './pages/TwoFactorPage';
 import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage';
 import { InviteJoinPage } from './pages/InviteJoinPage';
@@ -262,7 +266,47 @@ export default function App() {
           path="/settings"
           element={
             <RequireProfileComplete>
-              <SecurityPage />
+              <SettingsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/settings/account"
+          element={
+            <RequireProfileComplete>
+              <AccountSettingsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/settings/account/:section"
+          element={
+            <RequireProfileComplete>
+              <AccountSettingsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/settings/permissions"
+          element={
+            <RequireProfileComplete>
+              <PermissionsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/settings/help"
+          element={
+            <RequireProfileComplete>
+              <HelpSupportPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/settings/about"
+          element={
+            <RequireProfileComplete>
+              <AboutPage />
             </RequireProfileComplete>
           }
         />

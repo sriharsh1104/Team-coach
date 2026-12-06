@@ -111,6 +111,7 @@ export function AppShell() {
     : [];
 
   const accountItems: NavItem[] = [
+    { to: '/settings', label: 'Settings', end: true },
     { to: '/profile', label: 'Profile', end: true },
     { to: '/profile?tab=social', label: 'My Social Handles' },
   ];
@@ -208,10 +209,22 @@ export function AppShell() {
           split
           collapsedByDefault={false}
           pathActive={
+            path.startsWith('/settings') ||
             path === '/profile' ||
             pathMatchesSection(path, search, accountItems)
           }
         >
+          <NavLink
+            to="/settings"
+            viewTransition
+            className={() =>
+              `nav-item${
+                location.pathname.startsWith('/settings') ? ' active' : ''
+              }`
+            }
+          >
+            Settings
+          </NavLink>
           <NavLink
             to="/profile"
             end

@@ -100,7 +100,7 @@ export function TwoFactorSetupPage() {
                 >
                   Continue
                 </button>
-                <Link className="btn btn-ghost" to="/settings">
+                <Link className="btn btn-ghost" to="/settings/account/twoFactor">
                   Cancel
                 </Link>
               </div>
@@ -143,7 +143,7 @@ export function TwoFactorSetupPage() {
               type="button"
               className="btn btn-primary"
               style={{ width: 'auto', marginTop: 16 }}
-              onClick={() => navigate('/settings')}
+              onClick={() => navigate('/settings/account/twoFactor')}
             >
               I&apos;ve saved these codes
             </button>
@@ -196,7 +196,7 @@ export function TwoFactorSetupPage() {
               >
                 Enable 2FA
               </button>
-              <Link className="btn btn-ghost" to="/settings">
+              <Link className="btn btn-ghost" to="/settings/account/twoFactor">
                 Cancel
               </Link>
             </div>
