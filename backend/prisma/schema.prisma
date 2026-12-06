@@ -402,6 +402,8 @@ model OrgAchievement {
   standing           String
   // Optional points-table screenshot (Cloudinary / local fileKey).
   pointsTableFileKey String?
+  // Stats → Tournament schedule event this trophy was imported from.
+  sourceScrimEventId String?  @unique
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

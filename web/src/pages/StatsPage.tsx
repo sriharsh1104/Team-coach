@@ -1,10 +1,8 @@
+import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { STAT_MODES, StatMode } from '../api/types';
-import { BookStage, useBookTabs } from '../ui/BookTabs';
 import { GrindPanel } from './stats/GrindPanel';
 import { SchedulePanel } from './stats/SchedulePanel';
-
-const MODE_IDS = STAT_MODES.map((item) => item.mode);
 
 function isGrind(mode: string) {
   return mode === 'BR' || mode === 'CS';
@@ -13,7 +11,7 @@ function isGrind(mode: string) {
 export function StatsPage() {
   const { org } = useAuth();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
-  const { tab: mode, openTab, turn } = useBookTabs(MODE_IDS, 'BR');
+  const [mode, setMode] = useState<StatMode>('BR');
 
   const hint = isGrind(mode)
     ? `${mode} grind — upload Free Fire scoreboards. Gemini Flash OCR matches teammates for the leaderboard.`
@@ -41,7 +39,7 @@ export function StatsPage() {
                 role="tab"
                 aria-selected={active}
                 className={`stats-mode-chip${active ? ' active' : ''}`}
-                onClick={() => openTab(item.mode)}
+                onClick={() => setMode(item.mode)}
                 aria-pressed={active}
               >
                 {item.label}
@@ -50,20 +48,18 @@ export function StatsPage() {
           })}
         </nav>
 
-        <BookStage tab={mode} turn={turn} className="stats-book-stage">
-          {(active) =>
-            isGrind(active) ? (
-              <GrindPanel
-                mode={active as Extract<StatMode, 'BR' | 'CS'>}
-                isReviewer={isReviewer}
-              />
-            ) : (
-              <SchedulePanel
-                eventType={active === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM'}
-              />
-            )
-          }
-        </BookStage>
+        {isGrind(mode) ? (
+          <GrindPanel
+            key={mode}
+            mode={mode as Extract<StatMode, 'BR' | 'CS'>}
+            isReviewer={isReviewer}
+          />
+        ) : (
+          <SchedulePanel
+            key={mode}
+            eventType={mode === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM'}
+          />
+        )}
       </div>
     </>
   );

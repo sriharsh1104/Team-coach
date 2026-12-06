@@ -124,12 +124,28 @@ export function removeFromRoster(targetUserId: string) {
     .then((res) => res.data);
 }
 
+export type AchievementCandidate = {
+  scrimEventId: string;
+  name: string;
+  date: string;
+  standing: string;
+  roundNumber: number;
+  platform: string | null;
+};
+
+export function listAchievementCandidates() {
+  return apiClient
+    .get<AchievementCandidate[]>('/orgs/guild/achievements/candidates')
+    .then((res) => res.data);
+}
+
 export function createGuildAchievement(input: {
   name: string;
   date: string;
   standing: string;
   grandFinalLink?: string;
   pointsTable?: File;
+  sourceScrimEventId?: string;
 }) {
   const form = new FormData();
   form.append('name', input.name);
@@ -137,6 +153,9 @@ export function createGuildAchievement(input: {
   form.append('standing', input.standing);
   if (input.grandFinalLink) form.append('grandFinalLink', input.grandFinalLink);
   if (input.pointsTable) form.append('pointsTable', input.pointsTable);
+  if (input.sourceScrimEventId) {
+    form.append('sourceScrimEventId', input.sourceScrimEventId);
+  }
   return apiClient
     .post<GuildAchievement>('/orgs/guild/achievements', form, {
       timeout: 120_000,

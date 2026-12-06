@@ -908,6 +908,58 @@ export class OrgService {
     return orgSocialHandles(org);
   }
 
+  /**
+   * Tournament schedule entries that finished with QUALIFIED on the last
+   * round (grand-final path) and are not yet linked to an achievement —
+   * for one-tap import on the Achievements screen.
+   */
+  async listAchievementCandidates(currentUserId: string) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) {
+      throw new NotFoundException('You are not part of an org yet');
+    }
+
+    const [events, used] = await Promise.all([
+      this.prisma.scrimEvent.findMany({
+        where: { orgId: current.orgId, type: 'TOURNAMENT' },
+        include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+        orderBy: { scheduledAt: 'desc' },
+      }),
+      this.prisma.orgAchievement.findMany({
+        where: {
+          orgId: current.orgId,
+          sourceScrimEventId: { not: null },
+        },
+        select: { sourceScrimEventId: true },
+      }),
+    ]);
+
+    const usedIds = new Set(
+      used
+        .map((a) => a.sourceScrimEventId)
+        .filter((id): id is string => !!id),
+    );
+
+    return events
+      .map((event) => {
+        const last = event.rounds[event.rounds.length - 1];
+        if (!last || last.result !== 'QUALIFIED') return null;
+        if (usedIds.has(event.id)) return null;
+        const playedAt = last.scheduledAt;
+        return {
+          scrimEventId: event.id,
+          name: event.title,
+          date: playedAt.toISOString().slice(0, 10),
+          standing: 'Champion',
+          roundNumber: last.roundNumber,
+          platform: event.platform,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row != null);
+  }
+
   async createAchievement(
     currentUserId: string,
     dto: CreateAchievementDto,
@@ -924,6 +976,37 @@ export class OrgService {
         'Only the org owner can add guild achievements',
       );
     }
+
+    let sourceScrimEventId: string | null = null;
+    if (dto.sourceScrimEventId?.trim()) {
+      const event = await this.prisma.scrimEvent.findFirst({
+        where: {
+          id: dto.sourceScrimEventId.trim(),
+          orgId: current.orgId,
+          type: 'TOURNAMENT',
+        },
+        include: { rounds: { orderBy: { roundNumber: 'asc' } } },
+      });
+      if (!event) {
+        throw new BadRequestException('Tournament schedule entry not found');
+      }
+      const last = event.rounds[event.rounds.length - 1];
+      if (!last || last.result !== 'QUALIFIED') {
+        throw new BadRequestException(
+          'Only tournaments that finished Qualified can be imported',
+        );
+      }
+      const already = await this.prisma.orgAchievement.findFirst({
+        where: { sourceScrimEventId: event.id },
+      });
+      if (already) {
+        throw new BadRequestException(
+          'That tournament is already on the achievements shelf',
+        );
+      }
+      sourceScrimEventId = event.id;
+    }
+
     let pointsTableFileKey: string | null = null;
     if (pointsTable) {
       if (!pointsTable.mimetype.startsWith('image/')) {
@@ -944,6 +1027,7 @@ export class OrgService {
           grandFinalLink: normalizeOptionalUrl(dto.grandFinalLink),
           standing: dto.standing.trim(),
           pointsTableFileKey,
+          sourceScrimEventId,
         },
       });
       return this.serializeAchievement(row, currentUserId);

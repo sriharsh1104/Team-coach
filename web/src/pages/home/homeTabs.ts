@@ -1,7 +1,6 @@
 export type HomeTabId =
   | 'home'
   | 'tournaments'
-  | 'records'
   | 'players'
   | 'guild';
 
@@ -11,7 +10,6 @@ export type HomeTabId =
 export const TAB_PATHS: Record<HomeTabId, string> = {
   home: '/',
   tournaments: '/tournaments',
-  records: '/records',
   players: '/roster',
   guild: '/signin',
 };
@@ -19,7 +17,6 @@ export const TAB_PATHS: Record<HomeTabId, string> = {
 export const HOME_TABS: Array<{ id: HomeTabId; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'tournaments', label: 'What We Provide' },
-  { id: 'records', label: 'Record' },
   { id: 'players', label: 'Roster' },
   { id: 'guild', label: 'Guild' },
 ];

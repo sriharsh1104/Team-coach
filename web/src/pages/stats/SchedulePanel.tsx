@@ -1,9 +1,16 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as scrimsApi from '../../api/scrims';
 import { uploadMediaFile } from '../../api/media';
+import {
+  CacheKeys,
+  cacheGet,
+  cacheInvalidate,
+  cacheSet,
+} from '../../api/queryCache';
 import * as statsApi from '../../api/stats';
 import { useAuth } from '../../auth/AuthContext';
 import {
+  ModeHistoryEntry,
   ScrimEvent,
   ScrimEventType,
   ScrimRoundResult,
@@ -13,6 +20,19 @@ import {
 import { SesLoader } from '../../ui/SesLoader';
 import { ExtractionReviewModal } from './ExtractionReviewModal';
 import { IconButton } from '../../ui/IconButton';
+
+type ScheduleTab = 'upcoming' | 'past' | 'results';
+
+function lastRelevantDate(event: ScrimEvent): number {
+  const last = event.rounds[event.rounds.length - 1];
+  return new Date(last ? last.scheduledAt : event.scheduledAt).getTime();
+}
+
+function isHistorical(event: ScrimEvent): boolean {
+  const last = event.rounds[event.rounds.length - 1];
+  if (last?.result === 'ELIMINATED') return true;
+  return lastRelevantDate(event) < Date.now();
+}
 
 type RoundDraft = {
   roundNumber: number;
@@ -101,18 +121,51 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState('');
   const [notes, setNotes] = useState('');
-  const [remind30, setRemind30] = useState(true);
+  const [remind30, setRemind30] = useState(false);
   const [remind10, setRemind10] = useState(true);
   const [rounds, setRounds] = useState<RoundDraft[]>(emptyRounds);
+  const [scheduleTab, setScheduleTab] = useState<ScheduleTab>('upcoming');
+  const [resultHistory, setResultHistory] = useState<ModeHistoryEntry[]>([]);
+  const [extractions, setExtractions] = useState<StatExtraction[]>([]);
 
-  async function reload() {
-    const data = await scrimsApi.listScrims();
-    setItems(data);
-  }
+  const mode: StatMode = tab === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM';
+  const cacheKey = CacheKeys.scrimsList(tab);
+
+  const reload = useCallback(async (opts?: { force?: boolean }) => {
+    if (!opts?.force) {
+      const cached = cacheGet<{
+        events: ScrimEvent[];
+        history: ModeHistoryEntry[];
+        extractions: StatExtraction[];
+      }>(cacheKey);
+      if (cached) {
+        setItems(cached.events);
+        setResultHistory(cached.history);
+        setExtractions(cached.extractions);
+        return;
+      }
+    }
+    const [data, history, extractionList] = await Promise.all([
+      scrimsApi.listScrims(),
+      statsApi
+        .getModeHistory(mode)
+        .catch(() => ({ entries: [] as ModeHistoryEntry[] })),
+      statsApi.listExtractions(mode).catch(() => [] as StatExtraction[]),
+    ]);
+    const filtered = data.filter((e) => e.type === tab);
+    cacheSet(cacheKey, {
+      events: filtered,
+      history: history.entries,
+      extractions: extractionList,
+    });
+    setItems(filtered);
+    setResultHistory(history.entries);
+    setExtractions(extractionList);
+  }, [cacheKey, mode, tab]);
 
   useEffect(() => {
     reload().catch(() => setListError('Could not load scrims / tournaments'));
-  }, []);
+  }, [reload]);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -123,10 +176,21 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [modalOpen, busy]);
 
-  const filtered = useMemo(
-    () => items.filter((e) => e.type === tab),
-    [items, tab],
+  const upcoming = useMemo(
+    () =>
+      items
+        .filter((e) => !isHistorical(e))
+        .sort((a, b) => lastRelevantDate(a) - lastRelevantDate(b)),
+    [items],
   );
+  const past = useMemo(
+    () =>
+      items
+        .filter(isHistorical)
+        .sort((a, b) => lastRelevantDate(b) - lastRelevantDate(a)),
+    [items],
+  );
+  const listRows = scheduleTab === 'upcoming' ? upcoming : past;
 
   const typeLabel = tab === 'TOURNAMENT' ? 'Tournament' : 'Scrim';
 
@@ -136,7 +200,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
     setTitle('');
     setPlatform('');
     setNotes('');
-    setRemind30(true);
+    setRemind30(false);
     setRemind10(true);
     setRounds(emptyRounds());
     setError(null);
@@ -253,7 +317,8 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
       } else {
         await scrimsApi.createScrim(input);
       }
-      await reload();
+      cacheInvalidate(cacheKey);
+      await reload({ force: true });
       setModalOpen(false);
       setEditing(null);
     } catch (err: unknown) {
@@ -277,7 +342,8 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
     setBusy(true);
     try {
       await scrimsApi.deleteScrim(event.id);
-      await reload();
+      cacheInvalidate(cacheKey);
+      await reload({ force: true });
       if (editing?.id === event.id) {
         setModalOpen(false);
         setEditing(null);
@@ -305,6 +371,8 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
         mediaPostIds: [post.id],
         scrimEventId: event.id,
       });
+      cacheInvalidate(cacheKey);
+      await reload({ force: true });
       if (created[0]) setReviewing(created[0]);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })
@@ -341,22 +409,92 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
       />
       {listError ? <p className="error">{listError}</p> : null}
       <div className="panel stats-schedule-panel">
-          <div className="records-panel-head">
-            <h3 style={{ margin: 0 }}>
-              {typeLabel} schedule
-              <span className="muted" style={{ marginLeft: 8, fontWeight: 500 }}>
-                ({filtered.length})
-              </span>
-            </h3>
-            <button
-              type="button"
-              className="btn btn-primary topbar-add-btn"
-              onClick={openCreate}
-            >
-              + Add {typeLabel}
-            </button>
-          </div>
+        <div className="records-panel-head">
+          <h3 style={{ margin: 0 }}>
+            {typeLabel} schedule
+            <span className="muted" style={{ marginLeft: 8, fontWeight: 500 }}>
+              ({items.length})
+            </span>
+          </h3>
+          <button
+            type="button"
+            className="btn btn-primary topbar-add-btn"
+            onClick={openCreate}
+          >
+            + Add {typeLabel}
+          </button>
+        </div>
 
+        <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+          Add {typeLabel.toLowerCase()} date/time, then upload that match&apos;s
+          scoreboard — same flow as mobile.
+        </p>
+
+        <nav className="stats-subtabs" aria-label="Schedule view" role="tablist">
+          {(
+            [
+              ['upcoming', 'Upcoming'],
+              ['past', 'Past'],
+              ['results', 'Results'],
+            ] as const
+          ).map(([id, text]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={scheduleTab === id}
+              className={`stats-subtab${scheduleTab === id ? ' active' : ''}`}
+              onClick={() => setScheduleTab(id)}
+            >
+              {text}
+            </button>
+          ))}
+        </nav>
+
+        {scheduleTab === 'results' ? (
+          <div className="record-table-wrap" style={{ marginTop: 8 }}>
+            <table className="record-table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Player</th>
+                  <th className="points-col">K</th>
+                  <th className="points-col">D</th>
+                  <th className="points-col">A</th>
+                  <th className="points-col">DMG</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resultHistory.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>
+                      {new Date(entry.recordedAt).toLocaleString(undefined, {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </td>
+                    <td>
+                      <strong>{entry.name}</strong>
+                    </td>
+                    <td className="points-col">{entry.kills}</td>
+                    <td className="points-col">{entry.deaths}</td>
+                    <td className="points-col">{entry.assists}</td>
+                    <td className="points-col">{entry.damage}</td>
+                  </tr>
+                ))}
+                {resultHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      No {typeLabel.toLowerCase()} results yet.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        ) : (
           <div className="record-table-wrap" style={{ marginTop: 8 }}>
             <table className="record-table">
               <thead>
@@ -371,7 +509,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((event, index) => {
+                {listRows.map((event, index) => {
                   const lastRound =
                     event.rounds?.[event.rounds.length - 1] ?? null;
                   const when = lastRound?.scheduledAt ?? event.scheduledAt;
@@ -379,6 +517,11 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                     event.type === 'TOURNAMENT' && lastRound
                       ? lastRound.result
                       : 'PENDING';
+                  const linked = extractions.find(
+                    (ex) =>
+                      ex.scrimEventId === event.id &&
+                      (ex.status === 'CONFIRMED' || ex.status === 'PENDING'),
+                  );
                   return (
                     <tr key={event.id}>
                       <td className="record-sno">{index + 1}</td>
@@ -388,6 +531,14 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                           <span className="record-note">
                             {event.rounds.length} round
                             {event.rounds.length === 1 ? '' : 's'}
+                          </span>
+                        ) : null}
+                        {linked ? (
+                          <span className="record-note">
+                            Result saved
+                            {linked.status === 'PENDING'
+                              ? ' · review pending'
+                              : ''}
                           </span>
                         ) : null}
                       </td>
@@ -438,18 +589,20 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                     </tr>
                   );
                 })}
-                {filtered.length === 0 ? (
+                {listRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="muted">
-                      No {typeLabel.toLowerCase()}s yet. Tap Add {typeLabel} to
-                      schedule one.
+                      {scheduleTab === 'upcoming'
+                        ? `No upcoming ${typeLabel.toLowerCase()}s. Tap Add ${typeLabel}.`
+                        : `No past ${typeLabel.toLowerCase()}s yet.`}
                     </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
           </div>
-        </div>
+        )}
+      </div>
 
       {reviewing ? (
         <ExtractionReviewModal
@@ -537,7 +690,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                       checked={remind30}
                       onChange={(e) => setRemind30(e.target.checked)}
                     />
-                    30 minutes before
+                    30 minutes before (optional)
                   </label>
                   <label className="scrim-check">
                     <input
@@ -545,7 +698,7 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                       checked={remind10}
                       onChange={(e) => setRemind10(e.target.checked)}
                     />
-                    10 minutes before
+                    15 minutes before (default)
                   </label>
                 </div>
               </div>

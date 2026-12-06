@@ -21,7 +21,6 @@ const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/voice', label: 'Team Voice' },
   { to: '/app/members', label: 'Roster' },
   { to: '/app/media', label: 'Media' },
-  { to: '/app/tournament-records', label: 'Records' },
   { to: '/app/stats', label: 'Stats' },
   { to: '/app/maps', label: 'Maps' },
   { to: '/app/points-table', label: 'Points Table' },
@@ -36,7 +35,6 @@ function NavItems({ items }: { items: NavItem[] }) {
           key={item.to}
           to={item.to}
           end={item.end}
-          viewTransition
           className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
         >
           {item.label}

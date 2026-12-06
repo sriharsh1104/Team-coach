@@ -43,7 +43,7 @@ export function AddEditScrimScreen({ navigation, route }: Props) {
   const [title, setTitle] = useState(existing?.title ?? '');
   const [platform, setPlatform] = useState(existing?.platform ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
-  const [remind30, setRemind30] = useState(existing?.remind30 ?? true);
+  const [remind30, setRemind30] = useState(existing?.remind30 ?? false);
   const [remind10, setRemind10] = useState(existing?.remind10 ?? true);
   const [rounds, setRounds] = useState<RoundDraft[]>(() => {
     const promptNext = route.params?.promptNextRound === true;
@@ -217,14 +217,14 @@ export function AddEditScrimScreen({ navigation, route }: Props) {
           onPress={() => setRemind30((v) => !v)}
         >
           <Text style={styles.checkMark}>{remind30 ? '✓' : '○'}</Text>
-          <Text style={styles.checkText}>30 Minutes Before</Text>
+          <Text style={styles.checkText}>30 Minutes Before (optional)</Text>
         </Pressable>
         <Pressable
           style={[styles.checkRow, remind10 && styles.checkRowOn]}
           onPress={() => setRemind10((v) => !v)}
         >
           <Text style={styles.checkMark}>{remind10 ? '✓' : '○'}</Text>
-          <Text style={styles.checkText}>10 Minutes Before</Text>
+          <Text style={styles.checkText}>15 Minutes Before (default)</Text>
         </Pressable>
 
         {type === 'SCRIM' ? (

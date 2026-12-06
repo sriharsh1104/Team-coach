@@ -30,7 +30,7 @@ export class ScrimsService {
         scheduledAt: new Date(dto.scheduledAt),
         platform: dto.platform,
         notes: dto.notes,
-        remind30: dto.remind30 ?? true,
+        remind30: dto.remind30 ?? false,
         remind10: dto.remind10 ?? true,
         rounds: {
           create: rounds.map((r) => ({

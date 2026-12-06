@@ -18,8 +18,9 @@ const TICK_MS = 60_000;
 const WINDOW_MS = 60_000; // fire once inside the matching minute window
 
 /**
- * Every minute, find rounds whose start is ~30m or ~10m away, push the org,
+ * Every minute, find rounds whose start is ~30m or ~15m away, push the org,
  * and auto-post the same line into Team Chat.
+ * `remind10` DB flag means the 15-minute reminder (kept for schema compat).
  */
 @Injectable()
 export class ScrimsReminderService implements OnModuleInit, OnModuleDestroy {
@@ -51,7 +52,7 @@ export class ScrimsReminderService implements OnModuleInit, OnModuleDestroy {
   private async tick() {
     const now = Date.now();
     await this.fireForOffset(now, 30, 'remind30');
-    await this.fireForOffset(now, 10, 'remind10');
+    await this.fireForOffset(now, 15, 'remind10');
   }
 
   private async fireForOffset(

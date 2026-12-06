@@ -273,6 +273,11 @@ export class OrgController {
     return this.orgService.updateSocialHandles(user.userId, dto);
   }
 
+  @Get('guild/achievements/candidates')
+  listAchievementCandidates(@CurrentUser() user: { userId: string }) {
+    return this.orgService.listAchievementCandidates(user.userId);
+  }
+
   @Post('guild/achievements')
   @UseInterceptors(
     FileInterceptor('pointsTable', mediaFileInterceptorOptions(8 * 1024 * 1024)),

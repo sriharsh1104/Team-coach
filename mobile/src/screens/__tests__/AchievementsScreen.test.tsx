@@ -18,6 +18,7 @@ const detail = {
   myInviteCount: 0,
   myGuildRole: 'LEADER',
   onRoster: true,
+  isOwner: true,
   canManageRoster: true,
   achievements: [
     {
@@ -45,6 +46,7 @@ describe('AchievementsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedOrgApi.getMyGuild.mockResolvedValue(detail as any);
+    mockedOrgApi.listAchievementCandidates.mockResolvedValue([]);
   });
 
   it('lists grand finals and shows the owner add form', async () => {
@@ -54,9 +56,10 @@ describe('AchievementsScreen', () => {
     expect(screen.getByLabelText('Add achievement')).toBeTruthy();
   });
 
-  it('hides the add form when the viewer cannot manage the roster', async () => {
+  it('hides the add form when the viewer is not the owner', async () => {
     mockedOrgApi.getMyGuild.mockResolvedValue({
       ...detail,
+      isOwner: false,
       canManageRoster: false,
     } as any);
     renderScreen();

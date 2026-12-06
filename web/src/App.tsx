@@ -11,7 +11,6 @@ import { GuildSpacePage } from './pages/guild/GuildSpacePage';
 import { HomePage } from './pages/HomePage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { ManageTournamentRecordsPage } from './pages/ManageTournamentRecordsPage';
 import { MapsPage } from './pages/MapsPage';
 import { MediaFeedPage } from './pages/MediaFeedPage';
 import { MemberProfilePage } from './pages/MemberProfilePage';
@@ -45,7 +44,7 @@ import { SesLoader } from './ui/SesLoader';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isLoading, user } = useAuth();
-  if (isLoading) return <SesLoader label="Loading" />;
+  if (isLoading) return <SesLoader label="Loading" fullscreen />;
   // Login/signup live on the home page's Guild tab now — no standalone
   // /login page to send people to.
   if (!user) return <Navigate to="/signin" replace />;
@@ -67,7 +66,7 @@ function RequireProfileComplete({ children }: { children: React.ReactNode }) {
  */
 function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { isLoading, user } = useAuth();
-  if (isLoading) return <SesLoader label="Loading" />;
+  if (isLoading) return <SesLoader label="Loading" fullscreen />;
   if (!user?.isPlatformAdmin) return <Navigate to="/app" replace />;
   return children;
 }
@@ -87,7 +86,7 @@ function GuildTools() {
 
 function PublicOnly({ children }: { children: React.ReactNode }) {
   const { isLoading, user, org } = useAuth();
-  if (isLoading) return <SesLoader label="Loading" />;
+  if (isLoading) return <SesLoader label="Loading" fullscreen />;
   if (user) {
     return <Navigate to={postAuthPath(user, org)} replace />;
   }
@@ -102,7 +101,7 @@ export default function App() {
           TAB_PATHS in home/homeTabs.ts) so refresh/back-button/deep-links
           land on that tab instead of resetting to Home. */}
       <Route path="/tournaments" element={<HomePage />} />
-      <Route path="/records" element={<HomePage />} />
+      <Route path="/records" element={<Navigate to="/" replace />} />
       <Route path="/roster" element={<HomePage />} />
       <Route path="/signin" element={<HomePage />} />
 
@@ -299,7 +298,7 @@ export default function App() {
           <Route path="profile" element={<Navigate to="/profile" replace />} />
           <Route
             path="tournament-records"
-            element={<ManageTournamentRecordsPage />}
+            element={<Navigate to="/app/stats" replace />}
           />
           <Route path="stats" element={<StatsPage />} />
           <Route path="stats/players/:userId" element={<PlayerStatsPage />} />

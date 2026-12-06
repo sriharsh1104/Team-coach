@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -12,6 +12,7 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as ImagePicker from 'expo-image-picker';
 import * as orgApi from '../api/org';
+import type { AchievementCandidate } from '../api/org';
 import { GuildAchievement } from '../api/types';
 import { resolveMediaUrl } from '../api/client';
 import { ThemeColors } from '../theme';
@@ -78,9 +79,32 @@ export function GuildAchievementsPanel({
   const [standing, setStanding] = useState('');
   const [link, setLink] = useState('');
   const [pointsTable, setPointsTable] = useState<PickedTable | null>(null);
+  const [sourceScrimEventId, setSourceScrimEventId] = useState<string | null>(
+    null,
+  );
+  const [candidates, setCandidates] = useState<AchievementCandidate[]>([]);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const dateValue = useMemo(() => parseIsoDate(date), [date]);
+
+  useEffect(() => {
+    if (!canManage) {
+      setCandidates([]);
+      return;
+    }
+    let cancelled = false;
+    orgApi
+      .listAchievementCandidates()
+      .then((list) => {
+        if (!cancelled) setCandidates(list);
+      })
+      .catch(() => {
+        if (!cancelled) setCandidates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage, achievements.length]);
 
   const canSubmit =
     name.trim().length >= 2 &&
@@ -110,6 +134,13 @@ export function GuildAchievementsPanel({
     });
   };
 
+  const pickCandidate = (c: AchievementCandidate) => {
+    setSourceScrimEventId(c.scrimEventId);
+    setName(c.name);
+    setDate(c.date);
+    setStanding(c.standing);
+  };
+
   const onAdd = async () => {
     if (!canSubmit) return;
     setSaving(true);
@@ -120,12 +151,14 @@ export function GuildAchievementsPanel({
         standing: standing.trim(),
         ...(link.trim() ? { grandFinalLink: link.trim() } : {}),
         ...(pointsTable ? { pointsTable } : {}),
+        ...(sourceScrimEventId ? { sourceScrimEventId } : {}),
       });
       setName('');
       setDate(todayIso());
       setStanding('');
       setLink('');
       setPointsTable(null);
+      setSourceScrimEventId(null);
       emitToast('Achievement added');
       onChanged();
     } catch (err) {
@@ -164,7 +197,58 @@ export function GuildAchievementsPanel({
 
       {canManage ? (
         <View style={staticStyles.form}>
-          <Text style={styles.formTitle}>Add achievement</Text>
+          {candidates.length > 0 ? (
+            <View style={staticStyles.candidates}>
+              <Text style={styles.formTitle}>Add from tournament wins</Text>
+              <Text style={styles.hint}>
+                Stats → Tournament entries that finished Qualified. Tap to
+                prefill, then save.
+              </Text>
+              {candidates.map((c) => {
+                const selected = sourceScrimEventId === c.scrimEventId;
+                return (
+                  <SoftPressable
+                    key={c.scrimEventId}
+                    style={[
+                      styles.candidateRow,
+                      {
+                        borderColor: selected ? colors.chrome : colors.border,
+                        backgroundColor: colors.surface,
+                      },
+                    ]}
+                    onPress={() => pickCandidate(c)}
+                    pressScale={0.98}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.candidateTitle, { color: colors.text }]}>
+                        {c.name}
+                      </Text>
+                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                        {formatDisplayDate(c.date)} · R{c.roundNumber} ·{' '}
+                        {c.standing}
+                      </Text>
+                    </View>
+                    <Text style={{ color: colors.link, fontSize: 12 }}>
+                      {selected ? 'Selected' : 'Use'}
+                    </Text>
+                  </SoftPressable>
+                );
+              })}
+            </View>
+          ) : null}
+          <Text style={styles.formTitle}>
+            {sourceScrimEventId ? 'Confirm imported achievement' : 'Add achievement'}
+          </Text>
+          {sourceScrimEventId ? (
+            <SoftPressable
+              onPress={() => setSourceScrimEventId(null)}
+              pressScale={0.98}
+            >
+              <Text style={{ color: colors.link, fontSize: 13, marginBottom: 8 }}>
+                Clear import
+              </Text>
+            </SoftPressable>
+          ) : null}
           <TextInput
             style={[
               styles.input,
@@ -385,6 +469,7 @@ export function GuildAchievementsPanel({
 const staticStyles = StyleSheet.create({
   wrap: { paddingBottom: 8 },
   form: { gap: 8, marginBottom: 16 },
+  candidates: { gap: 8, marginBottom: 8 },
   rowMain: { flex: 1, minWidth: 0, gap: 2 },
   preview: {
     width: '100%',
@@ -424,6 +509,16 @@ function panelStyles(c: ThemeColors) {
       fontSize: 14,
       marginBottom: 2,
     },
+    candidateRow: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 10,
+      borderWidth: 1,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    candidateTitle: { fontWeight: '700' as const, fontSize: 14 },
     input: {
       borderWidth: 1,
       borderRadius: 10,

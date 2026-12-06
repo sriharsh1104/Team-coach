@@ -33,4 +33,10 @@ export class CreateAchievementDto {
   @MinLength(1)
   @MaxLength(40)
   standing: string;
+
+  /** Optional Stats → Tournament schedule event this was imported from. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  sourceScrimEventId?: string;
 }

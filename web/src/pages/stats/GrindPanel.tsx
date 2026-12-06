@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { uploadMediaFile } from '../../api/media';
+import {
+  CacheKeys,
+  cacheGet,
+  cacheInvalidate,
+  cacheSet,
+  hasFreshEnough,
+} from '../../api/queryCache';
 import * as statsApi from '../../api/stats';
 import {
   LeaderboardRow,
@@ -8,12 +15,17 @@ import {
   StatExtraction,
   StatMode,
 } from '../../api/types';
-import { BookStage, useBookTabs } from '../../ui/BookTabs';
 import { SesLoader } from '../../ui/SesLoader';
 import { ExtractionReviewModal } from './ExtractionReviewModal';
 import { IconButton } from '../../ui/IconButton';
 
-const VIEW_TABS = ['board', 'days'] as const;
+type ViewTab = 'board' | 'days';
+
+type ModeBundle = {
+  board: LeaderboardRow[];
+  pending: StatExtraction[];
+  history: ModeHistoryEntry[];
+};
 
 function pendingLabel(
   status: StatExtraction['status'],
@@ -32,34 +44,58 @@ export function GrindPanel({
   isReviewer: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
-  const [history, setHistory] = useState<ModeHistoryEntry[]>([]);
-  const [pending, setPending] = useState<StatExtraction[]>([]);
-  const {
-    tab: viewTab,
-    openTab: openViewTab,
-    turn: viewTurn,
-  } = useBookTabs([...VIEW_TABS], 'board');
+  const cacheKey = CacheKeys.statsBundle(mode);
+  const cached = cacheGet<ModeBundle>(cacheKey);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>(
+    () => cached?.board ?? [],
+  );
+  const [history, setHistory] = useState<ModeHistoryEntry[]>(
+    () => cached?.history ?? [],
+  );
+  const [pending, setPending] = useState<StatExtraction[]>(
+    () => cached?.pending ?? [],
+  );
+  const [viewTab, setViewTab] = useState<ViewTab>('board');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<StatExtraction | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  const load = useCallback(async () => {
-    const [board, extractions, modeHistory] = await Promise.all([
-      statsApi.getLeaderboard(mode),
-      statsApi.listExtractions(mode),
-      statsApi.getModeHistory(mode),
-    ]);
-    setLeaderboard(board);
-    setPending(
-      extractions.filter((e) =>
-        ['QUEUED', 'PROCESSING', 'PENDING', 'FAILED'].includes(e.status),
-      ),
-    );
-    setHistory(modeHistory.entries);
-  }, [mode]);
+  const applyBundle = useCallback((bundle: ModeBundle) => {
+    setLeaderboard(bundle.board);
+    setPending(bundle.pending);
+    setHistory(bundle.history);
+  }, []);
+
+  const load = useCallback(
+    async (opts?: { force?: boolean }) => {
+      if (!opts?.force) {
+        const hit = cacheGet<ModeBundle>(cacheKey);
+        if (hit && hasFreshEnough(cacheKey)) {
+          applyBundle(hit);
+          return;
+        }
+        if (hit) applyBundle(hit);
+      }
+
+      const [board, extractions, modeHistory] = await Promise.all([
+        statsApi.getLeaderboard(mode),
+        statsApi.listExtractions(mode),
+        statsApi.getModeHistory(mode),
+      ]);
+      const bundle: ModeBundle = {
+        board,
+        pending: extractions.filter((e) =>
+          ['QUEUED', 'PROCESSING', 'PENDING', 'FAILED'].includes(e.status),
+        ),
+        history: modeHistory.entries,
+      };
+      cacheSet(cacheKey, bundle);
+      applyBundle(bundle);
+    },
+    [applyBundle, cacheKey, mode],
+  );
 
   useEffect(() => {
     setError(null);
@@ -74,7 +110,7 @@ export function GrindPanel({
     );
     if (!active) return;
     const t = setInterval(() => {
-      load().catch(() => undefined);
+      load({ force: true }).catch(() => undefined);
     }, 4000);
     return () => clearInterval(t);
   }, [pending, load]);
@@ -100,7 +136,8 @@ export function GrindPanel({
         mode: mode as StatMode,
         mediaPostIds,
       });
-      await load();
+      cacheInvalidate(cacheKey);
+      await load({ force: true });
       const skippedNote =
         skipped.length > 0
           ? ` (${skipped.length} already had an extraction)`
@@ -255,107 +292,103 @@ export function GrindPanel({
             role="tab"
             aria-selected={viewTab === id}
             className={`stats-subtab${viewTab === id ? ' active' : ''}`}
-            onClick={() => openViewTab(id)}
+            onClick={() => setViewTab(id)}
           >
             {text}
           </button>
         ))}
       </nav>
 
-      <BookStage tab={viewTab} turn={viewTurn} className="stats-sub-stage">
-        {(active) =>
-          active === 'board' ? (
-            <div className="record-table-wrap">
-              <table className="record-table points-table">
-                <thead>
-                  <tr>
-                    <th className="record-sno">#</th>
-                    <th>Player</th>
-                    <th className="points-col">K</th>
-                    <th className="points-col">D</th>
-                    <th className="points-col">A</th>
-                    <th className="points-col">DMG</th>
-                    <th className="points-col">Matches</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leaderboard.map((row, i) => (
-                    <tr
-                      key={row.userId}
-                      className={i < 3 ? `points-row-${i + 1}` : undefined}
+      {viewTab === 'board' ? (
+        <div className="record-table-wrap">
+          <table className="record-table points-table">
+            <thead>
+              <tr>
+                <th className="record-sno">#</th>
+                <th>Player</th>
+                <th className="points-col">K</th>
+                <th className="points-col">D</th>
+                <th className="points-col">A</th>
+                <th className="points-col">DMG</th>
+                <th className="points-col">Matches</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leaderboard.map((row, i) => (
+                <tr
+                  key={row.userId}
+                  className={i < 3 ? `points-row-${i + 1}` : undefined}
+                >
+                  <td className="record-sno">{i + 1}</td>
+                  <td>
+                    <Link
+                      to={`/app/stats/players/${row.userId}?mode=${mode}`}
+                      className="member-name-link"
                     >
-                      <td className="record-sno">{i + 1}</td>
-                      <td>
-                        <Link
-                          to={`/app/stats/players/${row.userId}?mode=${mode}`}
-                          className="member-name-link"
-                        >
-                          <strong>{row.name}</strong>
-                        </Link>
-                      </td>
-                      <td className="points-col">{row.kills}</td>
-                      <td className="points-col">{row.deaths}</td>
-                      <td className="points-col">{row.assists}</td>
-                      <td className="points-col">{row.damage}</td>
-                      <td className="points-col">{row.matches}</td>
-                    </tr>
-                  ))}
-                  {leaderboard.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="muted">
-                        No {label} stats yet — upload a scoreboard to start.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="record-table-wrap">
-              <table className="record-table">
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Player</th>
-                    <th className="points-col">K</th>
-                    <th className="points-col">D</th>
-                    <th className="points-col">A</th>
-                    <th className="points-col">DMG</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>
-                        {new Date(entry.recordedAt).toLocaleString(undefined, {
-                          day: 'numeric',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                      <td>
-                        <strong>{entry.name}</strong>
-                      </td>
-                      <td className="points-col">{entry.kills}</td>
-                      <td className="points-col">{entry.deaths}</td>
-                      <td className="points-col">{entry.assists}</td>
-                      <td className="points-col">{entry.damage}</td>
-                    </tr>
-                  ))}
-                  {history.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="muted">
-                        No recent entries.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          )
-        }
-      </BookStage>
+                      <strong>{row.name}</strong>
+                    </Link>
+                  </td>
+                  <td className="points-col">{row.kills}</td>
+                  <td className="points-col">{row.deaths}</td>
+                  <td className="points-col">{row.assists}</td>
+                  <td className="points-col">{row.damage}</td>
+                  <td className="points-col">{row.matches}</td>
+                </tr>
+              ))}
+              {leaderboard.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="muted">
+                    No {label} stats yet — upload a scoreboard to start.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="record-table-wrap">
+          <table className="record-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Player</th>
+                <th className="points-col">K</th>
+                <th className="points-col">D</th>
+                <th className="points-col">A</th>
+                <th className="points-col">DMG</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((entry) => (
+                <tr key={entry.id}>
+                  <td>
+                    {new Date(entry.recordedAt).toLocaleString(undefined, {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </td>
+                  <td>
+                    <strong>{entry.name}</strong>
+                  </td>
+                  <td className="points-col">{entry.kills}</td>
+                  <td className="points-col">{entry.deaths}</td>
+                  <td className="points-col">{entry.assists}</td>
+                  <td className="points-col">{entry.damage}</td>
+                </tr>
+              ))}
+              {history.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="muted">
+                    No recent entries.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {reviewing ? (
         <ExtractionReviewModal

@@ -54,7 +54,7 @@ export function AchievementsScreen() {
   };
 
   const achievements: GuildAchievement[] = detail?.achievements ?? [];
-  const canManage = !!detail?.canManageRoster;
+  const canManage = !!detail?.isOwner;
 
   return (
     <Screen>

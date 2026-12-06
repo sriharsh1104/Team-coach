@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import * as orgApi from '../api/org';
+import type { AchievementCandidate } from '../api/org';
 import { GuildAchievement, GuildDetail } from '../api/types';
 import { resolveMediaUrl } from '../api/client';
 
@@ -15,23 +16,30 @@ function formatAchievementDate(iso: string) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
+function todayIso() {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /**
  * Guild trophy shelf — grand finals. Everyone in the guild reads; only the
  * org owner can add/remove (server-enforced). Points come as a table image.
+ * Owners can import from Stats → Tournament entries that finished Qualified.
  */
 export function AchievementsPage() {
   const [detail, setDetail] = useState<GuildDetail | null>(null);
+  const [candidates, setCandidates] = useState<AchievementCandidate[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [date, setDate] = useState(() => {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  });
+  const [date, setDate] = useState(todayIso);
   const [standing, setStanding] = useState('');
   const [link, setLink] = useState('');
   const [pointsTable, setPointsTable] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [sourceScrimEventId, setSourceScrimEventId] = useState<string | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -40,8 +48,15 @@ export function AchievementsPage() {
       const next = await orgApi.getMyGuild();
       setDetail(next);
       setError(null);
+      if (next.isOwner) {
+        const list = await orgApi.listAchievementCandidates().catch(() => []);
+        setCandidates(list);
+      } else {
+        setCandidates([]);
+      }
     } catch (err: unknown) {
       setDetail(null);
+      setCandidates([]);
       const status = (err as { response?: { status?: number } })?.response
         ?.status;
       setError(
@@ -66,7 +81,7 @@ export function AchievementsPage() {
     return () => URL.revokeObjectURL(url);
   }, [pointsTable]);
 
-  const canManage = !!detail?.canManageRoster;
+  const canManage = !!detail?.isOwner;
   const achievements = detail?.achievements ?? [];
 
   const canSubmit =
@@ -74,6 +89,18 @@ export function AchievementsPage() {
     /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) &&
     standing.trim().length >= 1 &&
     !saving;
+
+  function pickCandidate(c: AchievementCandidate) {
+    setSourceScrimEventId(c.scrimEventId);
+    setName(c.name);
+    setDate(c.date);
+    setStanding(c.standing);
+    setError(null);
+  }
+
+  function clearImport() {
+    setSourceScrimEventId(null);
+  }
 
   async function onAdd(e: FormEvent) {
     e.preventDefault();
@@ -87,18 +114,16 @@ export function AchievementsPage() {
         standing: standing.trim(),
         ...(link.trim() ? { grandFinalLink: link.trim() } : {}),
         ...(pointsTable ? { pointsTable } : {}),
+        ...(sourceScrimEventId
+          ? { sourceScrimEventId }
+          : {}),
       });
       setName('');
-      {
-        const d = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        setDate(
-          `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-        );
-      }
+      setDate(todayIso());
       setStanding('');
       setLink('');
       setPointsTable(null);
+      setSourceScrimEventId(null);
       await load();
     } catch (err: unknown) {
       setError(errorMessage(err, 'Could not add achievement'));
@@ -126,13 +151,68 @@ export function AchievementsPage() {
       <h1>Achievements</h1>
       <p className="muted">
         Grand finals this guild played — standing and optional points-table
-        screenshot. Only the org owner can add or remove entries.
+        screenshot. Only the org owner can add or remove entries. Import from
+        Stats → Tournament when the last round is marked Qualified.
       </p>
       {error ? <p className="error">{error}</p> : null}
 
+      {canManage && candidates.length > 0 ? (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>
+            Add from tournament wins
+          </h2>
+          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+            Select a finished tournament — fields fill in; tweak standing /
+            points table, then Add.
+          </p>
+          <div className="list">
+            {candidates.map((c) => {
+              const selected = sourceScrimEventId === c.scrimEventId;
+              return (
+                <button
+                  key={c.scrimEventId}
+                  type="button"
+                  className={`list-row${selected ? ' is-active' : ''}`}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => pickCandidate(c)}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <strong>{c.name}</strong>
+                    <span>
+                      {formatAchievementDate(c.date)} · Round {c.roundNumber} ·{' '}
+                      {c.standing}
+                    </span>
+                  </div>
+                  <span className="muted">{selected ? 'Selected' : 'Use'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {canManage ? (
         <form onSubmit={onAdd} className="card" style={{ marginBottom: 16 }}>
-          <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Add achievement</h2>
+          <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>
+            {sourceScrimEventId ? 'Confirm imported achievement' : 'Add achievement'}
+          </h2>
+          {sourceScrimEventId ? (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Prefill from Stats tournament.{' '}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0 4px' }}
+                onClick={clearImport}
+              >
+                Clear import
+              </button>
+            </p>
+          ) : null}
           <div className="field">
             <label htmlFor="ach-name">Tournament name</label>
             <input
@@ -159,7 +239,7 @@ export function AchievementsPage() {
               id="ach-standing"
               value={standing}
               onChange={(e) => setStanding(e.target.value)}
-              placeholder="e.g. 1st"
+              placeholder="e.g. 1st / Champion"
               required
             />
           </div>

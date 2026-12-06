@@ -1,7 +1,6 @@
-import { ReactNode, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { ReactNode } from 'react';
 
-/** Soft enter animation whenever the sidebar (or any link) changes the route. */
+/** Stable outlet wrapper — keeps the shell mounted; only page content swaps. */
 export function RouteTransition({
   children,
   className,
@@ -9,18 +8,8 @@ export function RouteTransition({
   children: ReactNode;
   className?: string;
 }) {
-  const location = useLocation();
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    setTick((value) => value + 1);
-  }, [location.pathname]);
-
   return (
-    <div
-      key={`${location.pathname}:${tick}`}
-      className={`route-fade${className ? ` ${className}` : ''}`}
-    >
+    <div className={`route-fade${className ? ` ${className}` : ''}`}>
       {children}
     </div>
   );

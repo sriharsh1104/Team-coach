@@ -6,7 +6,6 @@ import { HomeHeroTab } from './home/HomeHeroTab';
 import { HOME_TABS, HomeTabId, TAB_PATHS, pathToTab } from './home/homeTabs';
 import { SocialFooter } from './home/SocialFooter';
 import { GuildTab } from './home/GuildTab';
-import { RecordsTab } from './home/RecordsTab';
 import { TeamPlayersTab } from './home/TeamPlayersTab';
 import { TournamentsTab } from './home/TournamentsTab';
 
@@ -20,8 +19,6 @@ function TabView({ id }: { id: HomeTabId }) {
       return <HomeHeroTab />;
     case 'tournaments':
       return <TournamentsTab />;
-    case 'records':
-      return <RecordsTab />;
     case 'players':
       return <TeamPlayersTab />;
     case 'guild':

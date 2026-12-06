@@ -308,18 +308,37 @@ export function removeFromGuildRoster(targetUserId: string) {
     .then(() => undefined);
 }
 
+export type AchievementCandidate = {
+  scrimEventId: string;
+  name: string;
+  date: string;
+  standing: string;
+  roundNumber: number;
+  platform: string | null;
+};
+
+export function listAchievementCandidates() {
+  return apiClient
+    .get<AchievementCandidate[]>('/orgs/guild/achievements/candidates')
+    .then((res) => res.data);
+}
+
 export async function createGuildAchievement(input: {
   name: string;
   date: string;
   standing: string;
   grandFinalLink?: string;
   pointsTable?: { uri: string; fileName: string; mimeType: string };
+  sourceScrimEventId?: string;
 }) {
   const form = new FormData();
   form.append('name', input.name);
   form.append('date', input.date);
   form.append('standing', input.standing);
   if (input.grandFinalLink) form.append('grandFinalLink', input.grandFinalLink);
+  if (input.sourceScrimEventId) {
+    form.append('sourceScrimEventId', input.sourceScrimEventId);
+  }
   if (input.pointsTable) {
     const prepared = await compressForUpload(input.pointsTable);
     await appendFileToFormData(
