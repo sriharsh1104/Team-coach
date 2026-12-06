@@ -22,9 +22,23 @@ import {
   DIRECT_VOICE_MAX_PARTICIPANTS,
   GUILD_VOICE_MAX_PARTICIPANTS,
 } from './hosted-room-state';
+import {
+  INCOMING_BITRATE_GOOD,
+  INCOMING_BITRATE_WEAK,
+  ScoreAdaptState,
+  averageProducerScore,
+  decideScoreAdapt,
+} from './media-adapt';
 import { WsRateLimiter } from '../common/ws-rate-limiter';
 import { corsOrigin } from '../common/cors-origin';
 import { RealtimeService } from '../realtime/realtime.service';
+import {
+  PushMessage,
+  PushNotificationService,
+} from '../common/push-notification.service';
+
+/** Don't spam the roster on flaky reconnects from the same person. */
+const TEAM_JOIN_PUSH_COOLDOWN_MS = 3 * 60 * 1000;
 
 /** 'team' = org roster; 'guild' = guild-wide; 'direct' = 1-on-1 pair room. */
 type VoiceRoomKind = 'team' | 'guild' | 'direct';
@@ -62,6 +76,10 @@ interface VoiceSocketData {
   transports: Map<string, WebRtcTransport>;
   producers: Map<string, Producer>;
   consumers: Map<string, Consumer>;
+  /** Per-producer score hysteresis (server-side bitrate / video pause). */
+  scoreAdapt: Map<string, ScoreAdaptState>;
+  /** Video producers we paused because scores tanked (resume on recovery). */
+  adaptPausedVideo: Set<string>;
 }
 
 function parseClientPlatform(raw: unknown): VoiceClientPlatform {
@@ -88,6 +106,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   private readonly raisedHands = new Map<string, Set<string>>();
   // roomKey -> host mute state (guild rooms only).
   private readonly guildRooms = new Map<string, GuildRoomState>();
+  /** userId → last team-join roster push (ms). */
+  private readonly teamJoinPushAt = new Map<string, number>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -97,6 +117,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     private readonly membershipService: MembershipService,
     private readonly sfu: MediasoupSfuService,
     private readonly realtime: RealtimeService,
+    private readonly push: PushNotificationService,
   ) {}
 
   afterInit(server: Server) {
@@ -191,6 +212,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           transports: new Map(),
           producers: new Map(),
           consumers: new Map(),
+          scoreAdapt: new Map(),
+          adaptPausedVideo: new Set(),
         };
         socket.data = data;
         await socket.join(this.roomFor(roomKey));
@@ -198,6 +221,13 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         // Chat headset / lobby poll occupancy — nudge them immediately so
         // avatars + counts don't wait for the next 10s poll.
         this.publishOccupancyHint(orgId);
+        if (kind === 'team') {
+          void this.notifyRosterTeamVoiceJoined(socket, data).catch((err) => {
+            this.logger.warn(
+              `team voice join push failed: ${(err as Error).message}`,
+            );
+          });
+        }
         next();
       } catch (err) {
         this.logger.warn(
@@ -206,6 +236,82 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         next(err as Error);
       }
     });
+  }
+
+  /**
+   * When someone joins Team Voice, nudge the rest of the esports roster
+   * (not already in the call) so they can tap the push and join.
+   */
+  private async notifyRosterTeamVoiceJoined(
+    socket: Socket,
+    data: VoiceSocketData,
+  ) {
+    const room = this.roomFor(data.roomKey);
+    const peers = await this.server.in(room).fetchSockets();
+    // Second device / reconnect of someone already counted in the room — skip.
+    const alreadyPresent = peers.some(
+      (s) =>
+        s.id !== socket.id &&
+        (s.data as Partial<VoiceSocketData>)?.userId === data.userId,
+    );
+    if (alreadyPresent) return;
+
+    const now = Date.now();
+    const last = this.teamJoinPushAt.get(data.userId);
+    if (last !== undefined && now - last < TEAM_JOIN_PUSH_COOLDOWN_MS) return;
+    this.teamJoinPushAt.set(data.userId, now);
+    // Drop stale cooldown entries occasionally.
+    if (this.teamJoinPushAt.size > 500) {
+      for (const [id, at] of this.teamJoinPushAt) {
+        if (now - at >= TEAM_JOIN_PUSH_COOLDOWN_MS) this.teamJoinPushAt.delete(id);
+      }
+    }
+
+    const inCall = new Set<string>();
+    for (const s of peers) {
+      const uid = (s.data as Partial<VoiceSocketData>)?.userId;
+      if (uid) inCall.add(uid);
+    }
+
+    const [joiner, roster] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { name: true, inGameName: true },
+      }),
+      this.prisma.membership.findMany({
+        where: { orgId: data.orgId, userId: { not: data.userId } },
+        select: {
+          user: { select: { id: true, expoPushToken: true } },
+        },
+      }),
+    ]);
+    const displayName =
+      joiner?.inGameName?.trim() ||
+      joiner?.name?.trim() ||
+      data.userName?.trim() ||
+      'A teammate';
+
+    const messages: PushMessage[] = [];
+    for (const row of roster) {
+      const u = row.user;
+      if (inCall.has(u.id)) continue;
+      for (const to of this.push.tokensFor(u.expoPushToken)) {
+        messages.push({
+          to,
+          title: `${displayName} joined Team Voice`,
+          body: 'Tap to join the voice channel.',
+          data: {
+            type: 'voice_joined',
+            voiceRoom: 'team',
+            senderId: data.userId,
+          },
+          collapseId: `voice-joined:${data.orgId}:${data.userId}`,
+          channelId: 'voice',
+          priority: 'high',
+        });
+      }
+    }
+    if (messages.length) await this.push.send(messages);
   }
 
   /** Org SSE: guild/team chat clients re-GET /voice/occupancy. */
@@ -329,6 +435,153 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     }
     data.transports.clear();
     data.consumers.clear();
+    data.scoreAdapt.clear();
+    data.adaptPausedVideo.clear();
+  }
+
+  /**
+   * Watch mediasoup Producer scores. Quietly tighten incoming bitrate and
+   * pause video (screen/camera) when the path is bad — keep mic flowing.
+   * Never emits user-facing toast events.
+   */
+  private attachProducerScoreHandler(
+    client: Socket,
+    data: VoiceSocketData,
+    producer: Producer,
+    source: 'mic' | 'screen' | 'camera' | 'music',
+  ) {
+    data.scoreAdapt.set(producer.id, {
+      weakStreak: 0,
+      goodStreak: 0,
+      currentlyWeak: false,
+    });
+
+    producer.on('score', (scores) => {
+      try {
+        if (producer.closed) return;
+        // Socket already left — ignore late RTCP.
+        if (!(client.data as Partial<VoiceSocketData>)?.orgId) return;
+
+        const prev = data.scoreAdapt.get(producer.id) ?? {
+          weakStreak: 0,
+          goodStreak: 0,
+          currentlyWeak: false,
+        };
+        const next = decideScoreAdapt(averageProducerScore(scores), prev);
+        data.scoreAdapt.set(producer.id, {
+          weakStreak: next.weakStreak,
+          goodStreak: next.goodStreak,
+          currentlyWeak: next.currentlyWeak,
+        });
+
+        void this.syncIncomingBitrateCap(data);
+
+        const isVideo = source === 'screen' || source === 'camera';
+        if (!isVideo) return;
+
+        if (next.enteredWeak && !producer.paused) {
+          void producer
+            .pause()
+            .then(() => {
+              data.adaptPausedVideo.add(producer.id);
+              this.logger.debug(
+                `adapt-paused video ${source} ${producer.id} (weak scores)`,
+              );
+            })
+            .catch((err) => {
+              this.logger.warn(
+                `adapt pause video failed: ${(err as Error).message}`,
+              );
+            });
+        } else if (
+          next.recovered &&
+          data.adaptPausedVideo.has(producer.id) &&
+          producer.paused
+        ) {
+          void producer
+            .resume()
+            .then(() => {
+              data.adaptPausedVideo.delete(producer.id);
+              this.logger.debug(
+                `adapt-resumed video ${source} ${producer.id}`,
+              );
+            })
+            .catch((err) => {
+              this.logger.warn(
+                `adapt resume video failed: ${(err as Error).message}`,
+              );
+            });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `producer score handler: ${(err as Error).message}`,
+        );
+      }
+    });
+  }
+
+  /**
+   * Downlink: if a video consumer's score tanks, prefer the lowest layer so
+   * audio on the same path stays usable. Failures must never kill the socket.
+   */
+  private attachConsumerScoreHandler(
+    data: VoiceSocketData,
+    consumer: Consumer,
+  ) {
+    if (consumer.kind !== 'video') return;
+    let weakStreak = 0;
+    let layered = false;
+
+    consumer.on('score', (score) => {
+      try {
+        if (consumer.closed) return;
+        const producerScore = Math.min(
+          typeof score?.score === 'number' ? score.score : 10,
+          typeof score?.producerScore === 'number' ? score.producerScore : 10,
+        );
+        if (producerScore <= 4) {
+          weakStreak += 1;
+        } else {
+          weakStreak = 0;
+        }
+        if (weakStreak >= 2 && !layered) {
+          layered = true;
+          void consumer
+            .setPreferredLayers({ spatialLayer: 0, temporalLayer: 0 })
+            .catch((err) => {
+              this.logger.warn(
+                `setPreferredLayers failed: ${(err as Error).message}`,
+              );
+            });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `consumer score handler: ${(err as Error).message}`,
+        );
+      }
+    });
+  }
+
+  /** Cap every transport on this socket to the worst producer adaptation. */
+  private async syncIncomingBitrateCap(data: VoiceSocketData) {
+    let anyWeak = false;
+    for (const state of data.scoreAdapt.values()) {
+      if (state.currentlyWeak) {
+        anyWeak = true;
+        break;
+      }
+    }
+    const bitrate = anyWeak ? INCOMING_BITRATE_WEAK : INCOMING_BITRATE_GOOD;
+    for (const transport of data.transports.values()) {
+      if (transport.closed) continue;
+      try {
+        await transport.setMaxIncomingBitrate(bitrate);
+      } catch (err) {
+        this.logger.warn(
+          `setMaxIncomingBitrate(${bitrate}): ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   private assertNotRateLimited(client: Socket) {
@@ -368,6 +621,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     const data = client.data as VoiceSocketData;
     const transport = await this.sfu.createWebRtcTransport(data.roomKey);
     data.transports.set(transport.id, transport);
+    // Default roomy cap — score handler tightens this if the path degrades.
+    await transport
+      .setMaxIncomingBitrate(INCOMING_BITRATE_GOOD)
+      .catch((err) => {
+        this.logger.warn(
+          `setMaxIncomingBitrate(good) failed: ${(err as Error).message}`,
+        );
+      });
 
     return {
       id: transport.id,
@@ -459,6 +720,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       appData: { source },
     });
     data.producers.set(producer.id, producer);
+    this.attachProducerScoreHandler(client, data, producer, source);
 
     producer.on('transportclose', () => {
       try {
@@ -469,6 +731,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         );
       }
       data.producers.delete(producer.id);
+      data.scoreAdapt.delete(producer.id);
+      data.adaptPausedVideo.delete(producer.id);
       // Skip emit if this socket already left — handleDisconnect notifies.
       if (!(client.data as Partial<VoiceSocketData>)?.orgId) return;
       client.to(this.roomFor(data.roomKey)).emit('producerClosed', {
@@ -567,6 +831,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       paused: true,
     });
     data.consumers.set(consumer.id, consumer);
+    this.attachConsumerScoreHandler(data, consumer);
 
     return {
       id: consumer.id,

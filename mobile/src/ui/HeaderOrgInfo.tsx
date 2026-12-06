@@ -4,7 +4,6 @@ import * as Clipboard from 'expo-clipboard';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { SoftPressable } from './SoftPressable';
-import { emitToast } from './toastBus';
 import { PingLabel } from './PingLabel';
 import {
   ensureOrgHeaderFetched,
@@ -35,7 +34,6 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
   const copyCode = async () => {
     if (!info?.orgCode) return;
     await Clipboard.setStringAsync(info.orgCode);
-    emitToast('Org code copied');
   };
 
   const identity = org?.name ?? guild?.name ?? fallbackTitle ?? '';

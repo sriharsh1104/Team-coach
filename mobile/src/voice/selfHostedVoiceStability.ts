@@ -153,7 +153,7 @@ export function deltaLossRate(
 export type UplinkAdaptDecision = {
   quality: ConnectionQualityLevel;
   bitrate: number;
-  /** True when we just crossed into a weak streak (hint / toast once). */
+  /** True when we just crossed into a weak streak (silent adapt). */
   enteredWeak: boolean;
 };
 

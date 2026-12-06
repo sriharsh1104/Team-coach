@@ -66,13 +66,29 @@ export function VoiceNotificationBridge() {
         if (!response) return;
         const data = response.notification.request.content.data;
         const roomRaw = data?.voiceRoom ?? data?.room;
-        if (data?.type !== 'voice_keepalive' && typeof roomRaw !== 'string') return;
-        const room = roomRaw === 'guild' ? 'guild' : roomRaw === 'team' ? 'team' : null;
+        const type = typeof data?.type === 'string' ? data.type : '';
+        const isVoicePush =
+          type === 'voice_keepalive' ||
+          type === 'voice_invite' ||
+          type === 'voice_joined' ||
+          typeof roomRaw === 'string';
+        if (!isVoicePush) return;
+        const room =
+          roomRaw === 'guild'
+            ? 'guild'
+            : roomRaw === 'team'
+              ? 'team'
+              : type === 'voice_invite' || type === 'voice_joined'
+                ? 'team'
+                : null;
         if (!room) return;
         const key = `voice-push:${response.notification.request.identifier}`;
         if (handledKeys.has(key)) return;
         handledKeys.add(key);
-        openVoice(room);
+        requestOpenVoice({
+          room,
+          autoJoin: type === 'voice_invite' || type === 'voice_joined',
+        });
       };
       // Only honor a tap from the last ~45s. Replaying an old response on
       // every cold start / login used to dump people into Voice for no reason.

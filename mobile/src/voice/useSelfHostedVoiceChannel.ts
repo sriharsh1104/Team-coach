@@ -193,7 +193,6 @@ export function useSelfHostedVoiceChannel(
   const weakStreakRef = useRef(0);
   const goodStreakRef = useRef(0);
   const uplinkWeakRef = useRef(false);
-  const weakToastShownRef = useRef(false);
   const appliedBitrateRef = useRef(SELF_HOSTED_BITRATE_GOOD);
 
   const isDeafenedRef = useRef(false);
@@ -458,29 +457,13 @@ export function useSelfHostedVoiceChannel(
             setIsUplinkWeak(next.currentlyWeak);
           }
 
+          // Quiet adapt — no toast. Backend also caps bitrate / pauses video.
           if (next.decision.bitrate !== appliedBitrateRef.current) {
             const ok = await applySelfHostedMicBitrate(
               mic,
               next.decision.bitrate,
             );
             if (ok) appliedBitrateRef.current = next.decision.bitrate;
-          }
-
-          // Audio-only: one soft toast. Video/screen: banner in Voice UI instead.
-          const videoOn =
-            isCameraOnRef.current || isScreenSharingRef.current;
-          if (
-            next.decision.enteredWeak &&
-            !videoOn &&
-            !weakToastShownRef.current
-          ) {
-            weakToastShownRef.current = true;
-            emitToast(
-              'Weak network — voice set to low bitrate so speech stays clear',
-            );
-          }
-          if (!next.currentlyWeak) {
-            weakToastShownRef.current = false;
           }
         }
       } catch (err) {
@@ -540,7 +523,6 @@ export function useSelfHostedVoiceChannel(
     weakStreakRef.current = 0;
     goodStreakRef.current = 0;
     uplinkWeakRef.current = false;
-    weakToastShownRef.current = false;
     appliedBitrateRef.current = SELF_HOSTED_BITRATE_GOOD;
     setIsUplinkWeak(false);
     statsTimerRef.current = setInterval(() => {
@@ -558,7 +540,6 @@ export function useSelfHostedVoiceChannel(
     weakStreakRef.current = 0;
     goodStreakRef.current = 0;
     uplinkWeakRef.current = false;
-    weakToastShownRef.current = false;
     appliedBitrateRef.current = SELF_HOSTED_BITRATE_GOOD;
     setIsUplinkWeak(false);
     if (rejoinTimerRef.current) {
@@ -1188,7 +1169,6 @@ export function useSelfHostedVoiceChannel(
       void logVoiceJoin(room, 'connected');
       preloadVoiceCues();
       cuesArmedRef.current = true;
-      if (wasReconnecting) emitToast('Back in the voice call');
 
       // Media AudioSession after the socket/media path is up — avoids OEM
       // dialer overlay mid-Join. Speaker forced so media mode isn't earpiece.
@@ -1361,24 +1341,49 @@ export function useSelfHostedVoiceChannel(
     setMicEnabled(false);
   }, [setMicEnabled]);
 
-  // Same as hosted: FGS only when connected + AppState background.
+  // FGS when connected + background. connectedAt is sticky across mute toggles.
+  const voiceBgConnectedAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (status !== 'connected') {
+      voiceBgConnectedAtRef.current = null;
       stopVoiceBackground();
       return;
     }
-    const connectedAt = Date.now();
+    if (voiceBgConnectedAtRef.current == null) {
+      voiceBgConnectedAtRef.current = Date.now();
+    }
     const title = room === 'guild' ? 'Guild Voice' : 'Team Voice';
     const text = 'You are in voice. Tap to return to the voice channel.';
-    const state = { muted: isMuted, deafened: isDeafened, room };
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const pushNow = () => {
+      startVoiceBackground(title, text, {
+        muted: isMuted,
+        deafened: isDeafened,
+        room,
+      });
+    };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
       if (appState !== 'background') return;
-      if (Date.now() - connectedAt < 2500) return;
-      startVoiceBackground(title, text, state);
+      const startedAt = voiceBgConnectedAtRef.current ?? Date.now();
+      const wait = Math.max(0, 2500 - (Date.now() - startedAt));
+      if (graceTimer) clearTimeout(graceTimer);
+      if (wait === 0) {
+        pushNow();
+        return;
+      }
+      // Joined then immediately backgrounded — still show Mute/Unmute after grace.
+      graceTimer = setTimeout(() => {
+        graceTimer = null;
+        if (AppState.currentState === 'background') pushNow();
+      }, wait);
     };
     pushIfBackgrounded(AppState.currentState);
     const sub = AppState.addEventListener('change', pushIfBackgrounded);
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (graceTimer) clearTimeout(graceTimer);
+    };
   }, [status, isMuted, isDeafened, room]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).

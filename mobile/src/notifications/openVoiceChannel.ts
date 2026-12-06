@@ -6,16 +6,24 @@
 
 export type OpenVoiceRequest = {
   room: 'team' | 'guild';
+  /** From roster "X joined Team Voice" / invite push — screen should Join. */
+  autoJoin?: boolean;
 };
 
 type Listener = (req: OpenVoiceRequest) => void;
 
 const listeners = new Set<Listener>();
 let pending: OpenVoiceRequest | null = null;
+/** Consumed once by VoiceChannelScreen after navigation. */
+let pendingAutoJoinRoom: 'team' | 'guild' | null = null;
 
 export function requestOpenVoice(req: OpenVoiceRequest) {
   const room = req.room === 'guild' ? 'guild' : 'team';
-  const next: OpenVoiceRequest = { room };
+  const next: OpenVoiceRequest = {
+    room,
+    ...(req.autoJoin ? { autoJoin: true } : {}),
+  };
+  if (next.autoJoin) pendingAutoJoinRoom = room;
   if (listeners.size === 0) {
     pending = next;
     return;
@@ -24,9 +32,17 @@ export function requestOpenVoice(req: OpenVoiceRequest) {
   listeners.forEach((listener) => listener(next));
 }
 
+/** True once if a push/deep-link asked this room to auto-join. */
+export function consumePendingAutoJoin(room: 'team' | 'guild'): boolean {
+  if (pendingAutoJoinRoom !== room) return false;
+  pendingAutoJoinRoom = null;
+  return true;
+}
+
 /** Logout / account switch — drop pending voice deep-links. */
 export function clearPendingOpenVoice() {
   pending = null;
+  pendingAutoJoinRoom = null;
 }
 
 export function subscribeOpenVoice(listener: Listener): () => void {

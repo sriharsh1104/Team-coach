@@ -46,7 +46,6 @@ export function OrgHomeScreen({ navigation }: Props) {
   const copyOrgCode = async () => {
     if (!detail?.orgCode) return;
     await Clipboard.setStringAsync(detail.orgCode);
-    emitToast('Org code copied');
   };
 
   const load = useCallback(async (opts?: { force?: boolean }) => {

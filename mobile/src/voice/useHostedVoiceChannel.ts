@@ -41,7 +41,6 @@ import { setVoiceScreenSharing } from './voiceScreenShareGate';
 import { createVoiceReconnectPolicy } from './voiceReconnect';
 import {
   STABLE_VOICE_PUBLISH,
-  VOICE_BITRATE_WEAK,
   applyMicBitrateForQuality,
 } from './voiceAudioStability';
 import { isMusicControlMsg, type MusicControlMsg } from './musicShare';
@@ -163,8 +162,6 @@ export function useHostedVoiceChannel(
   const cuesArmedRef = useRef(false);
   /** Avoid toast spam while LiveKit keeps firing Reconnecting. */
   const reconnectToastShownRef = useRef(false);
-  /** One toast per weak-network streak — bitrate adapt runs silently after. */
-  const weakAudioToastShownRef = useRef(false);
   // Per-participant local volumes (0-1); default 1 until changed
   const localVolumesRef = useRef<Map<string, number>>(new Map());
   // Participants who have raised their hand
@@ -518,7 +515,6 @@ export function useHostedVoiceChannel(
         // Network drops: keep retrying the same call for ~1 min, then exit.
         reconnectPolicy: createVoiceReconnectPolicy(),
       });
-      weakAudioToastShownRef.current = false;
       roomRef.current = room;
 
       room.on(RoomEvent.ParticipantConnected, (p: RemoteParticipant) => {
@@ -590,9 +586,6 @@ export function useHostedVoiceChannel(
         syncParticipants(room);
         setStatus('connected');
         emitVoiceOccupancyChanged();
-        if (reconnectToastShownRef.current) {
-          emitToast('Back in the voice call');
-        }
         reconnectToastShownRef.current = false;
       });
 
@@ -642,16 +635,8 @@ export function useHostedVoiceChannel(
           if (participant.isLocal) {
             // Shrink mic packets on Poor/Lost so speech still lands; expand
             // again when the link recovers.
-            void applyMicBitrateForQuality(room, quality).then((bitrate) => {
-              if (bitrate === VOICE_BITRATE_WEAK) {
-                if (!weakAudioToastShownRef.current) {
-                  weakAudioToastShownRef.current = true;
-                  emitToast('Weak network — keeping voice low-bitrate so speech stays clear');
-                }
-              } else {
-                weakAudioToastShownRef.current = false;
-              }
-            });
+            // Quiet adapt — no toast when bitrate drops for weak links.
+            void applyMicBitrateForQuality(room, quality);
             return;
           }
           connectionQualitiesRef.current.set(
@@ -1205,32 +1190,50 @@ export function useHostedVoiceChannel(
     };
   }, []);
 
-  // Keep-alive FGS only after we are connected AND the user has left the
-  // app. Starting it on Join/connecting (CATEGORY_CALL notif) was sending
-  // the activity to the background mid-connect — when they returned, Join
-  // showed again (connect never finished). Never use AppState "inactive"
-  // (permission / AudioSession flicker).
+  // Keep-alive FGS after connected + background. Never start on Join.
+  // connectedAt sticky so mute toggles don't reset the grace window.
+  const voiceBgConnectedAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (status !== 'connected') {
+      voiceBgConnectedAtRef.current = null;
       stopVoiceBackground();
       return;
     }
-    const connectedAt = Date.now();
+    if (voiceBgConnectedAtRef.current == null) {
+      voiceBgConnectedAtRef.current = Date.now();
+    }
     const title = isGuild ? 'Guild Voice' : 'Team Voice';
     const text = 'You are in voice. Tap to return to the voice channel.';
-    const state = {
-      muted: isMuted,
-      deafened: isDeafened,
-      room: (isGuild ? 'guild' : 'team') as 'team' | 'guild',
+    const room = (isGuild ? 'guild' : 'team') as 'team' | 'guild';
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const pushNow = () => {
+      startVoiceBackground(title, text, {
+        muted: isMuted,
+        deafened: isDeafened,
+        room,
+      });
     };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
       if (appState !== 'background') return;
-      if (Date.now() - connectedAt < 2500) return;
-      startVoiceBackground(title, text, state);
+      const startedAt = voiceBgConnectedAtRef.current ?? Date.now();
+      const wait = Math.max(0, 2500 - (Date.now() - startedAt));
+      if (graceTimer) clearTimeout(graceTimer);
+      if (wait === 0) {
+        pushNow();
+        return;
+      }
+      graceTimer = setTimeout(() => {
+        graceTimer = null;
+        if (AppState.currentState === 'background') pushNow();
+      }, wait);
     };
     pushIfBackgrounded(AppState.currentState);
     const sub = AppState.addEventListener('change', pushIfBackgrounded);
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (graceTimer) clearTimeout(graceTimer);
+    };
   }, [status, isMuted, isDeafened, isGuild]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).

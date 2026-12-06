@@ -38,6 +38,7 @@ import { haptic } from '../../ui/haptics';
 import { ButtonLabel } from '../../ui/ButtonLabel';
 import { SkeletonList } from '../../ui/Skeleton';
 import { emitToast } from '../../ui/toastBus';
+import { consumePendingAutoJoin } from '../../notifications/openVoiceChannel';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { AudioOutputPicker } from './AudioOutputPicker';
 import { MusicSharePicker } from './MusicSharePicker';
@@ -846,6 +847,14 @@ function VoiceChannelBody({
     else if (voice.status === 'error') haptic('error');
   }, [voice.status]);
 
+  // Roster "X joined Team Voice" / invite push → open screen and Join.
+  const joinVoice = voice.join;
+  useEffect(() => {
+    if (voice.status !== 'idle') return;
+    if (!consumePendingAutoJoin(roomKind)) return;
+    joinVoice();
+  }, [voice.status, roomKind, joinVoice]);
+
   // Refresh once right before join so the lobby isn't stale.
   useEffect(() => {
     if (voice.status === 'idle') void refreshOccupancy();
@@ -1066,47 +1075,6 @@ function VoiceChannelBody({
                       <Text style={themed.bannerText}>A host muted you.</Text>
                     </View>
                   )}
-                  {voice.isUplinkWeak &&
-                  (voice.isCameraOn || voice.isScreenSharing) ? (
-                    <View style={themed.banner}>
-                      <AppIcon
-                        name="information-circle-outline"
-                        size={16}
-                        color="#f59e0b"
-                      />
-                      <Text style={themed.bannerText}>
-                        Weak network — turn off video or screen share to keep
-                        voice clear. Audio stays on.
-                      </Text>
-                      {voice.isCameraOn ? (
-                        <Pressable
-                          onPress={() => {
-                            haptic('light');
-                            voice.toggleCamera();
-                          }}
-                          hitSlop={8}
-                          accessibilityRole="button"
-                          accessibilityLabel="Turn off camera"
-                        >
-                          <Text style={themed.musicStop}>Camera off</Text>
-                        </Pressable>
-                      ) : null}
-                      {voice.isScreenSharing ? (
-                        <Pressable
-                          onPress={() => {
-                            haptic('light');
-                            voice.toggleScreenShare();
-                          }}
-                          hitSlop={8}
-                          accessibilityRole="button"
-                          accessibilityLabel="Stop screen share"
-                        >
-                          <Text style={themed.musicStop}>Screen off</Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  ) : null}
-
                   <ScreenShareViewer voice={voice} />
                   {showCameraStage ? <CameraStage voice={voice} /> : null}
 
