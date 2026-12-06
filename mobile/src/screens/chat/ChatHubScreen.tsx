@@ -1056,16 +1056,19 @@ export function ChatHubScreen({ onLoadError }: Props) {
         animationType="fade"
         onRequestClose={() => setNewChatOpen(false)}
       >
-        <Pressable
-          style={styles.newChatBackdrop}
-          onPress={() => setNewChatOpen(false)}
-        >
+        <View style={styles.newChatRoot}>
           <Pressable
+            style={styles.newChatBackdrop}
+            onPress={() => setNewChatOpen(false)}
+            accessibilityLabel="Close New chat"
+          />
+          <View
             style={[
               styles.newChatSheet,
-              { backgroundColor: theme.surface, borderColor: theme.border },
+              // Opaque page bg — theme.surface is translucent and let the
+              // inbox list bleed through the sheet (unreadable overlap).
+              { backgroundColor: theme.bg, borderColor: theme.border },
             ]}
-            onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.newChatTitle, { color: theme.text }]}>
               New chat
@@ -1077,6 +1080,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
               data={startDmTeammates}
               keyExtractor={(item) => item.userId}
               style={styles.newChatList}
+              keyboardShouldPersistTaps="handled"
               renderItem={({ item: mate }) => (
                 <SoftPressable
                   style={[
@@ -1112,8 +1116,8 @@ export function ChatHubScreen({ onLoadError }: Props) {
                 </Text>
               }
             />
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
       <ConversationOptionsSheet
         visible={!!optionsChannel}
@@ -1163,10 +1167,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   newChatBtnText: { fontSize: 13, fontWeight: '700' },
-  newChatBackdrop: {
+  newChatRoot: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'flex-end',
+  },
+  newChatBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.55)',
   },
   newChatSheet: {
     maxHeight: '72%',
@@ -1175,6 +1182,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     paddingTop: 14,
     paddingBottom: 24,
+    // Keep sheet above the dimmed inbox; avoid relying on translucent surface.
+    elevation: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 },
   },
   newChatTitle: {
     fontSize: 17,

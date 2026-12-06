@@ -43,6 +43,10 @@ services:
       dockerfile: Dockerfile
       target: production
     restart: always
+    # Finish in-flight requests on SIGTERM before kill (pairs with
+    # enableShutdownHooks in main.ts). Zero-downtime script still uses a
+    # standby on :3001 so clients keep talking while this recreates.
+    stop_grace_period: 30s
     env_file:
       - ./backend/.env.production
     environment:
@@ -66,6 +70,18 @@ services:
       # ever flows. MEDIASOUP_ANNOUNCED_IP must be the VPS public IP.
       - "40000-40200:40000-40200/udp"
       - "40000-40200:40000-40200/tcp"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     depends_on:
       postgres:
         condition: service_healthy

@@ -122,19 +122,62 @@ docker compose -f docker-compose.prod.yml exec backend npx prisma migrate deploy
 
 ---
 
-## 4. Updating after a code change
+## 4. Updating after a code change (zero-downtime)
+
+**Do not change `JWT_SECRET` on deploy.** Mobile stays logged in for ~30 days; a new secret invalidates every token and force-logs everyone out.
+
+### 4a. One-time Nginx prep (needed once per VPS)
+
+Create the upstream snippet the deploy script rewrites:
+
+```bash
+sudo mkdir -p /etc/nginx/snippets
+sudo tee /etc/nginx/snippets/team-coach-api-upstream.conf >/dev/null <<'EOF'
+# Managed by scripts/deploy-backend.sh during deploys.
+upstream team_coach_api {
+    server 127.0.0.1:3000;
+    keepalive 32;
+}
+EOF
+```
+
+In `/etc/nginx/sites-available/team-coach`, for the API server block:
+
+1. Add `include /etc/nginx/snippets/team-coach-api-upstream.conf;`
+2. Change `proxy_pass http://127.0.0.1:3000;` → `proxy_pass http://team_coach_api;`
+
+Keep your existing `Upgrade` / `Connection` WebSocket headers as they are.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+
+### 4b. Deploy (keeps API up — no maintenance logout)
 
 ```bash
 cd /srv/team-coach
-
-# Pull latest code
 git pull origin main
-
-# Rebuild only the backend image, then restart it
-docker compose -f docker-compose.prod.yml up -d --build backend
-
-# Watch the logs
+./scripts/deploy-backend.sh
+# Optional: follow primary logs
 docker compose -f docker-compose.prod.yml logs -f backend
+```
+
+What the script does:
+
+1. Builds the new image while the **old** container still serves `:3000`
+2. Starts a **standby** API on `127.0.0.1:3001` from the new image
+3. Points Nginx at `:3001` → reload
+4. Recreates the primary `backend` on `:3000` (mediasoup ports move here)
+5. Points Nginx back at `:3000`, removes standby
+
+Mobile users **stay logged in**. Chat/REST keep working through the standby.
+Active **voice** calls drop during step 4 only (one UDP port range).
+
+### 4c. Emergency / first boot (brief downtime OK)
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build backend
 ```
 
 Postgres data is in a named Docker volume and is **not affected** by rebuilds.
@@ -201,8 +244,11 @@ server {
     client_body_timeout  300s;
     proxy_send_timeout   300s;
 
+    # Upstream file rewritten by ./scripts/deploy-backend.sh during deploys.
+    include /etc/nginx/snippets/team-coach-api-upstream.conf;
+
     location / {
-        proxy_pass         http://127.0.0.1:3000;
+        proxy_pass         http://team_coach_api;
         proxy_http_version 1.1;
         proxy_set_header   Upgrade $http_upgrade;
         proxy_set_header   Connection "upgrade";

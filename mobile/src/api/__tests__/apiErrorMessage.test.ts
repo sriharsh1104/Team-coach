@@ -15,9 +15,12 @@ describe('apiErrorMessage', () => {
     ).toBe('email must be an email, password must be a string');
   });
 
-  it('falls back for network errors', () => {
-    expect(apiErrorMessage({ message: 'Network Error' })).toBe('Network Error');
+  it('maps bare network errors to a soft retry hint', () => {
+    expect(apiErrorMessage({ message: 'Network Error' })).toMatch(
+      /Cannot reach the server/i,
+    );
   });
+
 
   it('explains proxy 413 (HTML body, no JSON message)', () => {
     expect(
@@ -27,7 +30,7 @@ describe('apiErrorMessage', () => {
 
   it('explains gateway errors and timeouts', () => {
     expect(apiErrorMessage({ response: { status: 504, data: '' } })).toMatch(/timed out/i);
-    expect(apiErrorMessage({ response: { status: 502, data: '' } })).toMatch(/unavailable/i);
+    expect(apiErrorMessage({ response: { status: 502, data: '' } })).toMatch(/updating/i);
     expect(apiErrorMessage({ code: 'ECONNABORTED', message: 'timeout of 60000ms exceeded' })).toMatch(
       /timed out/i,
     );

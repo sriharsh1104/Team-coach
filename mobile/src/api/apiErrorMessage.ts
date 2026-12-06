@@ -31,16 +31,19 @@ export function apiErrorMessage(err: unknown, fallback = 'Something went wrong')
     return `Server timed out (${status}). Check your connection and try again.`;
   }
   if (status === 502 || status === 503) {
-    return `Server is unavailable right now (${status}). Try again in a moment.`;
+    // Brief window during backend deploys — not a logout / maintenance lockout.
+    return 'Server is updating — try again in a moment.';
   }
 
   if (!ax?.response) {
     if (ax?.code === 'ECONNABORTED' || /timeout/i.test(ax?.message ?? '')) {
       return 'Upload timed out. Check your connection and try again.';
     }
+    if (/network error/i.test(ax?.message ?? '')) {
+      return 'Cannot reach the server right now. Try again in a moment.';
+    }
     if (typeof ax?.message === 'string' && ax.message.trim()) {
-      // e.g. "Network Error" from axios when the API is unreachable or the
-      // proxy dropped the connection mid-upload (often an oversize file).
+      // e.g. axios message when the proxy dropped the connection mid-upload.
       return ax.message.trim();
     }
   }

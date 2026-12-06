@@ -189,9 +189,14 @@ function hadBearerToken(cfg?: RequestConfigWithFlags): boolean {
  * Wrong-password / OTP failures on login-style routes also return 401 but
  * those requests have no session Bearer — only a dead/revoked JWT should
  * kick the user to Login.
+ *
+ * Network blips / 502–504 during a backend deploy must NEVER clear the
+ * session — users stay signed in and retry when the API is back.
  */
 function shouldForceLocalLogout(error: AxiosError): boolean {
-  if (error.response?.status !== 401) return false;
+  // No HTTP response (deploy restart, DNS, airplane mode) → keep session.
+  if (!error.response) return false;
+  if (error.response.status !== 401) return false;
   const cfg = error.config as RequestConfigWithFlags | undefined;
   if (!hadBearerToken(cfg)) return false;
   const url = requestUrl(cfg);
@@ -205,6 +210,27 @@ function shouldForceLocalLogout(error: AxiosError): boolean {
     return false;
   }
   return true;
+}
+
+/** Collapse burst of gateway errors while Nginx cuts over during deploy. */
+let lastGatewayToastAt = 0;
+const GATEWAY_TOAST_COOLDOWN_MS = 8000;
+
+function shouldSkipGatewaySpam(error: AxiosError): boolean {
+  const status = error.response?.status;
+  const isGateway =
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (!error.response &&
+      (/network error/i.test(error.message ?? '') ||
+        error.code === 'ECONNABORTED' ||
+        error.code === 'ERR_NETWORK'));
+  if (!isGateway) return false;
+  const now = Date.now();
+  if (now - lastGatewayToastAt < GATEWAY_TOAST_COOLDOWN_MS) return true;
+  lastGatewayToastAt = now;
+  return false;
 }
 
 apiClient.interceptors.response.use(
@@ -222,7 +248,7 @@ apiClient.interceptors.response.use(
       emitSessionExpired();
       return Promise.reject(error);
     }
-    if (!shouldSkipErrorToast(error)) {
+    if (!shouldSkipErrorToast(error) && !shouldSkipGatewaySpam(error)) {
       emitToast(apiErrorMessage(error));
       // A failed action should feel different from a successful one even if
       // the user's eyes are on the keyboard rather than the toast.
