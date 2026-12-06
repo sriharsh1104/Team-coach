@@ -6,7 +6,6 @@ import {
   cacheFetch,
   cacheGet,
   cacheInvalidate,
-  cacheSet,
   hasFreshEnough,
 } from '../../api/queryCache';
 import * as statsApi from '../../api/stats';

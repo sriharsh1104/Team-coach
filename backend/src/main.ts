@@ -1,9 +1,43 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { corsOrigin } from './common/cors-origin';
+
+const bootstrapLogger = new Logger('Bootstrap');
+
+/**
+ * mediasoup leave races used to reject with "Producer not found" outside any
+ * await — Node's default unhandledRejection=throw killed the whole API and
+ * every other voice peer with it. Swallow only that known leave noise.
+ */
+function isBenignMediasoupLeaveRace(reason: unknown): boolean {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  return (
+    msg.includes('Producer not found') &&
+    (msg.includes('rtpObserver') || msg.includes('removeProducer'))
+  );
+}
+
+process.on('unhandledRejection', (reason) => {
+  if (isBenignMediasoupLeaveRace(reason)) {
+    bootstrapLogger.warn(
+      `Ignored mediasoup leave race (room peers keep talking): ${
+        reason instanceof Error ? reason.message : String(reason)
+      }`,
+    );
+    return;
+  }
+  // Registering this listener disables Node's default crash — exit ourselves
+  // for unknown rejections so the orchestrator can restart a clean process.
+  bootstrapLogger.error(
+    `Unhandled promise rejection — exiting: ${
+      reason instanceof Error ? reason.stack ?? reason.message : String(reason)
+    }`,
+  );
+  process.exit(1);
+});
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);

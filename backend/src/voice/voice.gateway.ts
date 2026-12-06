@@ -227,38 +227,51 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (!partial?.orgId) return;
     const data = partial as VoiceSocketData;
     const room = this.roomFor(data.roomKey);
+    const orgId = data.orgId;
+    const roomKey = data.roomKey;
+    const userId = data.userId;
+    const kind = data.kind;
+    // Snapshot before closeMedia — transportclose handlers may empty the map.
+    const closedProducerIds = [...data.producers.keys()];
     // Mark cleaned so a second call (manual cleanup then disconnect) is a no-op.
     (client.data as Partial<VoiceSocketData>).orgId = undefined;
 
-    this.closeMedia(data);
-    for (const producerId of data.producers.keys()) {
+    // Only this peer's media — never touch other sockets' transports/router.
+    try {
+      this.closeMedia(data);
+    } catch (err) {
+      this.logger.warn(
+        `closeMedia on leave failed (room stays up): ${(err as Error).message}`,
+      );
+    }
+
+    for (const producerId of closedProducerIds) {
       this.server.to(room).emit('producerClosed', { producerId });
     }
     data.producers.clear();
 
-    const hands = this.raisedHands.get(data.roomKey);
-    if (hands?.delete(data.userId)) {
+    const hands = this.raisedHands.get(roomKey);
+    if (hands?.delete(userId)) {
       this.server
         .to(room)
-        .emit('handRaised', { userId: data.userId, raised: false });
-      if (hands.size === 0) this.raisedHands.delete(data.roomKey);
+        .emit('handRaised', { userId, raised: false });
+      if (hands.size === 0) this.raisedHands.delete(roomKey);
     }
 
     this.signalingLimiter.clear(client.id);
 
-    // Tear the router down once the last peer is gone.
-    // Only announce peerLeft if this user has no other live socket in the
-    // room — otherwise a reconnect's late disconnect silences the new session.
+    // Tear the router down only when the *last* peer is gone.
+    // One person leaving must leave everyone else talking.
     try {
       const remaining = await this.server.in(room).fetchSockets();
       const stillHere = remaining.some(
         (s) =>
           s.id !== client.id &&
-          (s.data as Partial<VoiceSocketData>)?.userId === data.userId,
+          (s.data as Partial<VoiceSocketData>)?.userId === userId,
       );
       if (!stillHere) {
-        this.server.to(room).emit('peerLeft', { userId: data.userId });
-        this.publishOccupancyHint(data.orgId);
+        this.server.to(room).emit('peerLeft', { userId });
+        this.publishOccupancyHint(orgId);
       }
       // Count *other* authenticated peers only. Including the disconnecting
       // socket (still in the room during manual cleanup) blocked teardown;
@@ -267,11 +280,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       const liveOthers = remaining.filter((s) => {
         if (s.id === client.id) return false;
         const d = s.data as Partial<VoiceSocketData>;
-        return !!d?.userId && d.roomKey === data.roomKey;
+        return !!d?.userId && d.roomKey === roomKey;
       });
-      this.sfu.closeRoomIfEmpty(data.roomKey, liveOthers.length);
-      if (data.kind === 'guild') {
-        await this.afterGuildLeave(data, liveOthers);
+      this.sfu.closeRoomIfEmpty(roomKey, liveOthers.length);
+      if (kind === 'guild') {
+        await this.afterGuildLeave(
+          { ...data, orgId, roomKey, userId, kind },
+          liveOthers,
+        );
       }
     } catch (err) {
       this.logger.warn(
@@ -280,13 +296,36 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     }
   }
 
-  /** Closes every mediasoup object this socket owns (transports close producers/consumers too). */
+  /**
+   * Closes mediasoup objects owned by *this* socket only. Failures on one
+   * transport must not skip the rest — and must never take down the shared
+   * room router used by peers still in the call.
+   */
   private closeMedia(data: VoiceSocketData) {
-    for (const producer of data.producers.values()) {
-      this.sfu.unregisterProducer(data.roomKey, producer.id);
+    for (const [id, producer] of [...data.producers.entries()]) {
+      try {
+        this.sfu.unregisterProducer(data.roomKey, id);
+      } catch (err) {
+        this.logger.warn(
+          `unregisterProducer(${id}) on leave: ${(err as Error).message}`,
+        );
+      }
+      try {
+        if (!producer.closed) producer.close();
+      } catch (err) {
+        this.logger.warn(
+          `producer.close(${id}) on leave: ${(err as Error).message}`,
+        );
+      }
     }
-    for (const transport of data.transports.values()) {
-      transport.close();
+    for (const [id, transport] of [...data.transports.entries()]) {
+      try {
+        if (!transport.closed) transport.close();
+      } catch (err) {
+        this.logger.warn(
+          `transport.close(${id}) on leave: ${(err as Error).message}`,
+        );
+      }
     }
     data.transports.clear();
     data.consumers.clear();
@@ -318,7 +357,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       .map((p) => ({
         ...p,
         handRaised: hands?.has(p.userId) ?? false,
-        platform: platforms.get(p.userId) ?? 'web',
+        platform:
+          platforms.get(p.userId) ?? p.platform ?? 'web',
       }));
   }
 
@@ -391,8 +431,20 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           .listProducers(data.roomKey)
           .find((p) => p.producerId === id);
         if (meta?.source === source) {
-          this.sfu.unregisterProducer(data.roomKey, id);
-          existing.close();
+          try {
+            this.sfu.unregisterProducer(data.roomKey, id);
+          } catch (err) {
+            this.logger.warn(
+              `replace-${source} unregister(${id}): ${(err as Error).message}`,
+            );
+          }
+          try {
+            if (!existing.closed) existing.close();
+          } catch (err) {
+            this.logger.warn(
+              `replace-${source} close(${id}): ${(err as Error).message}`,
+            );
+          }
           data.producers.delete(id);
           client.to(this.roomFor(data.roomKey)).emit('producerClosed', {
             producerId: id,
@@ -409,8 +461,16 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     data.producers.set(producer.id, producer);
 
     producer.on('transportclose', () => {
-      this.sfu.unregisterProducer(data.roomKey, producer.id);
+      try {
+        this.sfu.unregisterProducer(data.roomKey, producer.id);
+      } catch (err) {
+        this.logger.warn(
+          `transportclose unregister(${producer.id}): ${(err as Error).message}`,
+        );
+      }
       data.producers.delete(producer.id);
+      // Skip emit if this socket already left — handleDisconnect notifies.
+      if (!(client.data as Partial<VoiceSocketData>)?.orgId) return;
       client.to(this.roomFor(data.roomKey)).emit('producerClosed', {
         producerId: producer.id,
       });
@@ -423,6 +483,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       avatarUrl: data.avatarUrl,
       kind,
       source,
+      platform: data.platform,
     });
 
     client.to(this.roomFor(data.roomKey)).emit('newProducer', {
@@ -458,8 +519,20 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (!producerId) throw new Error('producerId required');
     const producer = data.producers.get(producerId);
     if (!producer) return { closed: false };
-    this.sfu.unregisterProducer(data.roomKey, producerId);
-    producer.close();
+    try {
+      this.sfu.unregisterProducer(data.roomKey, producerId);
+    } catch (err) {
+      this.logger.warn(
+        `closeProducer unregister(${producerId}): ${(err as Error).message}`,
+      );
+    }
+    try {
+      if (!producer.closed) producer.close();
+    } catch (err) {
+      this.logger.warn(
+        `closeProducer close(${producerId}): ${(err as Error).message}`,
+      );
+    }
     data.producers.delete(producerId);
     client.to(this.roomFor(data.roomKey)).emit('producerClosed', { producerId });
     return { closed: true };

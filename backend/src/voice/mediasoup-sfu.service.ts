@@ -25,6 +25,8 @@ export interface RoomParticipantProducer {
   kind: VoiceProducerKind;
   /** mic = voice; screen/camera = video; music = shared audio file. */
   source: VoiceProducerSource;
+  /** Set at produce-time so roster icons don't fall back to "web" on lookup races. */
+  platform?: 'mobile' | 'desktop' | 'web';
 }
 
 interface RoomState {
@@ -34,6 +36,8 @@ interface RoomState {
   // Drives the "who is speaking" highlight on every client — mediasoup
   // measures RTP audio levels server-side so clients don't have to.
   audioLevelObserver: AudioLevelObserver;
+  /** Mic producers currently attached to audioLevelObserver (remove only these). */
+  observedProducerIds: Set<string>;
 }
 
 export type SpeakingListener = (orgId: string, userIds: string[]) => void;
@@ -188,7 +192,12 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
         threshold: -55,
         interval: 400,
       });
-      room = { router, producers: new Map(), audioLevelObserver };
+      room = {
+        router,
+        producers: new Map(),
+        audioLevelObserver,
+        observedProducerIds: new Set(),
+      };
       this.rooms.set(orgId, room);
 
       const current = room;
@@ -265,6 +274,7 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     if (entry.kind !== 'audio' || entry.source !== 'mic') return;
     try {
       await room.audioLevelObserver.addProducer({ producerId: producer.id });
+      room.observedProducerIds.add(producer.id);
     } catch (err) {
       // Non-fatal: speaking highlight just won't light up for this producer.
       this.logger.warn(
@@ -273,15 +283,26 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Drop a producer from room bookkeeping. `removeProducer` is async — the old
+   * sync try/catch never caught "Producer not found" rejections, which crashed
+   * the whole Nest process on leave (server unavailable for everyone).
+   */
   unregisterProducer(orgId: string, producerId: string) {
     const room = this.rooms.get(orgId);
     if (!room) return;
     room.producers.delete(producerId);
-    try {
-      room.audioLevelObserver.removeProducer({ producerId });
-    } catch {
-      // Producer may already be gone (transport closed first) — fine.
-    }
+    if (!room.observedProducerIds.delete(producerId)) return;
+    if (room.audioLevelObserver.closed) return;
+    void room.audioLevelObserver
+      .removeProducer({ producerId })
+      .catch((err) => {
+        // Transport/producer often closes first and mediasoup auto-detaches —
+        // "Producer not found" is expected on leave races.
+        this.logger.debug(
+          `audioLevelObserver.removeProducer(${producerId}): ${(err as Error).message}`,
+        );
+      });
   }
 
   listProducers(orgId: string): RoomParticipantProducer[] {

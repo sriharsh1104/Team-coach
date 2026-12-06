@@ -33,7 +33,6 @@
     "@react-navigation/native": "^6.1.18",
     "@react-navigation/native-stack": "^6.11.0",
     "@react-three/fiber": "^8.18.0",
-    "@sentry/react-native": "~6.10.0",
     "axios": "^1.7.9",
     "expo": "~52.0.11",
     "expo-application": "~6.0.2",
