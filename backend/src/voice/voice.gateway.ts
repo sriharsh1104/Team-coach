@@ -260,9 +260,18 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         this.server.to(room).emit('peerLeft', { userId: data.userId });
         this.publishOccupancyHint(data.orgId);
       }
-      this.sfu.closeRoomIfEmpty(data.roomKey, remaining.length);
+      // Count *other* authenticated peers only. Including the disconnecting
+      // socket (still in the room during manual cleanup) blocked teardown;
+      // raw remaining.length === 0 races also closed the router under people
+      // still in the call → media died and the next join hit 503.
+      const liveOthers = remaining.filter((s) => {
+        if (s.id === client.id) return false;
+        const d = s.data as Partial<VoiceSocketData>;
+        return !!d?.userId && d.roomKey === data.roomKey;
+      });
+      this.sfu.closeRoomIfEmpty(data.roomKey, liveOthers.length);
       if (data.kind === 'guild') {
-        await this.afterGuildLeave(data, remaining);
+        await this.afterGuildLeave(data, liveOthers);
       }
     } catch (err) {
       this.logger.warn(

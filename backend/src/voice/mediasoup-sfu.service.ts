@@ -72,34 +72,17 @@ const MEDIA_CODECS: mediasoup.types.RouterRtpCodecCapability[] = [
 @Injectable()
 export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MediasoupSfuService.name);
-  private worker: Worker;
+  private worker: Worker | null = null;
   private rooms = new Map<string, RoomState>();
   private speakingListeners = new Set<SpeakingListener>();
+  private startingWorker: Promise<void> | null = null;
+  private shuttingDown = false;
 
   constructor(private readonly configService: ConfigService) {}
 
   async onModuleInit() {
     if (!this.isSelfHosted()) return;
-
-    try {
-      this.worker = await mediasoup.createWorker({
-        rtcMinPort: Number(
-          this.configService.get('MEDIASOUP_MIN_PORT', '40000'),
-        ),
-        rtcMaxPort: Number(
-          this.configService.get('MEDIASOUP_MAX_PORT', '40200'),
-        ),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.logger.error(
-        `mediasoup worker did not start (${message}). Voice stays off until VOICE_SELF_HOSTED=false or the worker binary is installed.`,
-      );
-      return;
-    }
-    this.worker.on('died', () => {
-      this.logger.error('mediasoup worker died, restart the server');
-    });
+    await this.ensureWorker();
     const announcedIp = this.configService.get<string>(
       'MEDIASOUP_ANNOUNCED_IP',
     );
@@ -108,11 +91,17 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
         'MEDIASOUP_ANNOUNCED_IP is unset/127.0.0.1 — only clients on this same machine will get audio. Set it to the server public IP in production.',
       );
     }
-    this.logger.log('mediasoup worker started');
   }
 
   async onModuleDestroy() {
-    this.worker?.close();
+    this.shuttingDown = true;
+    try {
+      this.worker?.close();
+    } catch {
+      /* already dead */
+    }
+    this.worker = null;
+    this.rooms.clear();
   }
 
   isSelfHosted(): boolean {
@@ -124,8 +113,69 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     this.speakingListeners.add(listener);
   }
 
+  private workerAlive(): boolean {
+    return !!this.worker && !this.worker.closed;
+  }
+
+  /**
+   * Create / recreate the mediasoup worker. A dead worker used to leave voice
+   * permanently on 503 until a full process restart — after one peer left and
+   * the child process died, nobody could join again.
+   */
+  private async ensureWorker(): Promise<void> {
+    if (!this.isSelfHosted() || this.shuttingDown) return;
+    if (this.workerAlive()) return;
+    if (this.startingWorker) {
+      await this.startingWorker;
+      return;
+    }
+    this.startingWorker = this.startWorker().finally(() => {
+      this.startingWorker = null;
+    });
+    await this.startingWorker;
+  }
+
+  private async startWorker(): Promise<void> {
+    // Drop stale room refs — their routers died with the old worker.
+    this.rooms.clear();
+    this.worker = null;
+    try {
+      const worker = await mediasoup.createWorker({
+        rtcMinPort: Number(
+          this.configService.get('MEDIASOUP_MIN_PORT', '40000'),
+        ),
+        rtcMaxPort: Number(
+          this.configService.get('MEDIASOUP_MAX_PORT', '40200'),
+        ),
+      });
+      worker.on('died', () => {
+        this.logger.error(
+          'mediasoup worker died — clearing rooms and restarting worker',
+        );
+        this.rooms.clear();
+        this.worker = null;
+        if (!this.shuttingDown) {
+          void this.ensureWorker().catch((err) => {
+            this.logger.error(
+              `mediasoup worker restart failed: ${(err as Error).message}`,
+            );
+          });
+        }
+      });
+      this.worker = worker;
+      this.logger.log('mediasoup worker started');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(
+        `mediasoup worker did not start (${message}). Voice stays off until VOICE_SELF_HOSTED=false or the worker binary is installed.`,
+      );
+      this.worker = null;
+    }
+  }
+
   async getOrCreateRoom(orgId: string): Promise<RoomState> {
-    if (!this.worker) {
+    await this.ensureWorker();
+    if (!this.workerAlive() || !this.worker) {
       throw new ServiceUnavailableException('Voice worker is not running');
     }
     let room = this.rooms.get(orgId);
@@ -155,12 +205,34 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     return room;
   }
 
-  /** Drops the router once nobody is left so a long-running server doesn't accumulate them. */
-  closeRoomIfEmpty(orgId: string, connectedPeers: number) {
+  /**
+   * Drops the router once nobody is left so a long-running server doesn't
+   * accumulate them. `livePeerCount` must be *other* still-authenticated
+   * sockets (exclude the disconnecting client) — counting the leaver made
+   * empty rooms stick around; under-counting closed the router under peers
+   * still in the call.
+   */
+  closeRoomIfEmpty(orgId: string, livePeerCount: number) {
     const room = this.rooms.get(orgId);
-    if (!room || connectedPeers > 0 || room.producers.size > 0) return;
-    room.audioLevelObserver.close();
-    room.router.close();
+    if (!room) return;
+    if (livePeerCount > 0) return;
+    if (room.producers.size > 0) {
+      // Another peer still has media registered — never tear the router down
+      // just because socket.io briefly reported 0 sockets (race on leave).
+      this.logger.warn(
+        `closeRoomIfEmpty(${orgId}): 0 live sockets but ${room.producers.size} producer(s) — keeping router`,
+      );
+      return;
+    }
+    try {
+      // router.close() cascades to transports / observers — don't close the
+      // observer first (that ordering has crashed workers in the wild).
+      room.router.close();
+    } catch (err) {
+      this.logger.warn(
+        `closeRoomIfEmpty(${orgId}) router.close failed: ${(err as Error).message}`,
+      );
+    }
     this.rooms.delete(orgId);
   }
 
