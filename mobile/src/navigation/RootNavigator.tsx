@@ -26,6 +26,7 @@ import { OrgSettingsScreen } from '../screens/OrgSettingsScreen';
 import { AccountSettingsScreen } from '../screens/AccountSettingsScreen';
 import { AccountLifecycleScreen } from '../screens/AccountLifecycleScreen';
 import { HelpSupportScreen } from '../screens/HelpSupportScreen';
+import { AboutScreen } from '../screens/AboutScreen';
 import { TwoFactorSetupScreen } from '../screens/TwoFactorSetupScreen';
 import { PermissionsScreen } from '../screens/PermissionsScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
@@ -314,6 +315,11 @@ export function RootNavigator() {
               options={detailOptions(() => ({ title: 'Help & Support' }))}
             />
             <MainStack.Screen
+              name="About"
+              component={AboutScreen}
+              options={detailOptions(() => ({ title: 'About' }))}
+            />
+            <MainStack.Screen
               name="TwoFactorSetup"
               component={TwoFactorSetupScreen}
               options={detailOptions(() => ({
@@ -328,7 +334,7 @@ export function RootNavigator() {
             <MainStack.Screen
               name="SocialHandles"
               component={SocialHandlesScreen}
-              options={detailOptions(() => ({ title: 'Social Handles' }))}
+              options={detailOptions(() => ({ title: 'Org Links' }))}
             />
             <MainStack.Screen
               name="MemberProfile"
@@ -364,7 +370,10 @@ export function RootNavigator() {
           <FloatingTabBarHost home="GuildHome" routeName={guildDrawer.routeName}>
           {withEdgeGestures(
             guildDrawer.openWith,
-            <MainStack.Navigator screenOptions={mainScreenOptions}>
+            <MainStack.Navigator
+              initialRouteName="GuildHome"
+              screenOptions={mainScreenOptions}
+            >
             <MainStack.Screen
               name="GuildHome"
               component={GuildHomeScreen}
@@ -405,6 +414,11 @@ export function RootNavigator() {
               options={detailOptions(() => ({ title: 'Help & Support' }))}
             />
             <MainStack.Screen
+              name="About"
+              component={AboutScreen}
+              options={detailOptions(() => ({ title: 'About' }))}
+            />
+            <MainStack.Screen
               name="TwoFactorSetup"
               component={TwoFactorSetupScreen}
               options={detailOptions(() => ({
@@ -428,7 +442,7 @@ export function RootNavigator() {
               name="SocialHandles"
               component={SocialHandlesScreen}
               options={sectionOptions(guildDrawer.openWith, () => ({
-                title: 'Social Handles',
+                title: 'Org Links',
               }))}
             />
             <MainStack.Screen
@@ -565,12 +579,15 @@ export function RootNavigator() {
           <FloatingTabBarHost home="OrgHome" routeName={orgDrawer.routeName}>
           {withEdgeGestures(
             orgDrawer.openWith,
-            <MainStack.Navigator screenOptions={mainScreenOptions}>
-            <MainStack.Screen
-              name="OrgHome"
-              component={OrgHomeScreen}
-              options={{ headerShown: false }}
-            />
+          <MainStack.Navigator
+            initialRouteName="OrgHome"
+            screenOptions={mainScreenOptions}
+          >
+          <MainStack.Screen
+            name="OrgHome"
+            component={OrgHomeScreen}
+            options={{ headerShown: false }}
+          />
             <MainStack.Screen
               name="Profile"
               component={ProfileScreen}
@@ -616,6 +633,11 @@ export function RootNavigator() {
               name="HelpSupport"
               component={HelpSupportScreen}
               options={detailOptions(() => ({ title: 'Help & Support' }))}
+            />
+            <MainStack.Screen
+              name="About"
+              component={AboutScreen}
+              options={detailOptions(() => ({ title: 'About' }))}
             />
             <MainStack.Screen
               name="TwoFactorSetup"
@@ -737,7 +759,7 @@ export function RootNavigator() {
               name="SocialHandles"
               component={SocialHandlesScreen}
               options={sectionOptions(orgDrawer.openWith, () => ({
-                title: 'Social Handles',
+                title: 'Org Links',
               }))}
             />
             <MainStack.Screen

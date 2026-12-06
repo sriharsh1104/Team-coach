@@ -19,7 +19,8 @@ import {
   sanitizeGameUid,
 } from '../../api/profileGames';
 import { RoleChips } from './RoleChips';
-import { TelegramPhoneVerify } from './TelegramPhoneVerify';
+// TODO(phone-verify): re-enable when Telegram phone verification ships again.
+// import { TelegramPhoneVerify } from './TelegramPhoneVerify';
 import { CopyableInput } from './CopyableInput';
 import { CopyableField } from './CopyableField';
 import { CopyButton } from './CopyButton';
@@ -49,9 +50,9 @@ type ProfileTab = 'user' | 'game' | 'devices' | 'social';
 const PROFILE_TAB_IDS: ProfileTab[] = ['user', 'game', 'devices', 'social'];
 
 // IGN and UID are compulsory for every user — everything else (phone,
-// socials) stays optional. The phone is verified later from the User tab via
-// Telegram and never blocks the post-login gate. Mirrors the backend's
-// isProfileComplete.
+// socials) stays optional. Phone verification is temporarily disabled
+// (TODO phone-verify) and never blocks the post-login gate. Mirrors the
+// backend's isProfileComplete.
 function isFormComplete(inGameName: string, inGameUid: string) {
   return !!(inGameName.trim() && inGameUid.trim());
 }
@@ -61,17 +62,21 @@ export function ProfileScreen({
   route,
 }: {
   mustComplete?: boolean;
-  /** Passed by the stack navigator; Settings → Edit sets `edit: true`. */
-  route?: { params?: { edit?: boolean } };
+  /** Passed by the stack navigator; Settings → Edit / My Social Handles. */
+  route?: { params?: { edit?: boolean; tab?: ProfileTab } };
 } = {}) {
   const shared = useSharedStyles();
-  const { refreshUser } = useAuth();
+  const { refreshUser, logout } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(profileStyles);
   const { message: toastMessage, showToast } = useToast();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const { tab, openTab } = useBookTabs(PROFILE_TAB_IDS, 'user');
+  const initialTab =
+    route?.params?.tab && PROFILE_TAB_IDS.includes(route.params.tab)
+      ? route.params.tab
+      : 'user';
+  const { tab, openTab } = useBookTabs(PROFILE_TAB_IDS, initialTab);
   const profileTab = tab as ProfileTab;
   // Settings hub Edit should land in the form, not a second Edit tap.
   const startEditing = mustComplete || !!route?.params?.edit;
@@ -220,9 +225,21 @@ export function ProfileScreen({
         </View>
 
         {mustComplete && (
-          <Text style={styles.introText}>
-            Just a few required details before you continue.
-          </Text>
+          <View style={staticStyles.onboardingBanner}>
+            <Text style={styles.introText}>
+              Just a few required details before you continue. Finish within 5
+              minutes, or this signup will be cleared.
+            </Text>
+            <SoftPressable
+              style={styles.logoutBtn}
+              onPress={() => void logout()}
+              pressScale={0.97}
+              accessibilityRole="button"
+              accessibilityLabel="Log Out"
+            >
+              <Text style={styles.logoutText}>Log Out</Text>
+            </SoftPressable>
+          </View>
         )}
 
         <SegmentedTabs
@@ -306,8 +323,8 @@ function UserProfileSection({
   const [isEditing, setIsEditing] = useState(startEditing);
   const [isSaving, setIsSaving] = useState(false);
   const [name, setName] = useState(profile.name);
-  // The phone is not part of this form: it is optional and set only through
-  // Telegram verification (TelegramPhoneVerify), so saving never sends a number.
+  // Phone is optional and not editable here — Telegram verify is temporarily
+  // commented out (TODO phone-verify), so saving never sends a number.
   const canSave = name.trim().length > 0;
 
   const onSave = async () => {
@@ -369,12 +386,23 @@ function UserProfileSection({
         </>
       )}
 
+      {/* TODO(phone-verify): restore TelegramPhoneVerify here.
       <Text style={staticStyles.sectionLabel}>Phone (optional)</Text>
       <TelegramPhoneVerify
         profile={profile}
         onVerified={onUpdated}
         showToast={showToast}
       />
+      */}
+      {profile.phone ? (
+        <>
+          <Text style={staticStyles.sectionLabel}>Phone</Text>
+          <CopyableField
+            label={profile.phoneVerifiedAt ? 'Verified' : 'Saved'}
+            value={profile.phone}
+          />
+        </>
+      ) : null}
 
       <SoftPressable
         style={[
@@ -424,7 +452,7 @@ function filledGameProfiles(profile: Profile): GameProfile[] {
   if (profile.inGameName || profile.inGameUid || profile.roles[0]) {
     return [
       {
-        game: 'FREE_FIRE',
+        game: lockedPrimaryGame(profile) ?? 'FREE_FIRE',
         inGameName: profile.inGameName,
         inGameUid: profile.inGameUid,
         role: profile.roles[0] ?? null,
@@ -432,6 +460,14 @@ function filledGameProfiles(profile: Profile): GameProfile[] {
     ];
   }
   return [];
+}
+
+function lockedPrimaryGame(profile: Profile): GameId | null {
+  const raw = profile.primaryGame;
+  if (raw === 'FREE_FIRE' || raw === 'BGMI' || raw === 'MOBILE_LEGENDS' || raw === 'LOL') {
+    return raw;
+  }
+  return null;
 }
 
 function GameProfileSection({
@@ -452,15 +488,27 @@ function GameProfileSection({
   const shared = useSharedStyles();
   const { colors } = useTheme();
   const styles = useThemedStyles(profileStyles);
+  const pinned = lockedPrimaryGame(profile);
+  const gameLocked = !!pinned;
   const [isEditing, setIsEditing] = useState(startEditing);
   const [isSaving, setIsSaving] = useState(false);
-  const [game, setGame] = useState<GameId>('FREE_FIRE');
-  const initial = profileForGame(profile, 'FREE_FIRE');
+  const [game, setGame] = useState<GameId>(pinned ?? 'FREE_FIRE');
+  const initial = profileForGame(profile, pinned ?? 'FREE_FIRE');
   const [role, setRole] = useState<string | null>(initial.role);
   const [inGameName, setInGameName] = useState(initial.inGameName);
   const [inGameUid, setInGameUid] = useState(initial.inGameUid);
 
-  const loadGame = (next: GameId) => {
+  useEffect(() => {
+    const next = lockedPrimaryGame(profile) ?? 'FREE_FIRE';
+    const data = profileForGame(profile, next);
+    setGame(next);
+    setRole(data.role);
+    setInGameName(data.inGameName);
+    setInGameUid(data.inGameUid);
+  }, [profile]);
+
+  const pickGame = (next: GameId) => {
+    if (gameLocked) return;
     const data = profileForGame(profile, next);
     setGame(next);
     setRole(data.role);
@@ -472,8 +520,7 @@ function GameProfileSection({
     setRole((prev) => (prev === next ? null : next));
   };
 
-  const ffRequired = mustComplete && game === 'FREE_FIRE';
-  const canSave = !ffRequired || !!(inGameName.trim() && inGameUid.trim());
+  const canSave = isFormComplete(inGameName, inGameUid);
   const roleOptions = GAME_ROLE_OPTIONS[game];
   const saved = filledGameProfiles(profile);
 
@@ -488,7 +535,7 @@ function GameProfileSection({
         role,
       });
       await onUpdated(updated);
-      if (mustComplete && game === 'FREE_FIRE') {
+      if (mustComplete) {
         onAdvance?.();
       } else {
         setIsEditing(false);
@@ -504,33 +551,12 @@ function GameProfileSection({
     }
   };
 
-  const onClearOptional = async () => {
-    if (game === 'FREE_FIRE') return;
-    setIsSaving(true);
-    try {
-      const updated = await usersApi.removeGameProfile(game);
-      await onUpdated(updated);
-      setRole(null);
-      setInGameName('');
-      setInGameUid('');
-      setIsEditing(false);
-      showToast(`${gameLabel(game)} cleared`);
-    } catch (err: any) {
-      showToast(
-        err?.response?.data?.message?.toString() ??
-          'Could not clear. Please try again.',
-      );
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   if (!isEditing) {
     return (
       <View>
         {saved.length === 0 ? (
           <Text style={{ color: colors.textMuted, marginTop: 12, marginBottom: 12 }}>
-            No games set yet
+            No game set yet
           </Text>
         ) : (
           saved.map((row) => (
@@ -552,12 +578,15 @@ function GameProfileSection({
           ))
         )}
 
+        {gameLocked ? (
+          <Text style={styles.optionalHint}>
+            Game is locked. Ask your team owner to change it from Members.
+          </Text>
+        ) : null}
+
         <SoftPressable
           style={styles.editButton}
-          onPress={() => {
-            loadGame('FREE_FIRE');
-            setIsEditing(true);
-          }}
+          onPress={() => setIsEditing(true)}
           pressScale={0.97}
         >
           <ButtonLabel icon="edit" color={colors.link}>
@@ -574,12 +603,18 @@ function GameProfileSection({
       <View style={staticStyles.gamePicker}>
         {GAME_OPTIONS.map((opt) => {
           const active = game === opt.id;
+          const disabled = gameLocked && opt.id !== game;
           return (
             <SoftPressable
               key={opt.id}
-              style={[styles.gameChip, active && styles.gameChipActive]}
-              onPress={() => loadGame(opt.id)}
-              pressScale={0.96}
+              style={[
+                styles.gameChip,
+                active && styles.gameChipActive,
+                disabled && { opacity: 0.4 },
+              ]}
+              onPress={() => pickGame(opt.id)}
+              pressScale={disabled ? 1 : 0.96}
+              disabled={disabled}
             >
               <Text style={active ? styles.gameChipTextActive : styles.gameChipText}>
                 {opt.label}
@@ -588,13 +623,19 @@ function GameProfileSection({
           );
         })}
       </View>
-      {game !== 'FREE_FIRE' ? (
-        <Text style={styles.optionalHint}>Optional — add only if you play this title.</Text>
+      {gameLocked ? (
+        <Text style={styles.optionalHint}>
+          Locked after signup. Ask your team owner to change it from Members.
+        </Text>
       ) : mustComplete ? (
         <Text style={styles.optionalHint}>
-          Free Fire IGN and UID are required to continue.
+          Pick your game once — you cannot change it later without the owner.
         </Text>
-      ) : null}
+      ) : (
+        <Text style={styles.optionalHint}>
+          Choose your primary game. This choice is permanent for you.
+        </Text>
+      )}
 
       <Text style={staticStyles.sectionLabel}>Role</Text>
       <RoleChips
@@ -603,9 +644,7 @@ function GameProfileSection({
         options={roleOptions}
       />
 
-      <Text style={staticStyles.sectionLabel}>
-        In-Game Name (IGN) {ffRequired ? '*' : ''}
-      </Text>
+      <Text style={staticStyles.sectionLabel}>In-Game Name (IGN) *</Text>
       <CopyableInput
         placeholder={
           game === 'LOL' ? 'Summoner name' : 'Your in-game name'
@@ -615,7 +654,7 @@ function GameProfileSection({
       />
 
       <Text style={staticStyles.sectionLabel}>
-        {game === 'LOL' ? 'Riot ID / UID' : 'UID'} {ffRequired ? '*' : ''}
+        {game === 'LOL' ? 'Riot ID / UID' : 'UID'} *
       </Text>
       <CopyableInput
         placeholder={game === 'LOL' ? 'Name#TAG or account id' : 'Your in-game UID'}
@@ -624,7 +663,7 @@ function GameProfileSection({
         keyboardType={game === 'LOL' ? 'default' : 'number-pad'}
         inputMode={game === 'LOL' ? 'text' : 'numeric'}
       />
-      {ffRequired ? <Text style={styles.requiredHint}>* Required</Text> : null}
+      <Text style={styles.requiredHint}>* Required</Text>
 
       <SoftPressable
         style={[
@@ -635,28 +674,10 @@ function GameProfileSection({
         onPress={onSave}
         pressScale={0.98}
       >
-        <ButtonLabel icon={mustComplete && game === 'FREE_FIRE' ? 'arrow-forward' : 'save'}>
-          {isSaving
-            ? 'Saving…'
-            : mustComplete && game === 'FREE_FIRE'
-              ? 'Continue'
-              : 'Save'}
+        <ButtonLabel icon={mustComplete ? 'arrow-forward' : 'save'}>
+          {isSaving ? 'Saving…' : mustComplete ? 'Continue' : 'Save'}
         </ButtonLabel>
       </SoftPressable>
-
-      {game !== 'FREE_FIRE' &&
-      (role || inGameName.trim() || inGameUid.trim()) ? (
-        <SoftPressable
-          style={[styles.clearGameBtn, isSaving && shared.buttonDisabled]}
-          disabled={isSaving}
-          onPress={() => void onClearOptional()}
-          pressScale={0.98}
-        >
-          <ButtonLabel icon="trash" color={colors.danger}>
-            Clear {gameLabel(game)}
-          </ButtonLabel>
-        </SoftPressable>
-      ) : null}
     </View>
   );
 }
@@ -924,6 +945,10 @@ const staticStyles = StyleSheet.create({
   deviceActionBtn: { width: 44, height: 44 },
   // Clear air between the phone-verify block and the primary Save/Continue button.
   saveButton: { marginTop: 24 },
+  onboardingBanner: {
+    gap: 12,
+    marginBottom: 16,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1029,8 +1054,22 @@ function profileStyles(c: ThemeColors) {
     },
     introText: {
       color: c.textMuted,
-      marginBottom: 8,
+      marginBottom: 0,
       textAlign: 'center' as const,
+      lineHeight: 20,
+    },
+    logoutBtn: {
+      alignSelf: 'center' as const,
+      paddingVertical: 10,
+      paddingHorizontal: 18,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: c.danger,
+    },
+    logoutText: {
+      color: c.danger,
+      fontSize: 14,
+      fontWeight: '700' as const,
     },
     requiredHint: {
       color: c.textMuted,

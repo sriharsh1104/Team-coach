@@ -1,6 +1,25 @@
 export type VoiceChannelStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
-export type VoiceRoomKind = 'team' | 'guild';
+export type VoiceRoomKind = 'team' | 'guild' | 'direct';
+
+/** Client device class — display only. */
+export type VoiceClientPlatform = 'mobile' | 'desktop' | 'web';
+
+export type VoiceVideoShare = {
+  participantId: string;
+  participantName: string;
+  isLocal: boolean;
+  /** MediaStream for <video> — local camera preview or remote consumer. */
+  stream: MediaStream | null;
+  shareId: string;
+};
+
+export type VoiceMusicShare = {
+  title: string;
+  isLocal: boolean;
+  fromName: string;
+  status: 'playing';
+};
 
 export type VoiceParticipant = {
   id: string;
@@ -10,6 +29,10 @@ export type VoiceParticipant = {
   isHandRaised: boolean;
   isHostMuted?: boolean;
   isModerator?: boolean;
+  isScreenSharing?: boolean;
+  isCameraOn?: boolean;
+  isPlayingMusic?: boolean;
+  platform?: VoiceClientPlatform;
 };
 
 export type VoiceChannelController = {
@@ -19,6 +42,19 @@ export type VoiceChannelController = {
   isMuted: boolean;
   isDeafened: boolean;
   isLocalHandRaised: boolean;
+  isScreenSharing: boolean;
+  screenShares: VoiceVideoShare[];
+  screenShare: VoiceVideoShare | null;
+  selectScreenShare: (shareId: string) => void;
+  isCameraOn: boolean;
+  localCamera: VoiceVideoShare | null;
+  remoteCamera: VoiceVideoShare | null;
+  cameraShares: VoiceVideoShare[];
+  selectCamera: (shareId: string) => void;
+  musicShare: VoiceMusicShare | null;
+  canShareScreen: boolean;
+  canUseCamera: boolean;
+  canShareMusic: boolean;
   room: VoiceRoomKind;
   canModerate?: boolean;
   isHostMuted?: boolean;
@@ -30,6 +66,10 @@ export type VoiceChannelController = {
   toggleMute: () => void;
   toggleDeafen: () => void;
   toggleHandRaise: () => void;
+  toggleScreenShare: () => void;
+  toggleCamera: () => void;
+  startMusicShare: (file: File) => void;
+  stopMusicShare: () => void;
   muteAll?: () => void;
   unmuteAll?: () => void;
   setParticipantHostMuted?: (id: string, muted: boolean) => void;

@@ -195,7 +195,7 @@ export function SocialHandlesPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>Social Handles</h1>
+          <h1>Org Links</h1>
           <p>
             {orgName} · partnerships &amp; inquiries
             {isOwner ? ' · owners can edit' : ''}

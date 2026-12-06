@@ -94,11 +94,6 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [active, setActive] = useState<ActiveChat | null>(null);
   const [overlayStack, setOverlayStack] = useState<ChatOverlay[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
-
-  useEffect(() => {
-    setFloatingTabChatOpen(!!active);
-    return () => setFloatingTabChatOpen(false);
-  }, [active]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [chatEpoch, setChatEpoch] = useState(0);
@@ -115,6 +110,11 @@ export function ChatHubScreen({ onLoadError }: Props) {
   );
   /** Inbox long-press target for mute / nickname. */
   const [optionsChannel, setOptionsChannel] = useState<ChatChannel | null>(null);
+
+  useEffect(() => {
+    setFloatingTabChatOpen(!!active);
+    return () => setFloatingTabChatOpen(false);
+  }, [active]);
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     await revalidate(

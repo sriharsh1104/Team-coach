@@ -4,6 +4,9 @@ import { useVoiceOccupancy } from '../useVoiceOccupancy';
 import * as voiceApi from '../../api/voice';
 
 jest.mock('../../api/voice');
+jest.mock('../../realtime/OrgRealtimeProvider', () => ({
+  useOrgRealtimeOptional: () => null,
+}));
 
 const mockedVoiceApi = voiceApi as jest.Mocked<typeof voiceApi>;
 
@@ -57,7 +60,7 @@ describe('useVoiceOccupancy', () => {
     expect(result.current.occupancy.participants).toEqual([]);
   });
 
-  it('keeps the last occupancy when a poll fails', async () => {
+  it('keeps the last occupancy on a single poll failure', async () => {
     const { result } = renderHook(() => useVoiceOccupancy('team'));
     await waitFor(() => expect(result.current.occupancy.count).toBe(1));
 
@@ -68,5 +71,17 @@ describe('useVoiceOccupancy', () => {
       await result.current.refresh();
     });
     expect(result.current.occupancy.count).toBe(1);
+  });
+
+  it('clears occupancy after repeated poll failures', async () => {
+    const { result } = renderHook(() => useVoiceOccupancy('team'));
+    await waitFor(() => expect(result.current.occupancy.count).toBe(1));
+
+    mockedVoiceApi.getVoiceOccupancy.mockRejectedValue(new Error('down'));
+    await act(async () => {
+      await result.current.refresh();
+      await result.current.refresh();
+    });
+    expect(result.current.occupancy.count).toBe(0);
   });
 });

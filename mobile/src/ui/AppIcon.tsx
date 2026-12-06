@@ -40,6 +40,7 @@ export type AppIconName =
   | 'person-remove-outline'
   | 'phone-down'
   | 'phone-portrait-outline'
+  | 'desktop-outline'
   | 'expand'
   | 'contract'
   | 'pin'
@@ -64,6 +65,7 @@ export type AppIconName =
   | 'bar-chart-outline'
   | 'map-outline'
   | 'book-outline'
+  | 'calendar-outline'
   | 'trophy-outline'
   | 'settings-outline'
   | 'trash-outline'
@@ -78,7 +80,9 @@ export type AppIconName =
   | 'game-controller-outline'
   | 'shield-outline'
   | 'home-outline'
-  | 'heart-outline';
+  | 'heart-outline'
+  | 'globe-outline'
+  | 'mail-outline';
 
 type Props = {
   name: AppIconName;
@@ -251,6 +255,49 @@ const ICONS: Record<AppIconName, Renderer> = {
       <Path d="M9 12l2 2 4-4" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
+  'globe-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"
+        stroke={c}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M2 12h20"
+        stroke={c}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
+        stroke={c}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  ),
+  'mail-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z"
+        stroke={c}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M3 7l9 6 9-6"
+        stroke={c}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  ),
   'home-outline': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path
@@ -361,6 +408,13 @@ const ICONS: Record<AppIconName, Renderer> = {
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Rect x="5" y="2" width="14" height="20" rx="2" stroke={c} strokeWidth={2} />
       <Line x1="12" y1="18" x2="12.01" y2="18" stroke={c} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  ),
+  'desktop-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Rect x="2" y="3" width="20" height="14" rx="2" stroke={c} strokeWidth={2} />
+      <Line x1="8" y1="21" x2="16" y2="21" stroke={c} strokeWidth={2} strokeLinecap="round" />
+      <Line x1="12" y1="17" x2="12" y2="21" stroke={c} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   ),
   'expand': (c, s) => (
@@ -567,6 +621,13 @@ const ICONS: Record<AppIconName, Renderer> = {
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path d="M4 19.5A2.5 2.5 0 016.5 17H20" stroke={c} strokeWidth={2} strokeLinecap="round" />
       <Path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z" stroke={c} strokeWidth={2} />
+    </Svg>
+  ),
+  'calendar-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Rect x="3" y="5" width="18" height="16" rx="2" stroke={c} strokeWidth={2} />
+      <Path d="M3 10h18" stroke={c} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M8 3v4M16 3v4" stroke={c} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   ),
   'trophy-outline': (c, s) => (

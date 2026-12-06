@@ -37,7 +37,7 @@ export function VoiceMoreSheet({
   musicShareBusy: boolean;
   onToggleScreenShare: () => void;
   onMusicPress: () => void;
-  /** Admin-granted 1-on-1 Direct Voice only. */
+  /** Direct Voice, or self-hosted mediasoup team/guild. */
   allowVideoSwitch?: boolean;
   isCameraOn?: boolean;
   onToggleCamera?: () => void;

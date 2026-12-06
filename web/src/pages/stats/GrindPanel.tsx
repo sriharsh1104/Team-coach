@@ -201,7 +201,7 @@ export function GrindPanel({
                   <strong>
                     {extraction.status === 'FAILED'
                       ? "Couldn't read screenshot"
-                      : `${extraction.rows.length || '…'} player(s)`}
+                      : `${(extraction.rows ?? []).length || '…'} player(s)`}
                   </strong>
                   <span className="record-note">
                     {new Date(extraction.createdAt).toLocaleString()} ·{' '}

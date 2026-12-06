@@ -24,6 +24,11 @@ export function requestOpenVoice(req: OpenVoiceRequest) {
   listeners.forEach((listener) => listener(next));
 }
 
+/** Logout / account switch — drop pending voice deep-links. */
+export function clearPendingOpenVoice() {
+  pending = null;
+}
+
 export function subscribeOpenVoice(listener: Listener): () => void {
   listeners.add(listener);
   if (pending) {

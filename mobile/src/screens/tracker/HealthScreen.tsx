@@ -28,6 +28,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppIcon, AppIconName } from '../../ui/AppIcon';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { emitToast } from '../../ui/toastBus';
+import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
 import {
   isPhoneStepCounterAvailable,
   readPhoneTodaySteps,
@@ -88,13 +89,29 @@ function CardHeader({
   );
 }
 
+function dayToDate(day: string): Date {
+  const parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!parsed) return new Date();
+  return new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]));
+}
+
+function shiftDay(day: string, delta: number): string {
+  const d = dayToDate(day);
+  d.setDate(d.getDate() + delta);
+  return localDay(d);
+}
+
 /** Personal Health tracker — phone step sensor only. */
 export function HealthScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { formatDate } = useDateTimeFormat();
+  const today = localDay();
+  const [selectedDay, setSelectedDay] = useState(today);
   const [data, setData] = useState<HealthToday | null>(null);
   const [phoneOk, setPhoneOk] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [listBusy, setListBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [enablingPhone, setEnablingPhone] = useState(false);
@@ -105,6 +122,8 @@ export function HealthScreen() {
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  const isToday = selectedDay === today;
+
   const loadBadges = useCallback(async () => {
     try {
       setBadges(await listStepBadges());
@@ -113,43 +132,50 @@ export function HealthScreen() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    const day = localDay();
+  const refresh = useCallback(async (day: string) => {
+    const viewingToday = day === localDay();
     let steps: number | null = null;
 
-    const phoneSteps = await readPhoneTodaySteps();
-    if (phoneSteps != null) {
-      steps = phoneSteps;
-      setPhoneOk(true);
-    } else {
-      setPhoneOk(false);
+    if (viewingToday) {
+      const phoneSteps = await readPhoneTodaySteps();
+      if (phoneSteps != null) {
+        steps = phoneSteps;
+        setPhoneOk(true);
+      } else {
+        setPhoneOk(false);
+      }
     }
 
     try {
-      let today: HealthToday;
+      let row: HealthToday;
 
-      if (steps != null) {
+      if (viewingToday && steps != null) {
         setSyncing(true);
         const deviceId = await getStepDeviceId();
         // Every phone reports its own today total; backend merges (sum when
         // walks differ, ~max when both phones were in the same pocket).
-        today = await upsertHealthDay({ day, steps, source: deviceId });
+        row = await upsertHealthDay({ day, steps, source: deviceId });
       } else {
-        today = await getHealthToday(day);
+        row = await getHealthToday(day);
       }
 
-      setData(today);
-      setStepGoalInput(String(today.stepGoal));
-      setWeightInput(today.weightKg != null ? String(today.weightKg) : '');
+      setData(row);
+      setStepGoalInput(String(row.stepGoal));
+      setWeightInput(row.weightKg != null ? String(row.weightKg) : '');
     } catch {
       emitToast('Could not load health data');
     } finally {
       setSyncing(false);
       setLoading(false);
+      setListBusy(false);
     }
   }, []);
 
   const openGoalModal = () => {
+    if (!isToday) {
+      emitToast('Goals can only be edited for today');
+      return;
+    }
     if (data) {
       setStepGoalInput(String(data.stepGoal));
       setWeightInput(data.weightKg != null ? String(data.weightKg) : '');
@@ -176,7 +202,7 @@ export function HealthScreen() {
       await updateHealthGoals({ stepGoal, weightKg });
       emitToast('Goal updated');
       setGoalModalOpen(false);
-      await refresh();
+      await refresh(selectedDay);
     } catch {
       emitToast('Could not update your goal');
     } finally {
@@ -186,22 +212,26 @@ export function HealthScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
-      void refresh();
+      if (!data) setLoading(true);
+      else setListBusy(true);
+      void refresh(selectedDay);
       void loadBadges();
-    }, [refresh, loadBadges]),
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- data gate only
+    }, [refresh, loadBadges, selectedDay]),
   );
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void refresh();
+      if (next === 'active' && selectedDay === localDay()) {
+        void refresh(selectedDay);
+      }
     });
     return () => sub.remove();
-  }, [refresh]);
+  }, [refresh, selectedDay]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refresh();
+    await refresh(selectedDay);
     setRefreshing(false);
   };
 
@@ -223,8 +253,8 @@ export function HealthScreen() {
         return;
       }
       emitToast(`Phone steps connected · ${n.toLocaleString()} today`);
-      setLoading(true);
-      await refresh();
+      setListBusy(true);
+      await refresh(localDay());
     } finally {
       setEnablingPhone(false);
     }
@@ -248,11 +278,17 @@ export function HealthScreen() {
   const heartGoal = data?.heartGoal ?? 40;
   const heartLeft = data?.heartRemaining ?? Math.max(0, heartGoal - heartPoints);
   const streakTint = '#f59e0b';
+  const dayLabel = isToday
+    ? 'Today'
+    : selectedDay === shiftDay(today, -1)
+      ? 'Yesterday'
+      : formatDate(dayToDate(selectedDay));
 
   return (
     <Screen padBottom={false}>
       <ScrollView
         contentContainerStyle={styles.content}
+        style={listBusy ? styles.contentBusy : undefined}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -261,26 +297,65 @@ export function HealthScreen() {
           />
         }
       >
-        <View style={styles.toolbar}>
+        <View style={styles.dayNav}>
+          <Pressable
+            onPress={() => setSelectedDay((d) => shiftDay(d, -1))}
+            hitSlop={12}
+            accessibilityLabel="Previous day"
+            style={styles.dayNavBtn}
+          >
+            <AppIcon name="chevron-back" size={22} color={colors.icon} />
+          </Pressable>
+          <Pressable
+            onPress={() => setHistoryOpen(true)}
+            style={styles.dayNavCenter}
+            accessibilityLabel="Open calendar"
+          >
+            <Text style={styles.dayNavTitle}>{dayLabel}</Text>
+            <Text style={styles.dayNavHint}>Tap for calendar</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (selectedDay < today) {
+                setSelectedDay((d) => shiftDay(d, 1));
+              }
+            }}
+            hitSlop={12}
+            accessibilityLabel="Next day"
+            style={[
+              styles.dayNavBtn,
+              styles.dayNavBtnForward,
+              isToday && styles.dayNavBtnDisabled,
+            ]}
+            disabled={isToday}
+          >
+            <AppIcon
+              name="chevron-back"
+              size={22}
+              color={isToday ? colors.border : colors.icon}
+            />
+          </Pressable>
           <Pressable
             onPress={() => setHistoryOpen(true)}
             hitSlop={10}
-            accessibilityLabel="Open history"
+            accessibilityLabel="Open calendar"
             style={styles.toolbarBtn}
           >
-            <AppIcon name="book-outline" size={20} color={colors.icon} />
+            <AppIcon name="calendar-outline" size={20} color={colors.icon} />
           </Pressable>
-          <Pressable
-            onPress={openGoalModal}
-            hitSlop={10}
-            accessibilityLabel="Edit goals"
-            style={styles.toolbarBtn}
-          >
-            <AppIcon name="pencil-outline" size={20} color={colors.icon} />
-          </Pressable>
+          {isToday ? (
+            <Pressable
+              onPress={openGoalModal}
+              hitSlop={10}
+              accessibilityLabel="Edit goals"
+              style={styles.toolbarBtn}
+            >
+              <AppIcon name="pencil-outline" size={20} color={colors.icon} />
+            </Pressable>
+          ) : null}
         </View>
 
-        {!phoneOk ? (
+        {isToday && !phoneOk ? (
           <View style={styles.banner}>
             <View style={styles.bannerHeaderRow}>
               <AppIcon
@@ -304,7 +379,7 @@ export function HealthScreen() {
               </Text>
             </SoftPressable>
           </View>
-        ) : (
+        ) : isToday && phoneOk ? (
           <View style={styles.readyPill}>
             <AppIcon
               name="checkmark-circle"
@@ -315,12 +390,19 @@ export function HealthScreen() {
               Phone sensor — multi-device totals merge on your account
             </Text>
           </View>
+        ) : (
+          <View style={styles.readyPill}>
+            <AppIcon name="calendar-outline" size={14} color={colors.textMuted} />
+            <Text style={styles.readyText}>
+              Viewing a past day — pull to refresh that day’s saved totals
+            </Text>
+          </View>
         )}
 
         <View style={styles.card}>
           <CardHeader
             icon="bar-chart-outline"
-            label="Steps Today"
+            label={isToday ? 'Steps Today' : 'Steps'}
             tint={colors.chrome}
           />
           <Text style={styles.cardValue}>{steps.toLocaleString()}</Text>
@@ -416,6 +498,8 @@ export function HealthScreen() {
 
       <HealthHistoryModal
         visible={historyOpen}
+        selectedDay={selectedDay}
+        onSelectDay={setSelectedDay}
         onClose={() => setHistoryOpen(false)}
       />
 
@@ -423,17 +507,26 @@ export function HealthScreen() {
         visible={goalModalOpen}
         transparent
         animationType="fade"
+        statusBarTranslucent
+        presentationStyle="overFullScreen"
         onRequestClose={() => setGoalModalOpen(false)}
       >
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setGoalModalOpen(false)}
-        >
+        <View style={styles.modalBackdrop}>
           <Pressable
-            style={styles.modalCard}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <Text style={styles.modalTitle}>Edit goals</Text>
+            style={styles.modalDismiss}
+            onPress={() => setGoalModalOpen(false)}
+          />
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit goals</Text>
+              <Pressable
+                onPress={() => setGoalModalOpen(false)}
+                hitSlop={12}
+                accessibilityLabel="Close"
+              >
+                <AppIcon name="close" size={22} color={colors.icon} />
+              </Pressable>
+            </View>
             <Text style={styles.goalFieldLabel}>Daily steps</Text>
             <TextInput
               style={styles.goalInput}
@@ -472,8 +565,8 @@ export function HealthScreen() {
                 </Text>
               </SoftPressable>
             </View>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </Screen>
   );
@@ -504,18 +597,50 @@ function makeStyles(c: ThemeColors) {
       paddingBottom: 32,
       gap: 12,
     },
-    toolbar: {
+    contentBusy: {
+      opacity: 0.55,
+    },
+    dayNav: {
       flexDirection: 'row' as const,
-      justifyContent: 'flex-end' as const,
-      gap: 4,
-      marginBottom: -4,
+      alignItems: 'center' as const,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+      borderRadius: 12,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
+      gap: 2,
+    },
+    dayNavBtn: {
+      padding: 10,
+    },
+    dayNavBtnForward: {
+      transform: [{ scaleX: -1 }],
+    },
+    dayNavBtnDisabled: {
+      opacity: 0.35,
+    },
+    dayNavCenter: {
+      flex: 1,
+      alignItems: 'center' as const,
+      gap: 2,
+    },
+    dayNavTitle: {
+      color: c.text,
+      fontSize: 16,
+      fontWeight: '700' as const,
+    },
+    dayNavHint: {
+      color: c.textDim,
+      fontSize: 12,
     },
     toolbarBtn: {
       padding: 8,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.surface,
+      backgroundColor: c.bg,
+      marginRight: 4,
     },
     banner: {
       borderWidth: 1,
@@ -678,22 +803,32 @@ function makeStyles(c: ThemeColors) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: 'rgba(0,0,0,0.62)',
       justifyContent: 'center' as const,
       padding: 24,
     },
+    modalDismiss: {
+      ...({ position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 }),
+    },
+    // Opaque `bg` — translucent `surface` lets the page bleed through the dialog.
     modalCard: {
-      backgroundColor: c.surface,
+      backgroundColor: c.bg,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
       padding: 16,
+      zIndex: 1,
+    },
+    modalHeader: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      marginBottom: 8,
     },
     modalTitle: {
       color: c.text,
       fontSize: 17,
       fontWeight: '700' as const,
-      marginBottom: 4,
     },
     modalHint: {
       color: c.textDim,

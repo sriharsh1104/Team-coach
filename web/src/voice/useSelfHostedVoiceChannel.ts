@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Device, types as mediasoupTypes } from 'mediasoup-client';
 import type { Socket } from 'socket.io-client';
 import {
@@ -6,7 +6,13 @@ import {
   logVoiceJoin,
   VoiceRoomKind,
 } from '../api/voice';
-import type { VoiceChannelController, VoiceParticipant } from './types';
+import type {
+  VoiceChannelController,
+  VoiceClientPlatform,
+  VoiceMusicShare,
+  VoiceParticipant,
+  VoiceVideoShare,
+} from './types';
 
 function emitAsync<T = unknown>(
   socket: Socket,
@@ -21,38 +27,82 @@ function emitAsync<T = unknown>(
   });
 }
 
+type ProducerSource = 'mic' | 'screen' | 'camera' | 'music';
+
 type RemoteProducer = {
   producerId: string;
   userId: string;
   userName: string;
   avatarUrl?: string | null;
   handRaised?: boolean;
+  kind?: 'audio' | 'video';
+  source?: ProducerSource;
+  platform?: VoiceClientPlatform;
+};
+
+type ProducerOwner = {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+  kind: 'audio' | 'video';
+  source: ProducerSource;
+  platform?: VoiceClientPlatform;
+};
+
+type RoomMember = {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+  platform?: VoiceClientPlatform;
 };
 
 type GuildVoiceState = {
   listenOnly: boolean;
   mutedIds: string[];
   moderatorIds: string[];
-  members?: Array<{ id: string; name: string; avatarUrl?: string | null }>;
+  members?: RoomMember[];
   count: number;
   max: number;
   userId?: string;
   canModerate?: boolean;
 };
 
-type ConsumerEntry = {
+type AudioConsumerEntry = {
   consumer: mediasoupTypes.Consumer;
   userId: string;
+  source: 'mic' | 'music';
   audio: HTMLAudioElement;
 };
 
+type VideoConsumerEntry = {
+  consumer: mediasoupTypes.Consumer;
+  userId: string;
+  stream: MediaStream;
+};
+
+function canCaptureDisplay(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    !!navigator.mediaDevices?.getDisplayMedia
+  );
+}
+
+function canCaptureCamera(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    !!navigator.mediaDevices?.getUserMedia
+  );
+}
+
 /**
- * Browser mediasoup voice — same Contabo SFU as the mobile app, so phone and
- * desktop can share a team/guild room. No music share / screen share / PTT in v1.
+ * Browser / Tauri mediasoup voice — same Contabo SFU as the mobile app.
+ * Mic + camera + screen + music (file → Web Audio producer).
  */
 export function useSelfHostedVoiceChannel(
   authToken: string,
   room: VoiceRoomKind = 'team',
+  selfUserId?: string | null,
+  peerId?: string | null,
 ): VoiceChannelController {
   const [status, setStatus] = useState<VoiceChannelController['status']>('idle');
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
@@ -65,6 +115,13 @@ export function useSelfHostedVoiceChannel(
   const [isListenOnly, setIsListenOnly] = useState(false);
   const [roomCount, setRoomCount] = useState<number | undefined>();
   const [roomMax, setRoomMax] = useState<number | undefined>();
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isCameraOn, setIsCameraOn] = useState(false);
+  const [screenShares, setScreenShares] = useState<VoiceVideoShare[]>([]);
+  const [cameraShares, setCameraShares] = useState<VoiceVideoShare[]>([]);
+  const [selectedShareId, setSelectedShareId] = useState<string | null>(null);
+  const [selectedCameraId, setSelectedCameraId] = useState<string | null>(null);
+  const [musicShare, setMusicShare] = useState<VoiceMusicShare | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const deviceRef = useRef<Device | null>(null);
@@ -72,14 +129,27 @@ export function useSelfHostedVoiceChannel(
   const recvTransportRef = useRef<mediasoupTypes.Transport | null>(null);
   const producerRef = useRef<mediasoupTypes.Producer | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
-  const consumersRef = useRef<Map<string, ConsumerEntry>>(new Map());
-  const userConsumersRef = useRef<Map<string, string>>(new Map());
-  const producerOwnersRef = useRef<
-    Map<string, { id: string; name: string; avatarUrl?: string | null }>
-  >(new Map());
-  const roomMembersRef = useRef<
-    Map<string, { id: string; name: string; avatarUrl?: string | null }>
-  >(new Map());
+  const screenProducerRef = useRef<mediasoupTypes.Producer | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const cameraProducerRef = useRef<mediasoupTypes.Producer | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const musicProducerRef = useRef<mediasoupTypes.Producer | null>(null);
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const musicCtxRef = useRef<AudioContext | null>(null);
+  const musicObjectUrlRef = useRef<string | null>(null);
+  const musicTitleRef = useRef<string | null>(null);
+  const isScreenSharingRef = useRef(false);
+  const isCameraOnRef = useRef(false);
+  const isMusicSharingRef = useRef(false);
+  const selectedShareIdRef = useRef<string | null>(null);
+  const selectedCameraIdRef = useRef<string | null>(null);
+  const selfIdRef = useRef<string | null>(null);
+  const audioConsumersRef = useRef<Map<string, AudioConsumerEntry>>(new Map());
+  const micByUserRef = useRef<Map<string, string>>(new Map());
+  const musicByProducerRef = useRef<Map<string, string>>(new Map());
+  const videoConsumersRef = useRef<Map<string, VideoConsumerEntry>>(new Map());
+  const producerOwnersRef = useRef<Map<string, ProducerOwner>>(new Map());
+  const roomMembersRef = useRef<Map<string, RoomMember>>(new Map());
   const speakingIdsRef = useRef<Set<string>>(new Set());
   const handRaisedIdsRef = useRef<Set<string>>(new Set());
   const hostMutedIdsRef = useRef<Set<string>>(new Set());
@@ -89,10 +159,115 @@ export function useSelfHostedVoiceChannel(
   const isMutedRef = useRef(false);
   const isDeafenedRef = useRef(false);
   const isHostMutedRef = useRef(false);
-  const joinRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const refreshVideoShares = useCallback(
+    (
+      source: 'screen' | 'camera',
+      setList: (v: VoiceVideoShare[]) => void,
+      selectedRef: { current: string | null },
+      setSelected: (v: string | null) => void,
+      localOn: boolean,
+      localProducerId: string | undefined,
+      localStream: MediaStream | null,
+    ) => {
+      const self = selfIdRef.current;
+      const next: VoiceVideoShare[] = [];
+      if (localOn && self) {
+        next.push({
+          participantId: self,
+          participantName: 'You',
+          isLocal: true,
+          stream: source === 'camera' ? localStream : null,
+          shareId: localProducerId ?? `local-${source}:${self}`,
+        });
+      }
+      for (const [producerId, owner] of producerOwnersRef.current) {
+        if (owner.source !== source) continue;
+        if (self && owner.id === self) continue;
+        const video = videoConsumersRef.current.get(producerId);
+        next.push({
+          participantId: owner.id,
+          participantName: owner.name || 'Member',
+          isLocal: false,
+          stream: video?.stream ?? null,
+          shareId: producerId,
+        });
+      }
+      setList(next);
+      const still =
+        selectedRef.current &&
+        next.some((s) => s.shareId === selectedRef.current);
+      if (still) return;
+      const preferRemote = next.find((s) => !s.isLocal) ?? next[0] ?? null;
+      selectedRef.current = preferRemote?.shareId ?? null;
+      setSelected(selectedRef.current);
+    },
+    [],
+  );
+
+  const refreshScreenShares = useCallback(() => {
+    refreshVideoShares(
+      'screen',
+      setScreenShares,
+      selectedShareIdRef,
+      setSelectedShareId,
+      isScreenSharingRef.current,
+      screenProducerRef.current?.id,
+      null,
+    );
+  }, [refreshVideoShares]);
+
+  const refreshCameraShares = useCallback(() => {
+    refreshVideoShares(
+      'camera',
+      setCameraShares,
+      selectedCameraIdRef,
+      setSelectedCameraId,
+      isCameraOnRef.current,
+      cameraProducerRef.current?.id,
+      cameraStreamRef.current,
+    );
+  }, [refreshVideoShares]);
+
+  const refreshMusicShare = useCallback(() => {
+    if (isMusicSharingRef.current) {
+      setMusicShare({
+        title: musicTitleRef.current || 'Music',
+        isLocal: true,
+        fromName: 'You',
+        status: 'playing',
+      });
+      return;
+    }
+    for (const owner of producerOwnersRef.current.values()) {
+      if (owner.source !== 'music') continue;
+      if (selfIdRef.current && owner.id === selfIdRef.current) continue;
+      setMusicShare({
+        title: 'Shared music',
+        isLocal: false,
+        fromName: owner.name || 'Member',
+        status: 'playing',
+      });
+      return;
+    }
+    setMusicShare(null);
+  }, []);
 
   const refreshParticipants = useCallback(() => {
     const list: VoiceParticipant[] = [];
+    const screenIds = new Set<string>();
+    const cameraIds = new Set<string>();
+    const musicIds = new Set<string>();
+    for (const owner of producerOwnersRef.current.values()) {
+      if (owner.source === 'screen') screenIds.add(owner.id);
+      if (owner.source === 'camera') cameraIds.add(owner.id);
+      if (owner.source === 'music') musicIds.add(owner.id);
+    }
+    const self = selfIdRef.current;
+    if (isScreenSharingRef.current && self) screenIds.add(self);
+    if (isCameraOnRef.current && self) cameraIds.add(self);
+    if (isMusicSharingRef.current && self) musicIds.add(self);
+
     for (const member of roomMembersRef.current.values()) {
       list.push({
         id: member.id,
@@ -102,16 +277,21 @@ export function useSelfHostedVoiceChannel(
         isHandRaised: handRaisedIdsRef.current.has(member.id),
         isHostMuted: hostMutedIdsRef.current.has(member.id),
         isModerator: moderatorIdsRef.current.has(member.id),
+        isScreenSharing: screenIds.has(member.id),
+        isCameraOn: cameraIds.has(member.id),
+        isPlayingMusic: musicIds.has(member.id),
+        platform: member.platform,
       });
     }
     list.sort((a, b) => a.name.localeCompare(b.name));
     setParticipants(list);
-  }, []);
+    refreshScreenShares();
+    refreshCameraShares();
+    refreshMusicShare();
+  }, [refreshScreenShares, refreshCameraShares, refreshMusicShare]);
 
-  const applyPlayback = useCallback((userId: string) => {
-    const consumerId = userConsumersRef.current.get(userId);
-    if (!consumerId) return;
-    const entry = consumersRef.current.get(consumerId);
+  const applyPlayback = useCallback((consumerId: string) => {
+    const entry = audioConsumersRef.current.get(consumerId);
     if (!entry) return;
     const track = entry.consumer.track;
     if (!track) return;
@@ -121,10 +301,10 @@ export function useSelfHostedVoiceChannel(
     void entry.audio.play().catch(() => undefined);
   }, []);
 
-  const dropConsumerForUser = useCallback((userId: string) => {
-    const consumerId = userConsumersRef.current.get(userId);
+  const dropMicForUser = useCallback((userId: string) => {
+    const consumerId = micByUserRef.current.get(userId);
     if (!consumerId) return;
-    const entry = consumersRef.current.get(consumerId);
+    const entry = audioConsumersRef.current.get(consumerId);
     if (entry) {
       try {
         entry.consumer.close();
@@ -133,13 +313,66 @@ export function useSelfHostedVoiceChannel(
       }
       entry.audio.pause();
       entry.audio.srcObject = null;
-      consumersRef.current.delete(consumerId);
+      audioConsumersRef.current.delete(consumerId);
     }
-    userConsumersRef.current.delete(userId);
+    micByUserRef.current.delete(userId);
+  }, []);
+
+  const dropMusicProducer = useCallback((producerId: string) => {
+    const consumerId = musicByProducerRef.current.get(producerId);
+    if (!consumerId) return;
+    const entry = audioConsumersRef.current.get(consumerId);
+    if (entry) {
+      try {
+        entry.consumer.close();
+      } catch {
+        /* already closed */
+      }
+      entry.audio.pause();
+      entry.audio.srcObject = null;
+      audioConsumersRef.current.delete(consumerId);
+    }
+    musicByProducerRef.current.delete(producerId);
+  }, []);
+
+  const dropVideoProducer = useCallback((producerId: string) => {
+    const entry = videoConsumersRef.current.get(producerId);
+    if (!entry) return;
+    try {
+      entry.consumer.close();
+    } catch {
+      /* already closed */
+    }
+    entry.stream.getTracks().forEach((t) => t.stop());
+    videoConsumersRef.current.delete(producerId);
+  }, []);
+
+  const stopLocalMusicMedia = useCallback(() => {
+    try {
+      musicProducerRef.current?.close();
+    } catch {
+      /* ignore */
+    }
+    musicProducerRef.current = null;
+    if (musicAudioRef.current) {
+      musicAudioRef.current.pause();
+      musicAudioRef.current.src = '';
+      musicAudioRef.current = null;
+    }
+    if (musicObjectUrlRef.current) {
+      URL.revokeObjectURL(musicObjectUrlRef.current);
+      musicObjectUrlRef.current = null;
+    }
+    if (musicCtxRef.current) {
+      void musicCtxRef.current.close().catch(() => undefined);
+      musicCtxRef.current = null;
+    }
+    musicTitleRef.current = null;
+    isMusicSharingRef.current = false;
   }, []);
 
   const teardownMedia = useCallback(() => {
-    for (const entry of consumersRef.current.values()) {
+    for (const entry of audioConsumersRef.current.values()) {
       try {
         entry.consumer.close();
       } catch {
@@ -148,8 +381,18 @@ export function useSelfHostedVoiceChannel(
       entry.audio.pause();
       entry.audio.srcObject = null;
     }
-    consumersRef.current.clear();
-    userConsumersRef.current.clear();
+    audioConsumersRef.current.clear();
+    micByUserRef.current.clear();
+    musicByProducerRef.current.clear();
+    for (const entry of videoConsumersRef.current.values()) {
+      try {
+        entry.consumer.close();
+      } catch {
+        /* ignore */
+      }
+      entry.stream.getTracks().forEach((t) => t.stop());
+    }
+    videoConsumersRef.current.clear();
     producerOwnersRef.current.clear();
     roomMembersRef.current.clear();
     speakingIdsRef.current.clear();
@@ -160,6 +403,19 @@ export function useSelfHostedVoiceChannel(
       /* ignore */
     }
     producerRef.current = null;
+    try {
+      screenProducerRef.current?.close();
+    } catch {
+      /* ignore */
+    }
+    screenProducerRef.current = null;
+    try {
+      cameraProducerRef.current?.close();
+    } catch {
+      /* ignore */
+    }
+    cameraProducerRef.current = null;
+    stopLocalMusicMedia();
     try {
       sendTransportRef.current?.close();
     } catch {
@@ -175,7 +431,14 @@ export function useSelfHostedVoiceChannel(
     deviceRef.current = null;
     micStreamRef.current?.getTracks().forEach((t) => t.stop());
     micStreamRef.current = null;
-  }, []);
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraStreamRef.current = null;
+    isScreenSharingRef.current = false;
+    isCameraOnRef.current = false;
+    selfIdRef.current = null;
+  }, [stopLocalMusicMedia]);
 
   const closeSocket = useCallback(() => {
     const socket = socketRef.current;
@@ -191,6 +454,13 @@ export function useSelfHostedVoiceChannel(
     setIsMuted(false);
     setIsDeafened(false);
     setIsLocalHandRaised(false);
+    setIsScreenSharing(false);
+    setIsCameraOn(false);
+    setScreenShares([]);
+    setCameraShares([]);
+    setSelectedShareId(null);
+    setSelectedCameraId(null);
+    setMusicShare(null);
     isMutedRef.current = false;
     isDeafenedRef.current = false;
     hostMutedIdsRef.current = new Set();
@@ -223,6 +493,7 @@ export function useSelfHostedVoiceChannel(
         setCanModerate(state.canModerate);
       }
       if (state.userId) {
+        selfIdRef.current = state.userId;
         const muted = hostMutedIdsRef.current.has(state.userId);
         isHostMutedRef.current = muted;
         setIsHostMuted(muted);
@@ -238,6 +509,7 @@ export function useSelfHostedVoiceChannel(
             id: m.id,
             name: m.name,
             avatarUrl: m.avatarUrl,
+            platform: m.platform,
           });
         }
       }
@@ -246,21 +518,51 @@ export function useSelfHostedVoiceChannel(
     [refreshParticipants],
   );
 
+  const rememberMember = useCallback((payload: {
+    userId: string;
+    userName: string;
+    avatarUrl?: string | null;
+    platform?: VoiceClientPlatform;
+  }) => {
+    const prev = roomMembersRef.current.get(payload.userId);
+    roomMembersRef.current.set(payload.userId, {
+      id: payload.userId,
+      name: payload.userName,
+      avatarUrl: payload.avatarUrl,
+      platform: payload.platform ?? prev?.platform,
+    });
+  }, []);
+
   const consumeProducer = useCallback(
     async (
       recvTransport: mediasoupTypes.Transport,
       socket: Socket,
       producerId: string,
       ownerUserId: string,
+      meta?: {
+        kind?: 'audio' | 'video';
+        source?: ProducerSource;
+      },
     ) => {
       const device = deviceRef.current;
       if (!device) return;
-      const previousConsumerId = userConsumersRef.current.get(ownerUserId);
+      const owner = producerOwnersRef.current.get(producerId);
+      const kind = meta?.kind ?? owner?.kind ?? 'audio';
+      const source = meta?.source ?? owner?.source ?? 'mic';
+      const isVideo =
+        kind === 'video' || source === 'screen' || source === 'camera';
+      const isMusic = source === 'music';
+
+      const previousConsumerId = isVideo
+        ? videoConsumersRef.current.get(producerId)?.consumer.id
+        : isMusic
+          ? musicByProducerRef.current.get(producerId)
+          : micByUserRef.current.get(ownerUserId);
 
       const params = await emitAsync<{
         id: string;
         producerId: string;
-        kind: 'audio';
+        kind: 'audio' | 'video';
         rtpParameters: unknown;
       }>(socket, 'consume', {
         transportId: recvTransport.id,
@@ -276,44 +578,66 @@ export function useSelfHostedVoiceChannel(
       });
 
       if (previousConsumerId && previousConsumerId !== consumer.id) {
-        const old = consumersRef.current.get(previousConsumerId);
-        if (old) {
-          try {
-            old.consumer.close();
-          } catch {
-            /* ignore */
-          }
-          old.audio.pause();
-          old.audio.srcObject = null;
-          consumersRef.current.delete(previousConsumerId);
+        if (isVideo) {
+          dropVideoProducer(producerId);
+        } else if (isMusic) {
+          dropMusicProducer(producerId);
+        } else {
+          dropMicForUser(ownerUserId);
         }
+      }
+
+      await emitAsync(socket, 'resumeConsumer', { consumerId: consumer.id });
+
+      if (isVideo) {
+        const stream = new MediaStream([consumer.track]);
+        videoConsumersRef.current.set(producerId, {
+          consumer,
+          userId: ownerUserId,
+          stream,
+        });
+        refreshParticipants();
+        return;
       }
 
       const audio = document.createElement('audio');
       audio.autoplay = true;
       audio.setAttribute('playsinline', 'true');
-      consumersRef.current.set(consumer.id, { consumer, userId: ownerUserId, audio });
-      userConsumersRef.current.set(ownerUserId, consumer.id);
-
-      await emitAsync(socket, 'resumeConsumer', { consumerId: consumer.id });
-      applyPlayback(ownerUserId);
+      audioConsumersRef.current.set(consumer.id, {
+        consumer,
+        userId: ownerUserId,
+        source: isMusic ? 'music' : 'mic',
+        audio,
+      });
+      if (isMusic) musicByProducerRef.current.set(producerId, consumer.id);
+      else micByUserRef.current.set(ownerUserId, consumer.id);
+      applyPlayback(consumer.id);
+      refreshParticipants();
     },
-    [applyPlayback],
+    [
+      applyPlayback,
+      dropMicForUser,
+      dropMusicProducer,
+      dropVideoProducer,
+      refreshParticipants,
+    ],
   );
 
   const attachSocketEvents = useCallback(
     (socket: Socket) => {
       socket.on('newProducer', (payload: RemoteProducer) => {
+        const kind = payload.kind ?? 'audio';
+        const source =
+          payload.source ?? (kind === 'video' ? 'screen' : 'mic');
         producerOwnersRef.current.set(payload.producerId, {
           id: payload.userId,
           name: payload.userName,
           avatarUrl: payload.avatarUrl,
+          kind,
+          source,
+          platform: payload.platform,
         });
-        roomMembersRef.current.set(payload.userId, {
-          id: payload.userId,
-          name: payload.userName,
-          avatarUrl: payload.avatarUrl,
-        });
+        rememberMember(payload);
         refreshParticipants();
         const recvTransport = recvTransportRef.current;
         if (recvTransport) {
@@ -322,6 +646,7 @@ export function useSelfHostedVoiceChannel(
             socket,
             payload.producerId,
             payload.userId,
+            { kind, source },
           ).catch((err) => console.warn('Failed to consume new producer:', err));
         }
       });
@@ -329,18 +654,25 @@ export function useSelfHostedVoiceChannel(
       socket.on('producerClosed', (payload: { producerId: string }) => {
         const owner = producerOwnersRef.current.get(payload.producerId);
         producerOwnersRef.current.delete(payload.producerId);
-        if (owner) dropConsumerForUser(owner.id);
+        if (videoConsumersRef.current.has(payload.producerId)) {
+          dropVideoProducer(payload.producerId);
+        } else if (musicByProducerRef.current.has(payload.producerId)) {
+          dropMusicProducer(payload.producerId);
+        } else if (owner && owner.source === 'mic') {
+          dropMicForUser(owner.id);
+        }
         refreshParticipants();
       });
 
       socket.on('peerLeft', (payload: { userId: string }) => {
-        for (const [producerId, owner] of producerOwnersRef.current) {
-          if (owner.id === payload.userId) {
-            producerOwnersRef.current.delete(producerId);
-          }
+        for (const [producerId, owner] of [...producerOwnersRef.current]) {
+          if (owner.id !== payload.userId) continue;
+          producerOwnersRef.current.delete(producerId);
+          dropVideoProducer(producerId);
+          dropMusicProducer(producerId);
         }
         roomMembersRef.current.delete(payload.userId);
-        dropConsumerForUser(payload.userId);
+        dropMicForUser(payload.userId);
         handRaisedIdsRef.current.delete(payload.userId);
         speakingIdsRef.current.delete(payload.userId);
         refreshParticipants();
@@ -390,8 +722,11 @@ export function useSelfHostedVoiceChannel(
       applyVoiceState,
       closeSocket,
       consumeProducer,
-      dropConsumerForUser,
+      dropMicForUser,
+      dropMusicProducer,
+      dropVideoProducer,
       refreshParticipants,
+      rememberMember,
       resetUiState,
       teardownMedia,
     ],
@@ -417,7 +752,11 @@ export function useSelfHostedVoiceChannel(
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error('No microphone track available');
 
-      const socket = connectVoiceSocket(authToken, room);
+      const socket = connectVoiceSocket(
+        authToken,
+        room,
+        room === 'direct' ? peerId ?? undefined : undefined,
+      );
       socketRef.current = socket;
       await new Promise<void>((resolve, reject) => {
         const onConnect = () => {
@@ -462,15 +801,23 @@ export function useSelfHostedVoiceChannel(
           .then(() => callback())
           .catch(errback);
       });
-      sendTransport.on('produce', ({ kind, rtpParameters }, callback, errback) => {
-        emitAsync<{ id: string }>(socket, 'produce', {
-          transportId: sendTransport.id,
-          kind,
-          rtpParameters,
-        })
-          .then((res) => callback({ id: res.id }))
-          .catch(errback);
-      });
+      sendTransport.on(
+        'produce',
+        ({ kind, rtpParameters, appData }, callback, errback) => {
+          const source =
+            appData && typeof appData === 'object' && 'source' in appData
+              ? (appData as { source?: string }).source
+              : undefined;
+          emitAsync<{ id: string }>(socket, 'produce', {
+            transportId: sendTransport.id,
+            kind,
+            rtpParameters,
+            source,
+          })
+            .then((res) => callback({ id: res.id }))
+            .catch(errback);
+        },
+      );
 
       const recvParams = await emitAsync<mediasoupTypes.TransportOptions>(
         socket,
@@ -487,7 +834,10 @@ export function useSelfHostedVoiceChannel(
           .catch(errback);
       });
 
-      const producer = await sendTransport.produce({ track });
+      const producer = await sendTransport.produce({
+        track,
+        appData: { source: 'mic' },
+      });
       producerRef.current = producer;
       if (isMutedRef.current) producer.pause();
 
@@ -496,16 +846,17 @@ export function useSelfHostedVoiceChannel(
         'getProducers',
       );
       for (const p of existingProducers) {
+        const kind = p.kind ?? 'audio';
+        const source = p.source ?? (kind === 'video' ? 'screen' : 'mic');
         producerOwnersRef.current.set(p.producerId, {
           id: p.userId,
           name: p.userName,
           avatarUrl: p.avatarUrl,
+          kind,
+          source,
+          platform: p.platform,
         });
-        roomMembersRef.current.set(p.userId, {
-          id: p.userId,
-          name: p.userName,
-          avatarUrl: p.avatarUrl,
-        });
+        rememberMember(p);
         if (p.handRaised) handRaisedIdsRef.current.add(p.userId);
       }
       if (room === 'guild') {
@@ -519,12 +870,15 @@ export function useSelfHostedVoiceChannel(
       }
       refreshParticipants();
       for (const p of existingProducers) {
+        const kind = p.kind ?? 'audio';
+        const source = p.source ?? (kind === 'video' ? 'screen' : 'mic');
         try {
           await consumeProducer(
             recvTransport,
             socket,
             p.producerId,
             p.userId,
+            { kind, source },
           );
         } catch (err) {
           console.warn('Failed to consume existing producer:', err);
@@ -548,14 +902,19 @@ export function useSelfHostedVoiceChannel(
   }, [
     authToken,
     room,
+    peerId,
     attachSocketEvents,
     consumeProducer,
     refreshParticipants,
     applyVoiceState,
+    rememberMember,
     teardownMedia,
     closeSocket,
   ]);
-  joinRef.current = join;
+
+  useEffect(() => {
+    if (selfUserId) selfIdRef.current = selfUserId;
+  }, [selfUserId]);
 
   useEffect(() => {
     return () => {
@@ -579,7 +938,7 @@ export function useSelfHostedVoiceChannel(
     const next = !isDeafenedRef.current;
     isDeafenedRef.current = next;
     setIsDeafened(next);
-    for (const entry of consumersRef.current.values()) {
+    for (const entry of audioConsumersRef.current.values()) {
       entry.audio.muted = next;
       entry.audio.volume = next ? 0 : 1;
     }
@@ -594,6 +953,231 @@ export function useSelfHostedVoiceChannel(
       }
       return next;
     });
+  }, []);
+
+  const stopLocalScreenShare = useCallback(async () => {
+    const producer = screenProducerRef.current;
+    const socket = socketRef.current;
+    if (producer && !producer.closed && socket?.connected) {
+      try {
+        await emitAsync(socket, 'closeProducer', { producerId: producer.id });
+      } catch {
+        /* best-effort */
+      }
+    }
+    try {
+      producer?.close();
+    } catch {
+      /* already closed */
+    }
+    screenProducerRef.current = null;
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    isScreenSharingRef.current = false;
+    setIsScreenSharing(false);
+    refreshParticipants();
+  }, [refreshParticipants]);
+
+  const stopLocalCamera = useCallback(async () => {
+    const producer = cameraProducerRef.current;
+    const socket = socketRef.current;
+    if (producer && !producer.closed && socket?.connected) {
+      try {
+        await emitAsync(socket, 'closeProducer', { producerId: producer.id });
+      } catch {
+        /* best-effort */
+      }
+    }
+    try {
+      producer?.close();
+    } catch {
+      /* already closed */
+    }
+    cameraProducerRef.current = null;
+    cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraStreamRef.current = null;
+    isCameraOnRef.current = false;
+    setIsCameraOn(false);
+    refreshParticipants();
+  }, [refreshParticipants]);
+
+  const stopMusicShare = useCallback(() => {
+    const producer = musicProducerRef.current;
+    const socket = socketRef.current;
+    if (producer && !producer.closed && socket?.connected) {
+      emitAsync(socket, 'closeProducer', { producerId: producer.id }).catch(
+        () => undefined,
+      );
+    }
+    stopLocalMusicMedia();
+    refreshParticipants();
+  }, [refreshParticipants, stopLocalMusicMedia]);
+
+  const toggleScreenShare = useCallback(() => {
+    if (status !== 'connected') return;
+    if (isScreenSharingRef.current) {
+      void stopLocalScreenShare();
+      return;
+    }
+    if (!canCaptureDisplay()) {
+      setErrorMessage('Screen share is not available in this environment.');
+      return;
+    }
+    const sendTransport = sendTransportRef.current;
+    if (!sendTransport) return;
+    void (async () => {
+      try {
+        if (isCameraOnRef.current) await stopLocalCamera();
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: false,
+        });
+        const track = stream.getVideoTracks()[0];
+        if (!track) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        track.onended = () => {
+          void stopLocalScreenShare();
+        };
+        const producer = await sendTransport.produce({
+          track,
+          appData: { source: 'screen' },
+        });
+        screenStreamRef.current = stream;
+        screenProducerRef.current = producer;
+        isScreenSharingRef.current = true;
+        setIsScreenSharing(true);
+        refreshParticipants();
+      } catch (err: unknown) {
+        const name =
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name?: unknown }).name ?? '')
+            : '';
+        if (name !== 'NotAllowedError' && name !== 'AbortError') {
+          console.warn('start screen share failed:', err);
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Could not start screen share',
+          );
+        }
+      }
+    })();
+  }, [
+    status,
+    stopLocalScreenShare,
+    stopLocalCamera,
+    refreshParticipants,
+  ]);
+
+  const toggleCamera = useCallback(() => {
+    if (status !== 'connected') return;
+    if (isCameraOnRef.current) {
+      void stopLocalCamera();
+      return;
+    }
+    if (!canCaptureCamera()) {
+      setErrorMessage('Camera is not available in this environment.');
+      return;
+    }
+    const sendTransport = sendTransportRef.current;
+    if (!sendTransport) return;
+    void (async () => {
+      try {
+        if (isScreenSharingRef.current) await stopLocalScreenShare();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false,
+        });
+        const track = stream.getVideoTracks()[0];
+        if (!track) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        track.onended = () => {
+          void stopLocalCamera();
+        };
+        const producer = await sendTransport.produce({
+          track,
+          appData: { source: 'camera' },
+        });
+        cameraStreamRef.current = stream;
+        cameraProducerRef.current = producer;
+        isCameraOnRef.current = true;
+        setIsCameraOn(true);
+        refreshParticipants();
+      } catch (err: unknown) {
+        const name =
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name?: unknown }).name ?? '')
+            : '';
+        if (name !== 'NotAllowedError' && name !== 'AbortError') {
+          console.warn('start camera failed:', err);
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Could not turn camera on',
+          );
+        }
+      }
+    })();
+  }, [status, stopLocalCamera, stopLocalScreenShare, refreshParticipants]);
+
+  const startMusicShare = useCallback(
+    (file: File) => {
+      if (status !== 'connected') return;
+      if (isMusicSharingRef.current) stopMusicShare();
+      const sendTransport = sendTransportRef.current;
+      if (!sendTransport) return;
+      void (async () => {
+        try {
+          const objectUrl = URL.createObjectURL(file);
+          const audioEl = new Audio(objectUrl);
+          audioEl.loop = true;
+          audioEl.crossOrigin = 'anonymous';
+          const ctx = new AudioContext();
+          const sourceNode = ctx.createMediaElementSource(audioEl);
+          const dest = ctx.createMediaStreamDestination();
+          sourceNode.connect(dest);
+          // Local preview so the sharer hears the track too.
+          sourceNode.connect(ctx.destination);
+          await ctx.resume();
+          await audioEl.play();
+          const track = dest.stream.getAudioTracks()[0];
+          if (!track) {
+            URL.revokeObjectURL(objectUrl);
+            await ctx.close();
+            throw new Error('Could not capture music track');
+          }
+          const producer = await sendTransport.produce({
+            track,
+            appData: { source: 'music' },
+          });
+          musicObjectUrlRef.current = objectUrl;
+          musicAudioRef.current = audioEl;
+          musicCtxRef.current = ctx;
+          musicProducerRef.current = producer;
+          musicTitleRef.current = file.name.replace(/\.[^.]+$/, '') || 'Music';
+          isMusicSharingRef.current = true;
+          audioEl.onended = () => stopMusicShare();
+          refreshParticipants();
+        } catch (err) {
+          console.warn('start music share failed:', err);
+          stopLocalMusicMedia();
+          setErrorMessage(
+            err instanceof Error ? err.message : 'Could not share music',
+          );
+        }
+      })();
+    },
+    [status, stopMusicShare, stopLocalMusicMedia, refreshParticipants],
+  );
+
+  const selectScreenShare = useCallback((shareId: string) => {
+    selectedShareIdRef.current = shareId;
+    setSelectedShareId(shareId);
+  }, []);
+
+  const selectCamera = useCallback((shareId: string) => {
+    selectedCameraIdRef.current = shareId;
+    setSelectedCameraId(shareId);
   }, []);
 
   const muteAll = useCallback(() => {
@@ -620,6 +1204,35 @@ export function useSelfHostedVoiceChannel(
     emitAsync(socket, 'kick', { userId: id }).catch(() => undefined);
   }, []);
 
+  const screenShare = useMemo(() => {
+    if (!screenShares.length) return null;
+    return (
+      screenShares.find((s) => s.shareId === selectedShareId) ??
+      screenShares.find((s) => !s.isLocal) ??
+      screenShares[0] ??
+      null
+    );
+  }, [screenShares, selectedShareId]);
+
+  const selectedCamera = useMemo(() => {
+    if (!cameraShares.length) return null;
+    return (
+      cameraShares.find((s) => s.shareId === selectedCameraId) ??
+      cameraShares.find((s) => !s.isLocal) ??
+      cameraShares[0] ??
+      null
+    );
+  }, [cameraShares, selectedCameraId]);
+
+  const localCamera = useMemo(
+    () => cameraShares.find((s) => s.isLocal) ?? null,
+    [cameraShares],
+  );
+  const remoteCamera = useMemo(() => {
+    if (selectedCamera && !selectedCamera.isLocal) return selectedCamera;
+    return cameraShares.find((s) => !s.isLocal) ?? null;
+  }, [cameraShares, selectedCamera]);
+
   return {
     status,
     errorMessage,
@@ -627,6 +1240,19 @@ export function useSelfHostedVoiceChannel(
     isMuted,
     isDeafened,
     isLocalHandRaised,
+    isScreenSharing,
+    screenShares,
+    screenShare,
+    selectScreenShare,
+    isCameraOn,
+    localCamera,
+    remoteCamera,
+    cameraShares,
+    selectCamera,
+    musicShare,
+    canShareScreen: canCaptureDisplay(),
+    canUseCamera: canCaptureCamera(),
+    canShareMusic: true,
     room,
     canModerate,
     isHostMuted,
@@ -638,6 +1264,10 @@ export function useSelfHostedVoiceChannel(
     toggleMute,
     toggleDeafen,
     toggleHandRaise,
+    toggleScreenShare,
+    toggleCamera,
+    startMusicShare,
+    stopMusicShare,
     muteAll: room === 'guild' ? muteAll : undefined,
     unmuteAll: room === 'guild' ? unmuteAll : undefined,
     setParticipantHostMuted:

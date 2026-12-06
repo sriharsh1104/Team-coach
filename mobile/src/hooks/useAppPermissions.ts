@@ -4,11 +4,15 @@ import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import { Audio } from 'expo-av';
+import {
+  checkActivityRecognition,
+  requestActivityRecognition,
+} from '../tracker/phoneSteps';
 
 /**
  * Every permission the app can ask for, in the order the first-launch pass
  * requests them: the two that gate the headline features first, then the ones
- * a specific screen needs.
+ * a specific screen needs. `activity` is Android-only (phone step counter).
  */
 export const APP_PERMISSIONS = [
   'notifications',
@@ -16,6 +20,7 @@ export const APP_PERMISSIONS = [
   'camera',
   'photos',
   'music',
+  'activity',
 ] as const;
 
 export type AppPermission = (typeof APP_PERMISSIONS)[number];
@@ -46,16 +51,28 @@ export const PERMISSION_LABELS: Record<
     title: 'Music',
     why: 'Sharing a song from this device in voice.',
   },
+  activity: {
+    title: 'Physical Activity',
+    why: 'Counting steps from this phone for Health.',
+  },
 };
 
+/** Permissions shown in Settings — hide Android-only ones on iOS. */
+export function visibleAppPermissions(): AppPermission[] {
+  return APP_PERMISSIONS.filter(
+    (p) => p !== 'activity' || Platform.OS === 'android',
+  );
+}
+
 /**
- * Set once the first-launch pass has run. Android shows a permission dialog
- * only the first time it is asked anyway, but without this flag the app would
- * re-ask on every cold start on iOS and — worse — put itself through a
- * background/foreground cycle each time, which makes the API rate limiter
- * answer 429 (see the Share Music bug).
+ * Set once the first-launch pass has run. Bumped when new permissions are
+ * added so existing installs get the new prompt without re-nagging forever.
+ * Android shows a permission dialog only the first time it is asked anyway,
+ * but without this flag the app would re-ask on every cold start on iOS and
+ * — worse — put itself through a background/foreground cycle each time,
+ * which makes the API rate limiter answer 429 (see the Share Music bug).
  */
-const ASKED_KEY = 'team-coach.permissionsAsked';
+const ASKED_KEY = 'team-coach.permissionsAsked.v2';
 
 /** Same lazy-require pattern ThemeContext uses so web never pulls it in. */
 function nativeStore() {
@@ -111,6 +128,9 @@ async function checkOne(permission: AppPermission): Promise<PermissionState> {
           (await MediaLibrary.getPermissionsAsync(false, AUDIO_GRANULAR))
             .granted,
         );
+      case 'activity':
+        if (Platform.OS !== 'android') return 'granted';
+        return toState(await checkActivityRecognition());
     }
   } catch {
     // A module missing its native side (Expo Go, web) must not break the list.
@@ -138,6 +158,9 @@ async function requestOne(permission: AppPermission): Promise<PermissionState> {
           (await MediaLibrary.requestPermissionsAsync(false, AUDIO_GRANULAR))
             .granted,
         );
+      case 'activity':
+        if (Platform.OS !== 'android') return 'granted';
+        return toState(await requestActivityRecognition());
     }
   } catch {
     return 'unknown';
@@ -173,8 +196,9 @@ export function openAppSettings() {
 
 /**
  * First-launch pass: ask for everything up front so nobody meets a permission
- * dialog in the middle of joining a call. Runs once per install — anything
- * turned down here can be granted later from Account Settings → Permissions.
+ * dialog in the middle of joining a call or opening Health. Runs once per
+ * install (per ASKED_KEY version) — anything turned down here can be granted
+ * later from Account Settings → Permissions.
  */
 export function useAppPermissions() {
   useEffect(() => {
@@ -183,8 +207,10 @@ export function useAppPermissions() {
     void (async () => {
       try {
         if (await hasAsked()) return;
-        for (const permission of APP_PERMISSIONS) {
+        for (const permission of visibleAppPermissions()) {
           if (cancelled) return;
+          // Skip already-granted (e.g. returning users after a key bump).
+          if ((await checkOne(permission)) === 'granted') continue;
           // Sequential on purpose: Android queues dialogs, and firing them in
           // parallel shows one and silently drops the rest.
           await requestOne(permission);

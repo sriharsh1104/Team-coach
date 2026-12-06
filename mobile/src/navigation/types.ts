@@ -31,8 +31,8 @@ export type AccountSettingsSection =
 
 export type MainStackParamList = {
   OrgHome: undefined;
-  /** `edit: true` opens sections ready to save (Settings → Edit). */
-  Profile: { edit?: boolean } | undefined;
+  /** `edit: true` opens sections ready to save; `tab` jumps to a profile section. */
+  Profile: { edit?: boolean; tab?: 'user' | 'game' | 'devices' | 'social' } | undefined;
   Members: undefined;
   GuildHome: undefined;
   Guild: undefined;
@@ -45,6 +45,8 @@ export type MainStackParamList = {
   AccountLifecycle: undefined;
   /** In-app FAQ for Sacred Team Coach. */
   HelpSupport: undefined;
+  /** App identity — version, publisher, support & legal links. */
+  About: undefined;
   /** Guild announcements — read by everyone, posted by the owner. */
   Announcements: undefined;
   /** Guild trophy shelf — grand finals; owner adds, everyone reads. */

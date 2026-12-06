@@ -13,6 +13,7 @@ import {
   setToken,
 } from '../storage/tokenStorage';
 import { isBiometricAvailable, promptBiometricAuth } from './biometrics';
+import { setSessionExpiredListener } from './sessionExpiredBus';
 import * as authApi from '../api/auth';
 import {
   AuthResponse,
@@ -29,6 +30,7 @@ import {
 } from '../notifications/registerPushToken';
 import { setLiveCredentialsOwner } from '../live/streamKeys';
 import { emitToast } from '../ui/toastBus';
+import { clearAccountScopedLocalData } from './clearAccountScopedLocalData';
 
 // Narrow check for "the server rejected this token" vs. any other failure
 // (network error, timeout, 5xx, 429) — only the former means the saved
@@ -158,6 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // when reopening the app" on flaky mobile connections.
         if (isUnauthorized(err)) {
           await deleteToken();
+          await clearAccountScopedLocalData();
         } else {
           console.warn('Auth bootstrap: /auth/me failed, keeping session:', err);
         }
@@ -183,25 +186,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setNeedsBiometricUnlock(false);
   }, []);
 
-  const applyAuthResponse = useCallback(async (response: AuthResponse) => {
-    // Hold the root spinner until user + org/guild are applied together so
-    // RootNavigator never flashes OrgChoice (and its "leave guild" toast)
-    // for an account that already has a seat.
-    setIsLoading(true);
-    try {
-      await setToken(response.accessToken);
-      // Through the same normaliser as the /auth/me paths so isPlatformAdmin
-      // is always a real boolean, whichever way the session started.
-      setUser(toAuthUser(response.user));
-      setOrgState(response.org);
-      setGuildState(response.guild ?? null);
-      // Login/signup payloads don't include pending create — clear stale local.
-      setPendingOrgCreationState(null);
-      registerPushTokenWithBackend();
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const applyAuthResponse = useCallback(
+    async (response: AuthResponse) => {
+      // Hold the root spinner until user + org/guild are applied together so
+      // RootNavigator never flashes OrgChoice (and its "leave guild" toast)
+      // for an account that already has a seat.
+      setIsLoading(true);
+      try {
+        // Never paint the previous account's chat/org cache under a new email.
+        if (!user || user.id !== response.user.id) {
+          await clearAccountScopedLocalData();
+        }
+        await setToken(response.accessToken);
+        // Through the same normaliser as the /auth/me paths so isPlatformAdmin
+        // is always a real boolean, whichever way the session started.
+        setUser(toAuthUser(response.user));
+        setOrgState(response.org);
+        setGuildState(response.guild ?? null);
+        // Login/signup payloads don't include pending create — clear stale local.
+        setPendingOrgCreationState(null);
+        registerPushTokenWithBackend();
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [user],
+  );
 
   const signup = useCallback(
     async (email: string, password: string, name: string) => {
@@ -264,6 +274,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applyAuthResponse],
   );
 
+  const clearLocalSession = useCallback(async () => {
+    await deleteToken();
+    await clearAccountScopedLocalData();
+    setUser(null);
+    setOrgState(null);
+    setGuildState(null);
+    setPendingOrgCreationState(null);
+    setNeedsBiometricUnlock(false);
+  }, []);
+
   const logout = useCallback(async () => {
     // Brief loading gate so OrgChoice / Main don't paint over each other
     // while the session tears down (was causing stacked Join/Create buttons).
@@ -297,14 +317,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // otherwise fails, still clear the local token so the user isn't
       // stuck signed in on this device.
     }
-    await deleteToken();
-    setUser(null);
-    setOrgState(null);
-    setGuildState(null);
-    setPendingOrgCreationState(null);
-    setNeedsBiometricUnlock(false);
+    await clearLocalSession();
     setIsLoading(false);
-  }, []);
+  }, [clearLocalSession]);
+
+  // "Sign out other devices" / End session on another phone: JWT is already
+  // revoked server-side, so just clear local state and land on Login.
+  useEffect(() => {
+    setSessionExpiredListener(() => {
+      void (async () => {
+        await clearLocalSession();
+        emitToast('Signed out — this session ended on another device');
+      })();
+    });
+    return () => setSessionExpiredListener(null);
+  }, [clearLocalSession]);
 
   const refreshOrg = useCallback(async () => {
     const me = await authApi.me();

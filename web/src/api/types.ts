@@ -18,6 +18,8 @@ export interface AuthUser {
    * server, so flipping this in devtools gets you a link and then a 403.
    */
   isPlatformAdmin?: boolean;
+  /** Admin-granted 1-on-1 voice — both people need it + same guild. */
+  canDirectVoice?: boolean;
 }
 
 export interface OrgSummary {
@@ -185,7 +187,7 @@ export interface ChatMessage {
   senderIsOwner: boolean;
   text: string | null;
   mediaUrl: string | null;
-  mediaType: 'IMAGE' | 'VIDEO' | null;
+  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
   createdAt: string;
   deletedAt?: string | null;
   deleted?: boolean;
@@ -250,8 +252,10 @@ export interface Profile {
   roles: string[];
   inGameName: string | null;
   inGameUid: string | null;
+  /** Set once at signup; locked afterward — owner changes via Members. */
+  primaryGame?: GameId | string | null;
   phone: string | null;
-  /** Null until the number is proven via Telegram verification. */
+  /** Null until proven via Telegram verification (temporarily disabled). */
   phoneVerifiedAt?: string | null;
   whatsappUrl: string | null;
   instagramUrl: string | null;

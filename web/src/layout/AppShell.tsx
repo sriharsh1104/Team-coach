@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
+import {
+  NavLink,
+  Navigate,
+  Outlet,
+  useLocation,
+  useSearchParams,
+} from 'react-router-dom';
 import * as announcementsApi from '../api/announcements';
 import { ANNOUNCEMENTS_READ_EVENT } from '../pages/AnnouncementsPage';
 import { useAuth } from '../auth/AuthContext';
@@ -21,26 +27,19 @@ const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/rule-book', label: 'Rule Book' },
 ];
 
-const COMMON_NAV: NavItem[] = [
-  { to: '/profile', label: 'Profile' },
-  { to: '/social', label: 'Social Handles' },
-];
-
 export function AppShell() {
   const { user, org, guild } = useAuth();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const profileTab = searchParams.get('tab');
   const showRoster = !!org;
   const showGuild = !!guild && (!org || org.isOwner);
   const isAdmin = !!user?.isPlatformAdmin;
   const inAGuild = !!org || !!guild;
   const desktop = isDesktopApp();
-  const rosterNav: NavItem[] = desktop
-    ? [
-        ...ROSTER_NAV_BASE.slice(0, 2),
-        { to: '/app/go-live', label: 'Go Live' },
-        ...ROSTER_NAV_BASE.slice(2),
-      ]
-    : ROSTER_NAV_BASE;
+  // Go Live lives in its own Streaming section on desktop (Windows/Linux
+  // installers) — not buried mid-roster, and not available in the browser.
+  const rosterNav: NavItem[] = ROSTER_NAV_BASE;
   const unreadAnnouncements = useUnreadAnnouncements(
     inAGuild,
     location.pathname,
@@ -85,9 +84,8 @@ export function AppShell() {
     ...(inAGuild
       ? [
           { to: '/guild/voice', label: 'Guild Voice' },
-          // Guild-only desktop users still need Go Live (no /app roster nav).
-          ...(desktop && !showRoster
-            ? [{ to: '/app/go-live', label: 'Go Live' }]
+          ...(user?.canDirectVoice
+            ? [{ to: '/app/voice/direct', label: '1-on-1 Voice' }]
             : []),
           {
             to: '/announcements',
@@ -153,6 +151,20 @@ export function AppShell() {
             ))}
           </>
         ) : null}
+        {desktop && inAGuild ? (
+          <>
+            <div className="sidebar-split">Streaming</div>
+            <NavLink
+              to="/app/go-live"
+              viewTransition
+              className={({ isActive }) =>
+                `nav-item${isActive ? ' active' : ''}`
+              }
+            >
+              Go Live
+            </NavLink>
+          </>
+        ) : null}
         {isAdmin ? (
           <>
             <div className="sidebar-split">Platform</div>
@@ -165,26 +177,59 @@ export function AppShell() {
             </NavLink>
           </>
         ) : null}
-        <div className="sidebar-split">Account</div>
-        {org?.isOwner ? (
-          <NavLink
-            to="/org-settings"
-            viewTransition
-            className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-          >
-            Org Settings
-          </NavLink>
+        {showRoster ? (
+          <>
+            <div className="sidebar-split">Organization</div>
+            <NavLink
+              to="/social"
+              viewTransition
+              className={({ isActive }) =>
+                `nav-item${isActive ? ' active' : ''}`
+              }
+            >
+              Org Links
+            </NavLink>
+            {org?.isOwner ? (
+              <NavLink
+                to="/org-settings"
+                viewTransition
+                className={({ isActive }) =>
+                  `nav-item${isActive ? ' active' : ''}`
+                }
+              >
+                Org Settings
+              </NavLink>
+            ) : null}
+          </>
         ) : null}
-        {COMMON_NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            viewTransition
-            className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-          >
-            {item.label}
-          </NavLink>
-        ))}
+        <div className="sidebar-split">Account</div>
+        <NavLink
+          to="/profile"
+          end
+          viewTransition
+          className={() =>
+            `nav-item${
+              location.pathname === '/profile' && profileTab !== 'social'
+                ? ' active'
+                : ''
+            }`
+          }
+        >
+          Profile
+        </NavLink>
+        <NavLink
+          to="/profile?tab=social"
+          viewTransition
+          className={() =>
+            `nav-item${
+              location.pathname === '/profile' && profileTab === 'social'
+                ? ' active'
+                : ''
+            }`
+          }
+        >
+          My Social Handles
+        </NavLink>
         <div className="sidebar-foot">
           <div className="muted" style={{ padding: '0 10px 10px' }}>
             {user?.name}

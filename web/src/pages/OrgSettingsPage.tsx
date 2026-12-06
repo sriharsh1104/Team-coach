@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import * as orgApi from '../api/org';
 import { OrgDetail } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -74,6 +75,17 @@ export function OrgSettingsPage() {
       </p>
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p className="muted">{notice}</p> : null}
+
+      <div className="card" style={{ maxWidth: 420, marginBottom: 16 }}>
+        <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Org Links</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Public contact links for this org. Members can view them; only you
+          can edit.
+        </p>
+        <Link className="btn btn-primary" to="/social">
+          Manage Org Links
+        </Link>
+      </div>
 
       {detail ? (
         <form onSubmit={onSaveFf} className="card" style={{ maxWidth: 420 }}>

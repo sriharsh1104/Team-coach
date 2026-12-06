@@ -39,6 +39,7 @@ import {
   GuildVoicePage,
   TeamVoicePage,
 } from './pages/voice/VoicePage';
+import { DirectVoicePage } from './pages/voice/DirectVoicePage';
 import { GoLivePage } from './pages/live/GoLivePage';
 import { SesLoader } from './ui/SesLoader';
 
@@ -188,6 +189,23 @@ export default function App() {
           element={
             <RequireProfileComplete>
               <GuildVoicePage />
+            </RequireProfileComplete>
+          }
+        />
+        {/* 1-on-1 Contabo voice — guild-scoped, no org roster required. */}
+        <Route
+          path="/app/voice/direct"
+          element={
+            <RequireProfileComplete>
+              <DirectVoicePage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/app/voice/direct/:peerId"
+          element={
+            <RequireProfileComplete>
+              <DirectVoicePage />
             </RequireProfileComplete>
           }
         />

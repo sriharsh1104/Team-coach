@@ -32,6 +32,11 @@ export function requestOpenChat(req: OpenChatRequest) {
   listeners.forEach((listener) => listener(next));
 }
 
+/** Logout / account switch — drop any deep-link targeting the old account. */
+export function clearPendingOpenChat() {
+  pending = null;
+}
+
 export function subscribeOpenChat(listener: Listener): () => void {
   listeners.add(listener);
   if (pending) {

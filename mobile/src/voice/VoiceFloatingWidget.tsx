@@ -16,7 +16,10 @@ import {
 } from '../navigation/navigationRef';
 import { useVoiceContext } from './VoiceContext';
 import { AppIcon } from '../ui/AppIcon';
-import { loadVideoView } from '../screens/voice/VoiceChannelScreen';
+import {
+  loadRtcView,
+  loadVideoView,
+} from '../screens/voice/VoiceChannelScreen';
 
 const BAR_HEIGHT = 56;
 const BAR_WIDTH = 280;
@@ -59,13 +62,14 @@ export function VoiceFloatingWidget() {
   const room = activationRoom ?? controller?.room ?? 'team';
   const isGuild = room === 'guild';
   const isDirect = room === 'direct';
-  // Peer's camera takes priority (that is the point of the call); fall back
-  // to our own feed while we're on camera and they haven't switched yet.
-  const camTrack = isDirect && isConnected
+  // Peer's camera takes priority; fall back to our own while waiting.
+  // Mediasoup team/guild uses the same local/remoteCamera fields.
+  const camTrack = isConnected
     ? (controller?.remoteCamera ?? controller?.localCamera ?? null)
     : null;
   const showVideo = !!camTrack;
   const VideoView = useMemo(() => loadVideoView(), []);
+  const RtcView = useMemo(() => loadRtcView(), []);
 
   const window = Dimensions.get('window');
   const widgetHeight = BAR_HEIGHT + (showVideo ? PIP_H + PIP_GAP : 0);
@@ -219,7 +223,14 @@ export function VoiceFloatingWidget() {
             onPress={handleOpen}
             accessibilityLabel="Open video call"
           >
-            {VideoView && camTrack?.videoTrack ? (
+            {RtcView && camTrack?.streamURL ? (
+              <RtcView
+                streamURL={camTrack.streamURL}
+                style={styles.pipVideo}
+                objectFit="cover"
+                mirror={camTrack.isLocal}
+              />
+            ) : VideoView && camTrack?.videoTrack ? (
               <VideoView
                 videoTrack={camTrack.videoTrack}
                 style={styles.pipVideo}

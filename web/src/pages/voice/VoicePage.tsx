@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TOKEN_STORAGE_KEY, resolveMediaUrl } from '../../api/client';
 import * as voiceApi from '../../api/voice';
 import { useAuth } from '../../auth/AuthContext';
 import { useSelfHostedVoiceChannel } from '../../voice/useSelfHostedVoiceChannel';
-import type { VoiceRoomKind } from '../../voice/types';
+import type {
+  VoiceClientPlatform,
+  VoiceRoomKind,
+  VoiceVideoShare,
+} from '../../voice/types';
 import { SesLoader } from '../../ui/SesLoader';
 
 type Props = {
   room: VoiceRoomKind;
+  /** 1-on-1 only — who is on the other end. */
+  peer?: { id: string; name: string };
 };
 
 /**
- * Team or guild voice over the same Contabo mediasoup SFU as the Android app.
- * Direct/1:1 stays mobile-only (LiveKit) for now.
+ * Team / guild / direct voice over the same Contabo mediasoup SFU as mobile.
  */
-export function VoicePage({ room }: Props) {
+export function VoicePage({ room, peer }: Props) {
   const { org, guild, user } = useAuth();
   const token = useMemo(
     () => localStorage.getItem(TOKEN_STORAGE_KEY) || '',
@@ -26,19 +31,37 @@ export function VoicePage({ room }: Props) {
   const [occupancy, setOccupancy] = useState<voiceApi.VoiceOccupancy | null>(
     null,
   );
+  const musicInputRef = useRef<HTMLInputElement>(null);
 
-  const title = room === 'guild' ? 'Guild Voice' : 'Team Voice';
+  const title =
+    room === 'guild'
+      ? 'Guild Voice'
+      : room === 'direct'
+        ? peer?.name
+          ? `Call · ${peer.name}`
+          : '1-on-1 Voice'
+        : 'Team Voice';
   const canUse =
-    room === 'guild' ? Boolean(guild || org) : Boolean(org);
+    room === 'guild'
+      ? Boolean(guild || org)
+      : room === 'direct'
+        ? Boolean(peer?.id && user?.canDirectVoice)
+        : Boolean(org);
 
-  const controller = useSelfHostedVoiceChannel(token, room);
+  const controller = useSelfHostedVoiceChannel(
+    token,
+    room,
+    user?.id,
+    peer?.id,
+  );
 
   useEffect(() => {
     if (!canUse || !token) return;
+    if (room === 'direct' && !peer?.id) return;
     let cancelled = false;
     void (async () => {
       try {
-        const cfg = await voiceApi.getVoiceConfig(room);
+        const cfg = await voiceApi.getVoiceConfig(room, peer?.id);
         if (cancelled) return;
         if (cfg.mode !== 'self') {
           setConfigError(
@@ -47,7 +70,9 @@ export function VoicePage({ room }: Props) {
           return;
         }
         setModeReady(true);
-        const occ = await voiceApi.getVoiceOccupancy(room).catch(() => null);
+        const occ = await voiceApi
+          .getVoiceOccupancy(room, peer?.id)
+          .catch(() => null);
         if (!cancelled) setOccupancy(occ);
       } catch (err: unknown) {
         if (cancelled) return;
@@ -60,19 +85,19 @@ export function VoicePage({ room }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [canUse, room, token]);
+  }, [canUse, room, token, peer?.id]);
 
   useEffect(() => {
     if (controller.status !== 'idle') return;
     if (!modeReady) return;
     const id = setInterval(() => {
       void voiceApi
-        .getVoiceOccupancy(room)
+        .getVoiceOccupancy(room, peer?.id)
         .then(setOccupancy)
         .catch(() => undefined);
     }, 8_000);
     return () => clearInterval(id);
-  }, [controller.status, modeReady, room]);
+  }, [controller.status, modeReady, room, peer?.id]);
 
   if (!canUse) {
     return (
@@ -81,9 +106,21 @@ export function VoicePage({ room }: Props) {
         <p className="muted">
           {room === 'guild'
             ? 'Join a guild first to use guild voice.'
-            : 'Join an org roster first to use team voice.'}
+            : room === 'direct'
+              ? '1-on-1 voice needs permission and a contact to call.'
+              : 'Join an org roster first to use team voice.'}
         </p>
-        <Link to={room === 'guild' ? '/guild' : '/org'}>Go back</Link>
+        <Link
+          to={
+            room === 'guild'
+              ? '/guild'
+              : room === 'direct'
+                ? '/app/voice/direct'
+                : '/org'
+          }
+        >
+          Go back
+        </Link>
       </div>
     );
   }
@@ -103,6 +140,10 @@ export function VoicePage({ room }: Props) {
 
   const connected = controller.status === 'connected';
   const connecting = controller.status === 'connecting';
+  const activeScreen = controller.screenShare;
+  const activeCamera =
+    controller.remoteCamera ??
+    (controller.isCameraOn ? controller.localCamera : null);
 
   return (
     <div className="page voice-page">
@@ -110,8 +151,9 @@ export function VoicePage({ room }: Props) {
         <div>
           <h1>{title}</h1>
           <p className="muted">
-            Same Contabo voice rooms as the mobile app — join from phone or
-            desktop and talk together.
+            {room === 'direct'
+              ? 'Private Contabo 1-on-1 — same SFU as mobile. Join from phone or desktop.'
+              : 'Same Contabo voice rooms as the mobile app — join from phone or desktop and talk together.'}
             {occupancy && controller.status === 'idle'
               ? ` ${occupancy.count}/${occupancy.max} in channel.`
               : null}
@@ -175,6 +217,55 @@ export function VoicePage({ room }: Props) {
           >
             {controller.isLocalHandRaised ? 'Lower hand' : 'Raise hand'}
           </button>
+          {controller.canUseCamera ? (
+            <button
+              type="button"
+              className={`btn ${controller.isCameraOn ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => controller.toggleCamera()}
+            >
+              {controller.isCameraOn ? 'Stop video' : 'Video'}
+            </button>
+          ) : null}
+          {controller.canShareScreen ? (
+            <button
+              type="button"
+              className={`btn ${controller.isScreenSharing ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => controller.toggleScreenShare()}
+            >
+              {controller.isScreenSharing ? 'Stop share' : 'Share screen'}
+            </button>
+          ) : null}
+          {controller.canShareMusic ? (
+            controller.musicShare?.isLocal ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => controller.stopMusicShare()}
+              >
+                Stop music
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => musicInputRef.current?.click()}
+              >
+                Share music
+              </button>
+            )
+          ) : null}
+          <input
+            ref={musicInputRef}
+            type="file"
+            accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg"
+            className="voice-file-input"
+            aria-label="Choose an audio file to share"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) controller.startMusicShare(file);
+            }}
+          />
           {controller.canModerate ? (
             <>
               <button
@@ -198,17 +289,54 @@ export function VoicePage({ room }: Props) {
 
       {connecting ? <SesLoader label="Connecting" /> : null}
 
+      {connected && controller.musicShare ? (
+        <p className="voice-music-banner" role="status">
+          {controller.musicShare.isLocal
+            ? `Playing ${controller.musicShare.title} for the room`
+            : `${controller.musicShare.fromName} is sharing music`}
+        </p>
+      ) : null}
+
+      {connected && (activeScreen || activeCamera) ? (
+        <section className="voice-media" aria-label="Call video">
+          {activeScreen ? (
+            <VideoStage
+              label={`${activeScreen.participantName}'s screen`}
+              share={activeScreen}
+              shares={controller.screenShares}
+              onSelect={controller.selectScreenShare}
+            />
+          ) : null}
+          {activeCamera ? (
+            <VideoStage
+              label={
+                activeCamera.isLocal
+                  ? 'Your camera'
+                  : `${activeCamera.participantName}'s camera`
+              }
+              share={activeCamera}
+              shares={controller.cameraShares}
+              onSelect={controller.selectCamera}
+              mirrored={activeCamera.isLocal}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="voice-roster">
         <h2>In channel</h2>
         {controller.status === 'idle' && occupancy ? (
           <ul className="voice-list">
-            {occupancy.members.length === 0 ? (
+            {(occupancy.participants ?? []).length === 0 ? (
               <li className="muted">Nobody is in voice yet.</li>
             ) : (
-              occupancy.members.map((m) => (
+              (occupancy.participants ?? []).map((m) => (
                 <li key={m.id} className="voice-person">
                   <Avatar name={m.name} url={m.avatarUrl} />
-                  <span>{m.name}</span>
+                  <span className="voice-person-name">
+                    {m.name}
+                    <PlatformIcon platform={m.platform} />
+                  </span>
                 </li>
               ))
             )}
@@ -218,59 +346,176 @@ export function VoicePage({ room }: Props) {
           <ul className="voice-list">
             <li className="voice-person you">
               <Avatar name={user?.name || 'You'} url={user?.avatarUrl ?? null} />
-              <span>
+              <span className="voice-person-name">
                 {user?.name || 'You'} (you)
+                <PlatformIcon platform={voiceApi.voiceClientPlatform()} />
                 {controller.isMuted ? ' · muted' : ''}
                 {controller.isLocalHandRaised ? ' · hand up' : ''}
+                {controller.isCameraOn ? ' · video' : ''}
+                {controller.isScreenSharing ? ' · sharing' : ''}
+                {controller.musicShare?.isLocal ? ' · music' : ''}
               </span>
             </li>
-            {controller.participants.map((p) => (
-              <li
-                key={p.id}
-                className={`voice-person${p.isSpeaking ? ' speaking' : ''}`}
-              >
-                <Avatar name={p.name} url={p.avatarUrl ?? null} />
-                <div className="voice-person-meta">
-                  <span>
-                    {p.name}
-                    {p.isSpeaking ? ' · speaking' : ''}
-                    {p.isHandRaised ? ' · hand up' : ''}
-                    {p.isHostMuted ? ' · host-muted' : ''}
-                    {p.isModerator ? ' · host' : ''}
-                  </span>
-                  {controller.canModerate ? (
-                    <span className="voice-host-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() =>
-                          controller.setParticipantHostMuted?.(
-                            p.id,
-                            !p.isHostMuted,
-                          )
-                        }
-                      >
-                        {p.isHostMuted ? 'Unmute' : 'Mute'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => controller.kickParticipant?.(p.id)}
-                      >
-                        Kick
-                      </button>
+            {controller.participants
+              .filter((p) => p.id !== user?.id)
+              .map((p) => (
+                <li
+                  key={p.id}
+                  className={`voice-person${p.isSpeaking ? ' speaking' : ''}`}
+                >
+                  <Avatar name={p.name} url={p.avatarUrl ?? null} />
+                  <div className="voice-person-meta">
+                    <span className="voice-person-name">
+                      {p.name}
+                      <PlatformIcon platform={p.platform} />
+                      {p.isSpeaking ? ' · speaking' : ''}
+                      {p.isHandRaised ? ' · hand up' : ''}
+                      {p.isHostMuted ? ' · host-muted' : ''}
+                      {p.isModerator ? ' · host' : ''}
+                      {p.isCameraOn ? ' · video' : ''}
+                      {p.isScreenSharing ? ' · sharing' : ''}
+                      {p.isPlayingMusic ? ' · music' : ''}
                     </span>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                    {controller.canModerate ? (
+                      <span className="voice-host-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() =>
+                            controller.setParticipantHostMuted?.(
+                              p.id,
+                              !p.isHostMuted,
+                            )
+                          }
+                        >
+                          {p.isHostMuted ? 'Unmute' : 'Mute'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => controller.kickParticipant?.(p.id)}
+                        >
+                          Kick
+                        </button>
+                      </span>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
           </ul>
         ) : null}
-        {connected && controller.participants.length === 0 ? (
+        {connected &&
+        controller.participants.filter((p) => p.id !== user?.id).length ===
+          0 ? (
           <p className="muted">Waiting for teammates…</p>
         ) : null}
       </section>
     </div>
+  );
+}
+
+function VideoStage({
+  label,
+  share,
+  shares,
+  onSelect,
+  mirrored = false,
+}: {
+  label: string;
+  share: VoiceVideoShare;
+  shares: VoiceVideoShare[];
+  onSelect: (shareId: string) => void;
+  mirrored?: boolean;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = share.stream;
+    if (share.stream) {
+      void el.play().catch(() => undefined);
+    }
+    return () => {
+      el.srcObject = null;
+    };
+  }, [share.stream]);
+
+  return (
+    <figure className="voice-stage">
+      <figcaption className="voice-stage-caption">{label}</figcaption>
+      {shares.length > 1 ? (
+        <div className="voice-stage-picker" role="group" aria-label="Pick a feed">
+          {shares.map((s) => (
+            <button
+              key={s.shareId}
+              type="button"
+              className={`btn btn-ghost${
+                s.shareId === share.shareId ? ' is-active' : ''
+              }`}
+              onClick={() => onSelect(s.shareId)}
+            >
+              {s.isLocal ? 'You' : s.participantName}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {share.stream ? (
+        <video
+          ref={videoRef}
+          className={`voice-stage-video${mirrored ? ' mirrored' : ''}`}
+          autoPlay
+          playsInline
+          muted={share.isLocal}
+        />
+      ) : (
+        <p className="muted voice-stage-empty">
+          {share.isLocal
+            ? 'Others can see your share — local preview is hidden for screen share.'
+            : 'Waiting for video…'}
+        </p>
+      )}
+    </figure>
+  );
+}
+
+function PlatformIcon({
+  platform,
+}: {
+  platform?: VoiceClientPlatform | null;
+}) {
+  if (!platform) return null;
+  const label =
+    platform === 'desktop'
+      ? 'Desktop'
+      : platform === 'mobile'
+        ? 'Mobile'
+        : 'Web';
+  return (
+    <span
+      className={`voice-platform voice-platform-${platform}`}
+      title={label}
+      aria-label={label}
+    >
+      {platform === 'desktop' ? (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="2" width="13" height="9" rx="1.2" fill="currentColor" />
+          <rect x="5" y="12" width="6" height="1.5" fill="currentColor" />
+          <rect x="3.5" y="13.5" width="9" height="1" fill="currentColor" />
+        </svg>
+      ) : platform === 'mobile' ? (
+        <svg viewBox="0 0 16 16" width="12" height="14" aria-hidden="true">
+          <rect x="4" y="1" width="8" height="14" rx="1.5" fill="currentColor" />
+          <rect x="6.5" y="12.2" width="3" height="1.2" rx="0.4" fill="#0a0a0c" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <ellipse cx="8" cy="8" rx="2.6" ry="6.2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M2 8h12M3.2 5h9.6M3.2 11h9.6" fill="none" stroke="currentColor" strokeWidth="1.1" />
+        </svg>
+      )}
+    </span>
   );
 }
 

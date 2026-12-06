@@ -46,6 +46,7 @@ import {
 } from './voiceAudioStability';
 import { isMusicControlMsg, type MusicControlMsg } from './musicShare';
 import { createMusicShareEngine, type MusicShareEngine } from './musicShareEngine';
+import { emitVoiceOccupancyChanged } from './occupancyBus';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -437,6 +438,7 @@ export function useHostedVoiceChannel(
     setIsMuted(false);
     setIsLocalHandRaised(false);
     setIsDeafened(false);
+    emitVoiceOccupancyChanged();
     setIsPushToTalk(false);
     isDeafenedRef.current = false;
     isPushToTalkRef.current = false;
@@ -587,6 +589,7 @@ export function useHostedVoiceChannel(
         applyPlaybackToAll(room);
         syncParticipants(room);
         setStatus('connected');
+        emitVoiceOccupancyChanged();
         if (reconnectToastShownRef.current) {
           emitToast('Back in the voice call');
         }
@@ -763,6 +766,7 @@ export function useHostedVoiceChannel(
       setIsMuted(enterMuted);
       syncParticipants(room);
       setStatus('connected');
+      emitVoiceOccupancyChanged();
       console.log(`[voice-join] connected room=${voiceRoom} muted=${enterMuted}`);
       void logVoiceJoin(voiceRoom, 'connected');
       preloadVoiceCues();
@@ -1256,7 +1260,18 @@ export function useHostedVoiceChannel(
       isDeafened,
       isPushToTalk,
       isScreenSharing,
+      screenShares: screenShare
+        ? [
+            {
+              ...screenShare,
+              shareId:
+                screenShare.shareId ??
+                `${screenShare.participantId}:screen`,
+            },
+          ]
+        : [],
       screenShare,
+      selectScreenShare: () => undefined,
       isCameraOn,
       localCamera,
       remoteCamera,

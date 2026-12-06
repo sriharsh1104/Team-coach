@@ -11,14 +11,21 @@ jest.mock('../../api/auth');
 jest.mock('../biometrics');
 jest.mock('../../notifications/registerPushToken', () => ({
   registerPushTokenWithBackend: jest.fn(),
+  unregisterPushTokenFromBackend: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../../ui/toastBus', () => ({
   emitToast: jest.fn(),
+}));
+jest.mock('../clearAccountScopedLocalData', () => ({
+  clearAccountScopedLocalData: jest.fn().mockResolvedValue(undefined),
 }));
 
 const { registerPushTokenWithBackend } = jest.requireMock(
   '../../notifications/registerPushToken',
 );
+const { clearAccountScopedLocalData } = jest.requireMock(
+  '../clearAccountScopedLocalData',
+) as { clearAccountScopedLocalData: jest.Mock };
 
 const mockedAuthApi = authApi as jest.Mocked<typeof authApi>;
 const mockedBiometrics = biometrics as jest.Mocked<typeof biometrics>;
@@ -304,6 +311,8 @@ describe('AuthContext', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.org).toBeNull();
     expect(await SecureStore.getItemAsync(TOKEN_STORAGE_KEY)).toBeNull();
+    // Chat/org disk cache must not survive for the next email on this device.
+    expect(clearAccountScopedLocalData).toHaveBeenCalled();
   });
 
   it('logout still clears local session state even if the server call fails (e.g. offline)', async () => {

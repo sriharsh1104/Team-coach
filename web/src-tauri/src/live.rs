@@ -1,5 +1,5 @@
 //! Desktop Go Live — screen + system audio via a local `ffmpeg` process.
-//! Runs only inside the installed Tauri app (not the browser).
+//! Runs only inside the installed Tauri app on Windows and Linux (not the browser).
 
 use serde::Serialize;
 use std::io::{BufRead, BufReader};
@@ -28,14 +28,63 @@ pub struct LiveStatus {
     pub message: Option<String>,
 }
 
-fn ffmpeg_ok() -> bool {
-    Command::new("ffmpeg")
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+/// Prefer PATH, then common install locations (WinGet Links, /usr/bin, …).
+fn resolve_ffmpeg() -> Option<String> {
+    let mut candidates: Vec<String> = vec!["ffmpeg".into()];
+
+    #[cfg(target_os = "windows")]
+    {
+        candidates.push(r"C:\ffmpeg\bin\ffmpeg.exe".into());
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            candidates.push(format!(r"{pf}\ffmpeg\bin\ffmpeg.exe"));
+            candidates.push(format!(r"{pf}\Gyan\ffmpeg\bin\ffmpeg.exe"));
+        }
+        if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+            candidates.push(format!(r"{pf86}\ffmpeg\bin\ffmpeg.exe"));
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(format!(r"{local}\Microsoft\WinGet\Links\ffmpeg.exe"));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        candidates.push("/usr/bin/ffmpeg".into());
+        candidates.push("/usr/local/bin/ffmpeg".into());
+        candidates.push("/snap/bin/ffmpeg".into());
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(format!("{home}/.local/bin/ffmpeg"));
+        }
+    }
+
+    for bin in candidates {
+        let ok = Command::new(&bin)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Some(bin);
+        }
+    }
+    None
+}
+
+fn ffmpeg_install_hint() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        "ffmpeg not found. In PowerShell: winget install --id Gyan.FFmpeg -e  then restart Sacred Esports."
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "ffmpeg not found. Install with: sudo apt install ffmpeg  then restart Sacred Esports. (Wayland: XWayland or use X11 session for screen grab.)"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        "Go Live is only supported on Windows and Linux desktop builds."
+    }
 }
 
 fn child_running(child: &mut Option<Child>) -> bool {
@@ -132,7 +181,9 @@ fn build_ffmpeg_args(quality: &str, destination: &str) -> Result<Vec<String>, St
         "-g".into(),
         "60".into(),
         "-vf".into(),
-        format!("scale={scale}:force_original_aspect_ratio=decrease,pad={scale}:(ow-iw)/2:(oh-ih)/2"),
+        format!(
+            "scale={scale}:force_original_aspect_ratio=decrease,pad={scale}:(ow-iw)/2:(oh-ih)/2"
+        ),
         "-c:a".into(),
         "aac".into(),
         "-b:a".into(),
@@ -158,14 +209,12 @@ fn stop_child(child: &mut Option<Child>) {
 pub fn live_status(state: State<'_, LiveState>) -> LiveStatus {
     let mut guard = state.child.lock().unwrap_or_else(|e| e.into_inner());
     let streaming = child_running(&mut guard);
+    let ffmpeg = resolve_ffmpeg();
     LiveStatus {
         streaming,
-        ffmpeg_available: ffmpeg_ok(),
-        message: if !ffmpeg_ok() {
-            Some(
-                "Install ffmpeg and ensure it is on PATH (e.g. apt install ffmpeg / winget install ffmpeg)"
-                    .into(),
-            )
+        ffmpeg_available: ffmpeg.is_some(),
+        message: if ffmpeg.is_none() {
+            Some(ffmpeg_install_hint().into())
         } else {
             None
         },
@@ -178,12 +227,7 @@ pub fn live_start(
     quality: String,
     state: State<'_, LiveState>,
 ) -> Result<(), String> {
-    if !ffmpeg_ok() {
-        return Err(
-            "ffmpeg not found. Install it and restart Sacred Esports (apt install ffmpeg / winget install FFmpeg)."
-                .into(),
-        );
-    }
+    let ffmpeg = resolve_ffmpeg().ok_or_else(|| ffmpeg_install_hint().to_string())?;
     let dests: Vec<String> = destinations
         .into_iter()
         .map(|d| d.trim().to_string())
@@ -196,7 +240,6 @@ pub fn live_start(
         return Err("At most 3 destinations".into());
     }
     // Desktop v1: one ffmpeg process → first destination (reliable RTMPS).
-    // Multi-dest can be added later with tee / parallel processes.
     let destination = dests[0].clone();
     if destination.to_lowercase().starts_with("srt://") {
         return Err(
@@ -214,7 +257,7 @@ pub fn live_start(
     }
     stop_child(&mut guard);
 
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(&ffmpeg);
     cmd.args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -222,13 +265,12 @@ pub fn live_start(
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to start ffmpeg: {e}"))?;
+        .map_err(|e| format!("Failed to start ffmpeg ({ffmpeg}): {e}"))?;
 
     if let Some(stderr) = child.stderr.take() {
         thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines().flatten() {
-                // Keep a short trail in logs for debugging failed ingest.
                 if line.contains("Error") || line.contains("error") || line.contains("Connection")
                 {
                     eprintln!("[go-live] {line}");

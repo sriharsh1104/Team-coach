@@ -53,25 +53,28 @@ export function deleteMyAccount(input: {
     .then((res) => res.data);
 }
 
-/**
+/*
+ * TODO(phone-verify): re-enable Telegram phone verification when ready.
+ *
  * Step 1: send the typed number, get a one-time Telegram bot link. The phone is
  * saved only after the user shares the matching contact in the bot AND types
  * the 6-digit code the bot sends back (see confirmTelegramPhoneCode).
+ *
+ * export function startTelegramPhoneVerification(phone: string) {
+ *   return apiClient
+ *     .post<{ deepLink: string; expiresAt: string }>('/users/me/phone/telegram', {
+ *       phone,
+ *     })
+ *     .then((res) => res.data);
+ * }
+ *
+ * // Step 3: the code the bot sent to the user's Telegram chat.
+ * export function confirmTelegramPhoneCode(code: string) {
+ *   return apiClient
+ *     .post<{ phone: string }>('/users/me/phone/telegram/verify', { code })
+ *     .then((res) => res.data);
+ * }
  */
-export function startTelegramPhoneVerification(phone: string) {
-  return apiClient
-    .post<{ deepLink: string; expiresAt: string }>('/users/me/phone/telegram', {
-      phone,
-    })
-    .then((res) => res.data);
-}
-
-/** Step 3: the code the bot sent to the user's Telegram chat. */
-export function confirmTelegramPhoneCode(code: string) {
-  return apiClient
-    .post<{ phone: string }>('/users/me/phone/telegram/verify', { code })
-    .then((res) => res.data);
-}
 
 function stripMultipartContentType(data: unknown, headers?: unknown) {
   if (headers && typeof headers === 'object') {

@@ -7,6 +7,7 @@ import { InviteSharePanel } from '../ui/InviteSharePanel';
 export function MembersPage() {
   const [org, setOrg] = useState<OrgDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const members = org?.members ?? [];
 
   useEffect(() => {
     orgApi
@@ -22,7 +23,7 @@ export function MembersPage() {
           <h1>Roster</h1>
           <p>
             {org
-              ? `${org.members.length} roster member(s)`
+              ? `${members.length} roster member(s)`
               : 'Loading…'}
           </p>
         </div>
@@ -40,7 +41,7 @@ export function MembersPage() {
         ) : null}
 
         <div className="list">
-          {org?.members.map((m, index) => (
+          {members.map((m, index) => (
             <div key={m.userId} className="list-row" style={{ cursor: 'default' }}>
               <span className="list-sno" aria-hidden="true">
                 {index + 1}

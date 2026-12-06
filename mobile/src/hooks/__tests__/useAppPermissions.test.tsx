@@ -13,10 +13,15 @@ jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
   getMediaLibraryPermissionsAsync: jest
     .fn()
-    .mockResolvedValue({ granted: true }),
+    .mockResolvedValue({ granted: false }),
   requestMediaLibraryPermissionsAsync: jest
     .fn()
     .mockResolvedValue({ granted: true }),
+}));
+
+jest.mock('../../tracker/phoneSteps', () => ({
+  checkActivityRecognition: jest.fn().mockResolvedValue(false),
+  requestActivityRecognition: jest.fn().mockResolvedValue(true),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -42,19 +47,27 @@ function FirstLaunch() {
 describe('useAppPermissions', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
-    await SecureStore.deleteItemAsync('team-coach.permissionsAsked');
+    await SecureStore.deleteItemAsync('team-coach.permissionsAsked.v2');
+    // First-launch pass skips already-granted permissions — start denied so
+    // every request path runs.
     mockedNotifications.getPermissionsAsync.mockResolvedValue({
-      granted: true,
+      granted: false,
     } as never);
     mockedNotifications.requestPermissionsAsync.mockResolvedValue({
       granted: true,
     } as never);
-    mockedMedia.getPermissionsAsync.mockResolvedValue({ granted: true } as never);
+    mockedMedia.getPermissionsAsync.mockResolvedValue({
+      granted: false,
+    } as never);
     mockedMedia.requestPermissionsAsync.mockResolvedValue({
       granted: true,
     } as never);
-    mockedAudio.getPermissionsAsync.mockResolvedValue({ granted: true });
+    mockedAudio.getPermissionsAsync.mockResolvedValue({ granted: false });
     mockedAudio.requestPermissionsAsync.mockResolvedValue({ granted: true });
+    ImagePicker.getCameraPermissionsAsync.mockResolvedValue({ granted: false });
+    ImagePicker.getMediaLibraryPermissionsAsync.mockResolvedValue({
+      granted: false,
+    });
   });
 
   it('asks for everything on first launch', async () => {
@@ -103,6 +116,28 @@ describe('useAppPermissions', () => {
       ),
     );
   });
+
+  it('skips permissions that are already granted', async () => {
+    mockedNotifications.getPermissionsAsync.mockResolvedValue({
+      granted: true,
+    } as never);
+    mockedAudio.getPermissionsAsync.mockResolvedValue({ granted: true });
+    mockedMedia.getPermissionsAsync.mockResolvedValue({
+      granted: true,
+    } as never);
+    ImagePicker.getMediaLibraryPermissionsAsync.mockResolvedValue({
+      granted: true,
+    });
+
+    render(<FirstLaunch />);
+
+    await waitFor(() =>
+      expect(ImagePicker.requestCameraPermissionsAsync).toHaveBeenCalled(),
+    );
+    expect(mockedNotifications.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(mockedAudio.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(mockedMedia.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
 });
 
 describe('PermissionsSection', () => {
@@ -129,23 +164,20 @@ describe('PermissionsSection', () => {
       </ThemeProvider>,
     );
 
-    // Every row starts "unknown" and settles once the checks come back; four
-    // of the five are granted here, so four rows offer Turn off (settings).
+    // Wait until granted rows flip to Turn off (unknown still uses Turn on).
     await waitFor(() =>
-      expect(screen.getAllByText('Turn off')).toHaveLength(4),
+      expect(screen.getByLabelText('Turn off Microphone')).toBeTruthy(),
     );
-
-    // Camera is the denied one, so it is the only row left with a grant action.
-    const grant = screen.getByLabelText('Turn on Camera');
+    expect(screen.getByLabelText('Turn on Camera')).toBeTruthy();
     expect(screen.queryByLabelText('Turn on Microphone')).toBeNull();
-    expect(screen.getByLabelText('Turn off Microphone')).toBeTruthy();
 
+    const grant = screen.getByLabelText('Turn on Camera');
     await act(async () => fireEvent.press(grant));
 
     expect(ImagePicker.requestCameraPermissionsAsync).toHaveBeenCalled();
-    // Granting flips that row over to Turn off too, without a reload.
     await waitFor(() =>
-      expect(screen.getAllByText('Turn off')).toHaveLength(5),
+      expect(screen.queryByLabelText('Turn on Camera')).toBeNull(),
     );
+    expect(screen.getByLabelText('Turn off Camera')).toBeTruthy();
   });
 });

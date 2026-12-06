@@ -79,9 +79,19 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [matchIndex, setMatchIndex] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [showAttach, setShowAttach] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordStreamRef = useRef<MediaStream | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
@@ -143,8 +153,8 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     chatApi
       .getChatChannels()
       .then((data) => {
-        setChannels(data.channels);
-        setTeammates(data.teammates);
+        setChannels(data.channels ?? []);
+        setTeammates(data.teammates ?? []);
         applyMentions(data);
       })
       .catch(() => {
@@ -164,7 +174,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
               lastPreview: null,
             },
           ]);
+        } else {
+          setChannels([]);
         }
+        setTeammates([]);
         setRosterMentionables([]);
         setGuildMentionables([]);
       });
@@ -177,9 +190,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     if (!token) return;
 
     (async () => {
-      const history = await chatApi.getChatHistory(activeKey);
+      const history = await chatApi.getChatHistory(activeKey).catch(() => []);
       if (cancelled) return;
-      setMessages(history);
+      setMessages(Array.isArray(history) ? history : []);
       await chatApi.markChatRead(activeKey).catch(() => undefined);
 
       socketRef.current?.disconnect();
@@ -252,7 +265,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   useEffect(() => {
     if (searchQuery) return;
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages.length, searchQuery]);
+  }, [messages?.length ?? 0, searchQuery]);
 
   function openChannel(channelKey: string) {
     setActiveKey(channelKey);
@@ -298,12 +311,117 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   function onSend(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || !socketRef.current || !activeKey) return;
+    if (!text || !socketRef.current || !activeKey || uploadPct != null) return;
     socketRef.current.emit('message:send', { channelKey: activeKey, text });
     setDraft('');
     setCaret(0);
     setShowEmoji(false);
+    setShowAttach(false);
   }
+
+  async function sendMediaFile(file: File) {
+    if (!socketRef.current || !activeKey || uploadPct != null) return;
+    setUploadError(null);
+    setShowAttach(false);
+    setShowEmoji(false);
+    setUploadPct(0);
+    const caption = draft.trim();
+    try {
+      const uploaded = await chatApi.uploadChatMedia(file, {
+        onProgress: setUploadPct,
+      });
+      socketRef.current.emit('message:send', {
+        channelKey: activeKey,
+        text: caption || undefined,
+        mediaUrl: uploaded.mediaUrl,
+        mediaType: uploaded.mediaType,
+      });
+      if (caption) {
+        setDraft('');
+        setCaret(0);
+      }
+    } catch (err) {
+      const msg =
+        (err as { response?: { data?: { message?: string | string[] } } })
+          ?.response?.data?.message;
+      setUploadError(
+        Array.isArray(msg)
+          ? msg.join(', ')
+          : typeof msg === 'string'
+            ? msg
+            : (err as Error)?.message || 'Could not upload media',
+      );
+    } finally {
+      setUploadPct(null);
+    }
+  }
+
+  function onPickedFiles(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    void sendMediaFile(file);
+  }
+
+  async function startVoiceNote() {
+    if (recording || uploadPct != null) return;
+    setUploadError(null);
+    setShowAttach(false);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+      recordChunksRef.current = [];
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = mime
+        ? new MediaRecorder(stream, { mimeType: mime })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordChunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        recordStreamRef.current = null;
+        const blob = new Blob(recordChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        recordChunksRef.current = [];
+        if (blob.size < 256) {
+          setUploadError('Voice note was too short');
+          return;
+        }
+        const file = new File([blob], `voice-${Date.now()}.webm`, {
+          type: blob.type || 'audio/webm',
+        });
+        void sendMediaFile(file);
+      };
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setUploadError('Microphone permission denied');
+    }
+  }
+
+  function stopVoiceNote() {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') {
+      setRecording(false);
+      return;
+    }
+    recorder.stop();
+    mediaRecorderRef.current = null;
+    setRecording(false);
+  }
+
+  useEffect(() => {
+    return () => {
+      mediaRecorderRef.current?.stop();
+      recordStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   function onComposerKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (mentionSuggestions.length === 0) return;
@@ -503,12 +621,75 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                             preload="metadata"
                           />
                         ) : null}
+                        {m.mediaType === 'AUDIO' && mediaSrc ? (
+                          <audio
+                            className="chat-audio"
+                            src={mediaSrc}
+                            controls
+                            preload="metadata"
+                          />
+                        ) : null}
                         <MessageBody text={m.text} knownIgns={knownIgns} />
                         <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
                       </div>
                     );
                   })}
                 </div>
+
+                {showAttach ? (
+                  <div className="chat-attach-menu" role="menu" aria-label="Attach">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() => imageInputRef.current?.click()}
+                      disabled={uploadPct != null || recording}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        🖼
+                      </span>
+                      Photo
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() => videoInputRef.current?.click()}
+                      disabled={uploadPct != null || recording}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        🎬
+                      </span>
+                      Video
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() => cameraInputRef.current?.click()}
+                      disabled={uploadPct != null || recording}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        📷
+                      </span>
+                      Camera
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() =>
+                        recording ? stopVoiceNote() : void startVoiceNote()
+                      }
+                      disabled={uploadPct != null}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        🎙
+                      </span>
+                      {recording ? 'Stop voice' : 'Voice note'}
+                    </button>
+                  </div>
+                ) : null}
 
                 {showEmoji ? (
                   <div className="emoji-bar" role="listbox" aria-label="Emoji">
@@ -549,11 +730,85 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   </div>
                 ) : null}
 
+                {uploadPct != null ? (
+                  <div className="chat-upload-status" role="status">
+                    Uploading… {Math.round(uploadPct * 100)}%
+                    <progress
+                      className="chat-upload-progress"
+                      max={100}
+                      value={Math.round(uploadPct * 100)}
+                    />
+                  </div>
+                ) : null}
+                {recording ? (
+                  <div className="chat-upload-status recording" role="status">
+                    Recording voice note…
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={stopVoiceNote}
+                    >
+                      Stop &amp; send
+                    </button>
+                  </div>
+                ) : null}
+                {uploadError ? (
+                  <p className="error chat-upload-error">{uploadError}</p>
+                ) : null}
+
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    onPickedFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept="video/*"
+                  hidden
+                  onChange={(e) => {
+                    onPickedFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={(e) => {
+                    onPickedFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+
                 <form className="composer" onSubmit={onSend}>
                   <button
                     type="button"
+                    className="btn btn-icon composer-attach-toggle"
+                    onClick={() => {
+                      setShowAttach((v) => !v);
+                      setShowEmoji(false);
+                    }}
+                    aria-label="Attach"
+                    aria-pressed={showAttach}
+                    disabled={uploadPct != null}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-icon composer-emoji-toggle"
-                    onClick={() => setShowEmoji((v) => !v)}
+                    onClick={() => {
+                      setShowEmoji((v) => !v);
+                      setShowAttach(false);
+                    }}
                     aria-label="Emoji"
                     aria-pressed={showEmoji}
                   >
@@ -570,13 +825,18 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     onKeyUp={syncCaret}
                     onSelect={syncCaret}
                     onKeyDown={onComposerKeyDown}
-                    placeholder="Message… use @IGN to mention"
+                    placeholder={
+                      recording
+                        ? 'Recording…'
+                        : 'Message… caption optional with media'
+                    }
                     aria-label="Message"
+                    disabled={recording}
                   />
                   <button
                     className="btn btn-primary"
                     type="submit"
-                    disabled={!draft.trim()}
+                    disabled={!draft.trim() || uploadPct != null || recording}
                   >
                     Send
                   </button>

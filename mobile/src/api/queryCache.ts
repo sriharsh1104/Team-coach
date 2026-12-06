@@ -117,14 +117,26 @@ export function cacheHas(key: string): boolean {
 
 export function cacheInvalidate(prefix?: string) {
   if (!prefix) {
-    store.clear();
-    schedulePersist();
+    void cacheClearAll();
     return;
   }
   for (const key of [...store.keys()]) {
     if (key === prefix || key.startsWith(prefix)) store.delete(key);
   }
   schedulePersist();
+}
+
+/**
+ * Drop RAM + durable disk cache immediately. Must run on logout / account
+ * switch so the next email never paints the previous user's chats/org.
+ */
+export async function cacheClearAll(): Promise<void> {
+  store.clear();
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  await diskWrite({});
 }
 
 /**

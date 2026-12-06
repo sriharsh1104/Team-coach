@@ -1,4 +1,6 @@
 import {
+  cacheClearAll,
+  cacheGet,
   cacheInvalidate,
   cacheSet,
   hasFreshEnough,
@@ -68,6 +70,22 @@ describe('revalidate (stale-while-revalidate)', () => {
       }, apply),
     ).rejects.toThrow('offline');
     expect(apply.mock.calls).toEqual([[['old'], 'cache']]);
+  });
+});
+
+describe('cacheClearAll', () => {
+  beforeEach(() => cacheInvalidate());
+
+  it('removes chat/org keys so a new account cannot read them', async () => {
+    cacheSet('chat:inbox', [{ id: 'old' }]);
+    cacheSet('chat:history:org', [{ id: 'msg' }]);
+    cacheSet('org:detail', { name: 'Old Org' });
+
+    await cacheClearAll();
+
+    expect(cacheGet('chat:inbox')).toBeUndefined();
+    expect(cacheGet('chat:history:org')).toBeUndefined();
+    expect(cacheGet('org:detail')).toBeUndefined();
   });
 });
 

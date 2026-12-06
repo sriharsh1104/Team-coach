@@ -1,9 +1,49 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ROLE_LABELS, ROLE_OPTIONS, RoleOption, knownRolesOnly } from '../api/roles';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { roleLabel } from '../api/roles';
 import * as orgApi from '../api/org';
 import * as usersApi from '../api/users';
-import { MembershipRole, Profile } from '../api/types';
+import { GameId, MembershipRole, Profile } from '../api/types';
+
+const WEB_GAME_OPTIONS: Array<{ id: GameId; label: string }> = [
+  { id: 'FREE_FIRE', label: 'Free Fire' },
+  { id: 'BGMI', label: 'BGMI' },
+  { id: 'MOBILE_LEGENDS', label: 'Mobile Legends' },
+  { id: 'LOL', label: 'League of Legends' },
+];
+
+const WEB_GAME_ROLES: Record<GameId, readonly string[]> = {
+  FREE_FIRE: [
+    'IGL',
+    'PRIMARY_RUSHER',
+    'SECONDARY_RUSHER',
+    'GRENADIER_SUPPORT',
+    'SNIPER',
+  ],
+  BGMI: ['IGL', 'ASSAULTER', 'SUPPORT', 'SNIPER', 'ENTRY'],
+  MOBILE_LEGENDS: [
+    'TANK',
+    'FIGHTER',
+    'ASSASSIN',
+    'MAGE',
+    'MARKSMAN',
+    'SUPPORT',
+  ],
+  LOL: ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'],
+};
+
+function lockedPrimaryGame(profile: Profile): GameId | null {
+  const raw = profile.primaryGame;
+  if (
+    raw === 'FREE_FIRE' ||
+    raw === 'BGMI' ||
+    raw === 'MOBILE_LEGENDS' ||
+    raw === 'LOL'
+  ) {
+    return raw;
+  }
+  return null;
+}
 import { useAuth } from '../auth/AuthContext';
 import { postAuthPath } from '../auth/postAuthPath';
 import {
@@ -154,48 +194,30 @@ function CopyField({
   );
 }
 
-function RoleChips({
-  selected,
-  onToggle,
-  editable = true,
-}: {
-  selected: string[];
-  onToggle?: (role: RoleOption) => void;
-  editable?: boolean;
-}) {
-  return (
-    <div className="role-chips">
-      {ROLE_OPTIONS.map((role) => {
-        const active = selected.includes(role);
-        return (
-          <button
-            key={role}
-            type="button"
-            className={`role-chip${active ? ' active' : ''}`}
-            disabled={!editable}
-            onClick={() => onToggle?.(role)}
-          >
-            {ROLE_LABELS[role]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function isRequiredProfileFilled(profile: {
   inGameName?: string | null;
   inGameUid?: string | null;
 }) {
-  // Phone is optional — it is verified later from the mobile app via Telegram.
+  // Phone is optional — Telegram verify is temporarily disabled.
   return !!(profile.inGameName && profile.inGameUid);
 }
 
+function initialProfileTab(raw: string | null): ProfileTab {
+  if (raw === 'user' || raw === 'game' || raw === 'devices' || raw === 'social') {
+    return raw;
+  }
+  return 'user';
+}
+
 export function ProfilePage() {
-  const { user, org, refreshUser } = useAuth();
+  const { user, org, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [profile, setProfile] = useState<Profile | null>(null);
-  const { tab, openTab, turn } = useBookTabs(TAB_IDS, 'user');
+  const { tab, openTab, turn } = useBookTabs(
+    TAB_IDS,
+    initialProfileTab(searchParams.get('tab')),
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Sticky for the whole User→Game→Devices→Social walk — stays true even
@@ -214,6 +236,13 @@ export function ProfilePage() {
       setLoading(false);
     });
   }, [load]);
+
+  useEffect(() => {
+    const next = initialProfileTab(searchParams.get('tab'));
+    if (next !== tab) openTab(next);
+    // Only react to the URL — openTab identity is stable enough for this sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   async function onProfileUpdated(updated: Profile) {
     setProfile(updated);
@@ -347,18 +376,28 @@ export function ProfilePage() {
           <h1>{onboarding ? 'Complete your profile' : profile.name}</h1>
           <p>
             {onboarding
-              ? 'In-game name and UID are required before you continue.'
+              ? 'In-game name and UID are required before you continue. Finish within 5 minutes, or this signup will be cleared.'
               : null}
             {!onboarding && roleBadge ? `${roleBadge} · ` : null}
             {user?.email}
           </p>
         </div>
+        {onboarding ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void logout()}
+          >
+            Log Out
+          </button>
+        ) : null}
       </div>
       <div className="content profile-page">
         {onboarding ? (
           <p className="muted" style={{ marginTop: 0 }}>
             User and Game are required. Devices and Social are optional — use
-            Continue to skip ahead.
+            Continue to skip ahead. Not ready? Log out — unfinished signups are
+            cleared after 5 minutes.
           </p>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
@@ -471,22 +510,24 @@ function UserSection({
           required
         />
       </div>
-      <div className="field">
-        <label htmlFor="pf-phone">Phone (optional)</label>
-        <input
-          id="pf-phone"
-          type="tel"
-          value={phone}
-          placeholder="Verify in the mobile app (Telegram)"
-          disabled
-          readOnly
-        />
-        <small>
-          {profile.phoneVerifiedAt
-            ? 'Verified with Telegram.'
-            : 'Optional. Add and verify it in the mobile app with Telegram.'}
-        </small>
-      </div>
+      {/* TODO(phone-verify): restore Telegram phone verification messaging. */}
+      {profile.phone ? (
+        <div className="field">
+          <label htmlFor="pf-phone">Phone</label>
+          <input
+            id="pf-phone"
+            type="tel"
+            value={phone}
+            disabled
+            readOnly
+          />
+          <small>
+            {profile.phoneVerifiedAt
+              ? 'Verified.'
+              : 'Saved on your account.'}
+          </small>
+        </div>
+      ) : null}
       <div className="field field-span">
         <label htmlFor="pf-email">Email</label>
         <input
@@ -550,23 +591,27 @@ function GameSection({
   mustComplete?: boolean;
   onUpdated: (p: Profile) => Promise<void>;
 }) {
+  const pinned = lockedPrimaryGame(profile);
+  const gameLocked = !!pinned;
   const [editing, setEditing] = useState(mustComplete);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [roles, setRoles] = useState(() => knownRolesOnly(profile.roles).slice(0, 1));
+  const [game, setGame] = useState<GameId>(pinned ?? 'FREE_FIRE');
+  const [role, setRole] = useState<string | null>(
+    () => profile.roles[0] ?? null,
+  );
   const [ign, setIgn] = useState(profile.inGameName ?? '');
   const [uid, setUid] = useState(profile.inGameUid ?? '');
 
   useEffect(() => {
-    setRoles(knownRolesOnly(profile.roles).slice(0, 1));
+    const next = lockedPrimaryGame(profile) ?? 'FREE_FIRE';
+    setGame(next);
+    setRole(profile.roles[0] ?? null);
     setIgn(profile.inGameName ?? '');
     setUid(profile.inGameUid ?? '');
   }, [profile]);
 
-  function toggleRole(role: RoleOption) {
-    // One game role at a time: IGL, primary, secondary, or any other option.
-    setRoles((prev) => (prev.length === 1 && prev[0] === role ? [] : [role]));
-  }
+  const roleOptions = WEB_GAME_ROLES[game];
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
@@ -577,10 +622,11 @@ function GameSection({
     setBusy(true);
     setError(null);
     try {
-      const updated = await usersApi.updateMyProfile({
-        roles: knownRolesOnly(roles).slice(0, 1),
+      const updated = await usersApi.upsertGameProfile({
+        game,
         inGameName: ign.trim(),
         inGameUid: uid.trim(),
+        role,
       });
       await onUpdated(updated);
       if (!mustComplete) setEditing(false);
@@ -592,16 +638,27 @@ function GameSection({
   }
 
   if (!editing) {
+    const gameLabel =
+      WEB_GAME_OPTIONS.find((o) => o.id === (pinned ?? 'FREE_FIRE'))?.label ??
+      'Game';
     return (
       <div>
         <div className="profile-fields-grid">
           <div className="profile-field profile-field-span">
+            <span className="profile-field-label">Game</span>
+            <p style={{ margin: '8px 0 0' }}>{gameLabel}</p>
+            {gameLocked ? (
+              <p className="muted" style={{ margin: '6px 0 0' }}>
+                Locked. Ask your team owner to change it from Members.
+              </p>
+            ) : null}
+          </div>
+          <div className="profile-field profile-field-span">
             <span className="profile-field-label">Role</span>
-            {knownRolesOnly(profile.roles).length > 0 ? (
-              <RoleChips
-                selected={knownRolesOnly(profile.roles).slice(0, 1)}
-                editable={false}
-              />
+            {profile.roles[0] ? (
+              <p style={{ margin: '8px 0 0' }}>
+                {roleLabel(profile.roles[0])}
+              </p>
             ) : (
               <p className="muted" style={{ margin: '8px 0 0' }}>
                 No role set yet
@@ -628,8 +685,51 @@ function GameSection({
   return (
     <form className="profile-form-grid" onSubmit={onSave}>
       <div className="field field-span">
+        <label>Game</label>
+        <div className="role-chips" style={{ marginTop: 8 }}>
+          {WEB_GAME_OPTIONS.map((opt) => {
+            const active = game === opt.id;
+            const disabled = gameLocked && opt.id !== game;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                className={`role-chip${active ? ' active' : ''}`}
+                disabled={disabled}
+                onClick={() => {
+                  if (disabled) return;
+                  setGame(opt.id);
+                  setRole(null);
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <small>
+          {gameLocked
+            ? 'Locked after signup. Ask your team owner to change it from Members.'
+            : 'Pick your game once — you cannot change it later without the owner.'}
+        </small>
+      </div>
+      <div className="field field-span">
         <label>Role</label>
-        <RoleChips selected={roles} onToggle={toggleRole} />
+        <div className="role-chips" style={{ marginTop: 8 }}>
+          {roleOptions.map((opt) => {
+            const active = role === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                className={`role-chip${active ? ' active' : ''}`}
+                onClick={() => setRole(active ? null : opt)}
+              >
+                {roleLabel(opt)}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="field">
         <label htmlFor="pf-ign">In-Game Name (IGN) *</label>
@@ -642,14 +742,23 @@ function GameSection({
         />
       </div>
       <div className="field">
-        <label htmlFor="pf-uid">UID *</label>
+        <label htmlFor="pf-uid">
+          {game === 'LOL' ? 'Riot ID / UID' : 'UID'} *
+        </label>
         <input
           id="pf-uid"
           value={uid}
-          onChange={(e) => setUid(e.target.value.replace(/\D/g, ''))}
-          placeholder="Your in-game UID"
-          inputMode="numeric"
-          pattern="[0-9]*"
+          onChange={(e) =>
+            setUid(
+              game === 'LOL'
+                ? e.target.value.slice(0, 50)
+                : e.target.value.replace(/\D/g, '').slice(0, 50),
+            )
+          }
+          placeholder={
+            game === 'LOL' ? 'Name#TAG or account id' : 'Your in-game UID'
+          }
+          inputMode={game === 'LOL' ? 'text' : 'numeric'}
           autoComplete="off"
           required
         />
@@ -664,7 +773,8 @@ function GameSection({
             type="button"
             className="btn btn-ghost"
             onClick={() => {
-              setRoles(knownRolesOnly(profile.roles).slice(0, 1));
+              setGame(pinned ?? 'FREE_FIRE');
+              setRole(profile.roles[0] ?? null);
               setIgn(profile.inGameName ?? '');
               setUid(profile.inGameUid ?? '');
               setEditing(false);
@@ -691,7 +801,8 @@ function DevicesSection({
   mustComplete?: boolean;
   onContinue?: () => void;
 }) {
-  const empty = profile.devices.length === 0;
+  const devices = profile.devices ?? [];
+  const empty = devices.length === 0;
   // Empty list / first-time gate opens the add form so Name/Model are visible.
   const [editing, setEditing] = useState(empty || mustComplete);
   const [deviceName, setDeviceName] = useState('');
@@ -740,7 +851,7 @@ function DevicesSection({
         <p className="muted">No devices yet — add your first below.</p>
       ) : (
         <ul className="profile-device-list">
-          {profile.devices.map((device) => (
+          {devices.map((device) => (
             <li key={device.id} className="profile-device-row">
               <span>
                 {device.name} — {device.model}

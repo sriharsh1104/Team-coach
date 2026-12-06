@@ -1,21 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
 import {
   listRoutineHistory,
   localDay,
   RoutineHistoryDay,
 } from '../../api/tracker';
 import { ThemeColors } from '../../theme';
-import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { AppIcon } from '../../ui/AppIcon';
+import { DayPickerSheet } from '../../ui/DayPickerSheet';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
 
 function dayToDate(day: string): Date {
@@ -24,13 +16,7 @@ function dayToDate(day: string): Date {
   return new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]));
 }
 
-function shiftDay(day: string, delta: number): string {
-  const d = dayToDate(day);
-  d.setDate(d.getDate() + delta);
-  return localDay(d);
-}
-
-/** History sheet — pick a past day to jump the planner. */
+/** Calendar day picker for the planner — no typed dates, no list remount. */
 export function DayPlannerHistoryModal({
   visible,
   selectedDay,
@@ -42,17 +28,15 @@ export function DayPlannerHistoryModal({
   onSelectDay: (day: string) => void;
   onClose: () => void;
 }) {
-  const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { formatDate } = useDateTimeFormat();
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<RoutineHistoryDay[]>([]);
-  const today = localDay();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await listRoutineHistory(30));
+      setRows(await listRoutineHistory(60));
     } catch {
       setRows([]);
     } finally {
@@ -64,142 +48,73 @@ export function DayPlannerHistoryModal({
     if (visible) void load();
   }, [visible, load]);
 
+  const marked = useMemo(
+    () => new Set(rows.filter((r) => r.due > 0).map((r) => r.day)),
+    [rows],
+  );
+
+  const preview = rows.find((r) => r.day === selectedDay);
+
   return (
-    <Modal
+    <DayPickerSheet
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>History</Text>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close">
-              <AppIcon name="close" size={22} color={colors.icon} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.body}>
-            {loading && rows.length === 0 ? (
-              <ActivityIndicator color={colors.chrome} style={styles.loader} />
-            ) : rows.length === 0 ? (
-              <Text style={styles.empty}>No history yet.</Text>
-            ) : (
-              rows.map((row) => {
-                const isToday = row.day === today;
-                const active = row.day === selectedDay;
-                const label = isToday
+      title="Pick a day"
+      selectedDay={selectedDay}
+      markedDays={marked}
+      onSelectDay={onSelectDay}
+      onClose={onClose}
+      footer={
+        <View style={styles.footer}>
+          {loading && rows.length === 0 ? (
+            <ActivityIndicator style={styles.loader} />
+          ) : preview ? (
+            <>
+              <Text style={styles.footerDay}>
+                {selectedDay === localDay()
                   ? 'Today'
-                  : row.day === shiftDay(today, -1)
-                    ? 'Yesterday'
-                    : formatDate(dayToDate(row.day));
-                return (
-                  <Pressable
-                    key={row.day}
-                    style={[styles.row, active && styles.rowActive]}
-                    onPress={() => {
-                      onSelectDay(row.day);
-                      onClose();
-                    }}
-                  >
-                    <View style={styles.rowMain}>
-                      <Text style={styles.rowDay}>{label}</Text>
-                      <Text style={styles.rowMeta}>
-                        {row.due === 0
-                          ? 'No events due'
-                          : `${row.done} done · ${row.skipped} skipped · ${row.pending} pending`}
-                      </Text>
-                    </View>
-                    {row.due > 0 ? (
-                      <Text style={styles.rowPct}>
-                        {Math.round(
-                          ((row.done + row.skipped) / row.due) * 100,
-                        )}
-                        %
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+                  : formatDate(dayToDate(selectedDay))}
+              </Text>
+              <Text style={styles.footerMeta}>
+                {preview.due === 0
+                  ? 'No events due'
+                  : `${preview.done} done · ${preview.skipped} skipped · ${preview.pending} pending`}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.footerMeta}>
+              Tap a day on the calendar to open it.
+            </Text>
+          )}
+        </View>
+      }
+    />
   );
 }
 
 function makeStyles(c: ThemeColors) {
   return {
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
-      justifyContent: 'flex-end' as const,
-    },
-    sheet: {
-      maxHeight: '80%',
-      backgroundColor: c.surface,
-      borderTopLeftRadius: 16,
-      borderTopRightRadius: 16,
-      borderWidth: 1,
-      borderColor: c.border,
-      paddingBottom: 24,
-    },
-    sheetHeader: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: c.border,
-    },
-    sheetTitle: {
-      color: c.text,
-      fontSize: 17,
-      fontWeight: '700' as const,
-    },
-    body: {
+    footer: {
       paddingHorizontal: 8,
-      paddingBottom: 16,
+      paddingTop: 4,
+      paddingBottom: 8,
+      gap: 4,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
     },
     loader: {
-      marginVertical: 24,
+      marginVertical: 8,
     },
-    empty: {
-      color: c.textMuted,
-      fontSize: 13,
-      lineHeight: 19,
-      padding: 16,
-    },
-    row: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      gap: 10,
-      paddingVertical: 12,
-      paddingHorizontal: 12,
-      borderRadius: 8,
-    },
-    rowActive: {
-      backgroundColor: c.bg,
-    },
-    rowMain: {
-      flex: 1,
-      gap: 2,
-    },
-    rowDay: {
+    footerDay: {
       color: c.text,
       fontSize: 14,
       fontWeight: '600' as const,
+      marginTop: 8,
     },
-    rowMeta: {
+    footerMeta: {
       color: c.textMuted,
-      fontSize: 12,
-    },
-    rowPct: {
-      color: c.textDim,
       fontSize: 13,
-      fontWeight: '700' as const,
+      lineHeight: 18,
+      marginBottom: 4,
     },
   };
 }

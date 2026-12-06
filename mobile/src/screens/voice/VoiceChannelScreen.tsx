@@ -113,20 +113,42 @@ function ParticipantVolumeControl({
   );
 }
 
+export function loadRtcView(): React.ComponentType<{
+  streamURL: string;
+  style?: object;
+  objectFit?: 'cover' | 'contain';
+  mirror?: boolean;
+}> | null {
+  if (Platform.OS === 'web') return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@livekit/react-native-webrtc').RTCView;
+  } catch {
+    return null;
+  }
+}
+
 function ScreenShareViewer({
   voice,
 }: {
   voice: VoiceChannelController;
 }) {
+  const shares = voice.screenShares?.length
+    ? voice.screenShares
+    : voice.screenShare
+      ? [voice.screenShare]
+      : [];
   const share = voice.screenShare;
   const insets = useSafeAreaInsets();
   const [fullscreen, setFullscreen] = useState(false);
   const VideoView = useMemo(() => loadVideoView(), []);
+  const RtcView = useMemo(() => loadRtcView(), []);
 
   useEffect(() => {
     if (!share) setFullscreen(false);
   }, [share]);
 
+  if (!share && shares.length === 0) return null;
   if (!share) return null;
 
   const title = share.isLocal
@@ -150,7 +172,13 @@ function ScreenShareViewer({
   // were really the same bug: this live self-preview should never have
   // existed — every other call app just shows a confirmation message here.
   const videoNode =
-    VideoView && share.videoTrack && !share.isLocal ? (
+    !share.isLocal && share.streamURL && RtcView ? (
+      <RtcView
+        streamURL={share.streamURL}
+        style={fullscreen ? styles.shareVideoFull : styles.shareVideo}
+        objectFit="contain"
+      />
+    ) : VideoView && share.videoTrack && !share.isLocal ? (
       <VideoView
         videoTrack={share.videoTrack}
         style={fullscreen ? styles.shareVideoFull : styles.shareVideo}
@@ -165,6 +193,42 @@ function ScreenShareViewer({
         </Text>
       </View>
     );
+
+  const picker =
+    shares.length > 1 ? (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sharePickerRow}
+      >
+        {shares.map((s) => {
+          const id = s.shareId ?? s.participantId;
+          const active = (share.shareId ?? share.participantId) === id;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => voice.selectScreenShare?.(id)}
+              style={[styles.sharePickerChip, active && styles.sharePickerChipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={
+                s.isLocal ? 'Your screen share' : `${s.participantName}'s screen`
+              }
+            >
+              <Text
+                style={[
+                  styles.sharePickerChipText,
+                  active && styles.sharePickerChipTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {s.isLocal ? 'You' : s.participantName}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    ) : null;
 
   const header = (
     <View style={[styles.shareHeader, fullscreen && { paddingTop: Math.max(insets.top, 8) }]}>
@@ -201,6 +265,7 @@ function ScreenShareViewer({
     <>
       <View style={styles.shareBox}>
         {header}
+        {picker}
         <Pressable onPress={() => setFullscreen(true)} accessibilityLabel="Open full screen">
           {videoNode}
         </Pressable>
@@ -215,6 +280,7 @@ function ScreenShareViewer({
         <StatusBar hidden={fullscreen} />
         <View style={styles.shareFullRoot}>
           {header}
+          {picker}
           <View style={styles.shareFullBody}>{videoNode}</View>
           <View style={[styles.shareFullFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             <Pressable
@@ -233,26 +299,58 @@ function ScreenShareViewer({
 }
 
 /**
- * 1-on-1 Direct Voice → video stage: peer fills the frame, local camera is PiP.
- * Either side can turn their camera on independently mid-call.
+ * Video stage: selected camera fills the frame; local is PiP when both are on.
+ * Works for 1-on-1 Direct (LiveKit) and mediasoup team/guild multi-cam.
  */
-function DirectCameraStage({ voice }: { voice: VoiceChannelController }) {
-  const local = voice.localCamera;
-  const remote = voice.remoteCamera;
+function CameraStage({ voice }: { voice: VoiceChannelController }) {
+  const shares = useMemo(() => {
+    if (voice.cameraShares?.length) return voice.cameraShares;
+    return [
+      ...(voice.remoteCamera ? [voice.remoteCamera] : []),
+      ...(voice.localCamera ? [voice.localCamera] : []),
+    ];
+  }, [voice.cameraShares, voice.remoteCamera, voice.localCamera]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const VideoView = useMemo(() => loadVideoView(), []);
+  const RtcView = useMemo(() => loadRtcView(), []);
 
-  if (!local && !remote) return null;
+  useEffect(() => {
+    if (selectedId && shares.some((s) => (s.shareId ?? s.participantId) === selectedId)) {
+      return;
+    }
+    const prefer = shares.find((s) => !s.isLocal) ?? shares[0] ?? null;
+    setSelectedId(prefer ? prefer.shareId ?? prefer.participantId : null);
+  }, [shares, selectedId]);
 
-  const main = remote ?? local;
-  const pip = remote && local ? local : null;
-  const waitingPeer = !!local && !remote;
+  const main =
+    shares.find((s) => (s.shareId ?? s.participantId) === selectedId) ?? null;
+  const local = shares.find((s) => s.isLocal) ?? voice.localCamera;
+  const pip =
+    main && local && (main.shareId ?? main.participantId) !==
+      (local.shareId ?? local.participantId)
+      ? local
+      : null;
+  const waitingPeer = !!local && !shares.some((s) => !s.isLocal);
+
+  if (!main && !local) return null;
+  const shown = main ?? local;
+  if (!shown) return null;
 
   const renderTrack = (
-    track: typeof main,
+    track: NonNullable<typeof shown>,
     style: object,
     mirror?: boolean,
   ) => {
-    if (!track) return null;
+    if (RtcView && track.streamURL) {
+      return (
+        <RtcView
+          streamURL={track.streamURL}
+          style={style}
+          objectFit="cover"
+          mirror={!!mirror}
+        />
+      );
+    }
     if (VideoView && track.videoTrack) {
       return (
         <VideoView
@@ -272,16 +370,55 @@ function DirectCameraStage({ voice }: { voice: VoiceChannelController }) {
     );
   };
 
+  const picker =
+    shares.length > 1 ? (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sharePickerRow}
+      >
+        {shares.map((s) => {
+          const id = s.shareId ?? s.participantId;
+          const active = (shown.shareId ?? shown.participantId) === id;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => {
+                setSelectedId(id);
+                voice.selectCamera?.(id);
+              }}
+              style={[styles.sharePickerChip, active && styles.sharePickerChipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={
+                s.isLocal ? 'Your camera' : `${s.participantName}'s camera`
+              }
+            >
+              <Text
+                style={[
+                  styles.sharePickerChipText,
+                  active && styles.sharePickerChipTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {s.isLocal ? 'You' : s.participantName}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    ) : null;
+
   return (
     <View style={styles.camBox}>
       <View style={styles.camHeader}>
         <AppIcon name="videocam-outline" size={14} color="#22c55e" />
         <Text style={styles.shareHeaderText} numberOfLines={1}>
           {waitingPeer
-            ? 'Video on — waiting for them to switch'
-            : remote
-              ? `${remote.participantName}`
-              : 'Your camera'}
+            ? 'Video on — waiting for others'
+            : shown.isLocal
+              ? 'Your camera'
+              : `${shown.participantName}`}
         </Text>
         {voice.isCameraOn ? (
           <Pressable
@@ -293,11 +430,10 @@ function DirectCameraStage({ voice }: { voice: VoiceChannelController }) {
           </Pressable>
         ) : null}
       </View>
+      {picker}
       <View style={styles.camStage}>
-        {renderTrack(main, styles.camMain, main?.isLocal)}
-        {pip
-          ? renderTrack(pip, styles.camPip, true)
-          : null}
+        {renderTrack(shown, styles.camMain, shown.isLocal)}
+        {pip ? renderTrack(pip, styles.camPip, true) : null}
       </View>
     </View>
   );
@@ -493,11 +629,45 @@ type ListItem =
       localVolume: number;
       connectionQuality: ConnectionQualityLevel;
       isScreenSharing?: boolean;
+      isCameraOn?: boolean;
+      isPlayingMusic?: boolean;
+      platform?: VoiceParticipant['platform'];
       isHostMuted?: boolean;
       isModerator?: boolean;
       avatarUrl?: string | null;
       isSelf: true;
     };
+
+function PlatformBadge({
+  platform,
+  color,
+}: {
+  platform?: VoiceParticipant['platform'] | VoiceOccupant['platform'];
+  color: string;
+}) {
+  if (!platform) return null;
+  const name =
+    platform === 'desktop'
+      ? ('desktop-outline' as const)
+      : platform === 'mobile'
+        ? ('phone-portrait-outline' as const)
+        : ('globe-outline' as const);
+  const label =
+    platform === 'desktop'
+      ? 'Desktop'
+      : platform === 'mobile'
+        ? 'Mobile'
+        : 'Web';
+  return (
+    <View
+      accessible
+      accessibilityLabel={label}
+      style={{ marginLeft: 4, justifyContent: 'center' }}
+    >
+      <AppIcon name={name} size={12} color={color} />
+    </View>
+  );
+}
 
 /**
  * Voice changer chips (Android native build only). Works before joining and
@@ -683,6 +853,13 @@ function VoiceChannelBody({
 
   const isGuild = voice.room === 'guild';
   const isDirect = voice.room === 'direct';
+  // Direct (LiveKit) always; mediasoup exposes selectCamera for team/guild too.
+  const allowVideo = isDirect || typeof voice.selectCamera === 'function';
+  const showCameraStage =
+    allowVideo &&
+    (!!voice.localCamera ||
+      !!voice.remoteCamera ||
+      (voice.cameraShares?.length ?? 0) > 0);
   // Kick + announcement: owner only. Individual host-mute: owner / coach / guild leaders.
   const canKick = !!org?.isOwner;
   const canAnnounce = isGuild && !!org?.isOwner;
@@ -701,6 +878,8 @@ function VoiceChannelBody({
           localVolume: 1,
           connectionQuality: 'excellent' as ConnectionQualityLevel,
           isScreenSharing: voice.isScreenSharing,
+          isCameraOn: voice.isCameraOn,
+          platform: 'mobile',
           isHostMuted: voice.isHostMuted,
           isModerator: isGuild && !!voice.canModerate,
           isSelf: true,
@@ -839,9 +1018,15 @@ function VoiceChannelBody({
                     </View>
                   </View>
                   <View style={styles.participantInfo}>
-                    <Text style={themed.participantName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
+                    <View style={styles.nameRow}>
+                      <Text style={themed.participantName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <PlatformBadge
+                        platform={item.platform}
+                        color={themed.mutedHint.color as string}
+                      />
+                    </View>
                   </View>
                 </View>
               )}
@@ -881,9 +1066,49 @@ function VoiceChannelBody({
                       <Text style={themed.bannerText}>A host muted you.</Text>
                     </View>
                   )}
+                  {voice.isUplinkWeak &&
+                  (voice.isCameraOn || voice.isScreenSharing) ? (
+                    <View style={themed.banner}>
+                      <AppIcon
+                        name="information-circle-outline"
+                        size={16}
+                        color="#f59e0b"
+                      />
+                      <Text style={themed.bannerText}>
+                        Weak network — turn off video or screen share to keep
+                        voice clear. Audio stays on.
+                      </Text>
+                      {voice.isCameraOn ? (
+                        <Pressable
+                          onPress={() => {
+                            haptic('light');
+                            voice.toggleCamera();
+                          }}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel="Turn off camera"
+                        >
+                          <Text style={themed.musicStop}>Camera off</Text>
+                        </Pressable>
+                      ) : null}
+                      {voice.isScreenSharing ? (
+                        <Pressable
+                          onPress={() => {
+                            haptic('light');
+                            voice.toggleScreenShare();
+                          }}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel="Stop screen share"
+                        >
+                          <Text style={themed.musicStop}>Screen off</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   <ScreenShareViewer voice={voice} />
-                  {isDirect ? <DirectCameraStage voice={voice} /> : null}
+                  {showCameraStage ? <CameraStage voice={voice} /> : null}
 
                   {voice.musicShare ? (
                     <View style={themed.musicBar}>
@@ -1001,6 +1226,10 @@ function VoiceChannelBody({
                         <Text style={themed.participantName} numberOfLines={1}>
                           {item.name}
                         </Text>
+                        <PlatformBadge
+                          platform={item.platform}
+                          color={themed.mutedHint.color as string}
+                        />
                         <QualityBars quality={item.connectionQuality} />
                       </View>
                       {item.isLocallyMuted && (
@@ -1008,6 +1237,12 @@ function VoiceChannelBody({
                       )}
                       {item.isScreenSharing && (
                         <Text style={themed.mutedHint}>Sharing screen</Text>
+                      )}
+                      {item.isCameraOn && (
+                        <Text style={themed.mutedHint}>Camera on</Text>
+                      )}
+                      {item.isPlayingMusic && (
+                        <Text style={themed.mutedHint}>Sharing music</Text>
                       )}
                       {isGuild && (item.isModerator || item.isHostMuted) && (
                         <Text style={themed.mutedHint}>
@@ -1159,8 +1394,8 @@ function VoiceChannelBody({
                 />
               </Pressable>
 
-              {/* 1-on-1: switch voice → video mid-call */}
-              {isDirect ? (
+              {/* Video: 1-on-1 Direct, or mediasoup team/guild */}
+              {allowVideo ? (
                 <Pressable
                   style={[
                     styles.iconBtn,
@@ -1194,7 +1429,7 @@ function VoiceChannelBody({
               musicShareLocal={!!voice.musicShare?.isLocal}
               musicShareBusy={!!voice.musicShare && !voice.musicShare.isLocal}
               onToggleScreenShare={voice.toggleScreenShare}
-              allowVideoSwitch={isDirect}
+              allowVideoSwitch={allowVideo}
               isCameraOn={voice.isCameraOn}
               onToggleCamera={voice.toggleCamera}
               onMusicPress={() => {
@@ -1383,15 +1618,17 @@ function HostedVoiceChannel({
 function SelfHostedVoiceChannel({
   authToken,
   room,
+  peer,
 }: {
   authToken: string;
-  // Self-hosted voice has no 1-on-1 room — the backend refuses `direct` on
-  // that path, so this screen never sees it.
-  room: 'team' | 'guild';
+  room: VoiceRoomKind;
+  peer?: { id: string; name: string };
 }) {
   const { activate, deactivate, controller, activationRoom, setScreenFocused } =
     useVoiceContext();
   const shared = useSharedStyles();
+  const peerId = peer?.id;
+  const peerName = peer?.name;
 
   // Mount the mediasoup session in the global VoiceContext (above the
   // navigator) so it keeps running when the user navigates away — same as
@@ -1400,17 +1637,17 @@ function SelfHostedVoiceChannel({
   // this dep the screen would stay stuck on the skeleton below.
   const hasSession = !!controller;
   useEffect(() => {
-    activate({ mode: 'self', token: authToken, room });
-  }, [authToken, room, activate, hasSession]);
+    activate({ mode: 'self', token: authToken, room, peerId, peerName });
+  }, [authToken, room, peerId, peerName, activate, hasSession]);
 
   useFocusEffect(
     useCallback(() => {
       setScreenFocused(true);
-      activate({ mode: 'self', token: authToken, room });
+      activate({ mode: 'self', token: authToken, room, peerId, peerName });
       return () => {
         setScreenFocused(false);
       };
-    }, [authToken, room, activate, setScreenFocused]),
+    }, [authToken, room, peerId, peerName, activate, setScreenFocused]),
   );
 
   // Same gate rules as hosted — see HostedVoiceChannel above.
@@ -1431,7 +1668,7 @@ function SelfHostedVoiceChannel({
           targetRoom={room}
           onSwitch={() => {
             deactivate();
-            activate({ mode: 'self', token: authToken, room });
+            activate({ mode: 'self', token: authToken, room, peerId, peerName });
           }}
         />
       );
@@ -1451,8 +1688,7 @@ function SelfHostedVoiceChannel({
       rooms={undefined}
       selectedRoom={null}
       onSelectRoom={() => {}}
-      // No peer: this is the self-hosted (mediasoup) path, which rejects
-      // `direct` rooms outright — 1-on-1 only runs on hosted/LiveKit.
+      peer={peer}
     />
   );
 }
@@ -1469,8 +1705,10 @@ function RoomSwitchGate({
 }) {
   const shared = useSharedStyles();
   const { colors } = useTheme();
-  const currentLabel = currentRoom === 'guild' ? 'Guild Voice' : 'Team Voice';
-  const targetLabel = targetRoom === 'guild' ? 'Guild Voice' : 'Team Voice';
+  const labelFor = (r: VoiceRoomKind) =>
+    r === 'guild' ? 'Guild Voice' : r === 'direct' ? '1-on-1 Voice' : 'Team Voice';
+  const currentLabel = labelFor(currentRoom);
+  const targetLabel = labelFor(targetRoom);
   return (
     <Screen>
       <View style={[shared.container, { justifyContent: 'center', gap: 12 }]}>
@@ -1567,12 +1805,7 @@ function VoiceChannelScreenInner({
   return config.mode === 'hosted' ? (
     <HostedVoiceChannel config={config} room={room} peer={peer} />
   ) : (
-    // `direct` never reaches here: the backend only serves it on hosted
-    // voice, so a self-hosted config means team or guild.
-    <SelfHostedVoiceChannel
-      authToken={authToken}
-      room={room === 'guild' ? 'guild' : 'team'}
-    />
+    <SelfHostedVoiceChannel authToken={authToken} room={room} peer={peer} />
   );
 }
 
@@ -1682,6 +1915,34 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     fontWeight: '700',
     fontSize: 13,
+  },
+  sharePickerRow: {
+    paddingHorizontal: 10,
+    paddingBottom: 8,
+    gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  sharePickerChip: {
+    maxWidth: 140,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  sharePickerChipActive: {
+    backgroundColor: 'rgba(34,197,94,0.22)',
+    borderColor: '#22c55e',
+  },
+  sharePickerChipText: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sharePickerChipTextActive: {
+    color: '#fff',
   },
   shareVideo: {
     width: '100%',

@@ -3,8 +3,12 @@ import { AppState, AppStateStatus } from 'react-native';
 import * as voiceApi from '../api/voice';
 import type { VoiceRoomKind } from '../api/voice';
 import type { VoiceOccupancy } from '../api/types';
+import { useOrgRealtimeOptional } from '../realtime/OrgRealtimeProvider';
+import { onVoiceOccupancyChanged } from './occupancyBus';
 
-const POLL_MS = 10_000;
+const POLL_IDLE_MS = 10_000;
+const POLL_ACTIVE_MS = 3_000;
+const MAX_FAILS_BEFORE_CLEAR = 2;
 
 const EMPTY: VoiceOccupancy = {
   room: 'team',
@@ -14,9 +18,16 @@ const EMPTY: VoiceOccupancy = {
 };
 
 /**
- * Polls who is already in a voice room without joining.
+ * Who is already in a voice room without joining.
  * Used by the voice lobby and the chat headset indicator.
- * `peerId` is required for `room: 'direct'` (same pair the call token uses).
+ *
+ * Refresh sources:
+ * - adaptive poll (3s while occupied, 10s when empty)
+ * - org SSE `voice.occupancy` (self-hosted join/leave)
+ * - local occupancy bus (this device join/leave)
+ * - app foreground
+ *
+ * `peerId` is required for `room: 'direct'`.
  */
 export function useVoiceOccupancy(
   room: VoiceRoomKind | null,
@@ -32,6 +43,9 @@ export function useVoiceOccupancy(
   roomRef.current = room;
   const peerRef = useRef(peerId);
   peerRef.current = peerId;
+  const failRef = useRef(0);
+  const realtime = useOrgRealtimeOptional();
+  const busy = occupancy.count > 0;
 
   const refresh = useCallback(async () => {
     const kind = roomRef.current;
@@ -39,16 +53,25 @@ export function useVoiceOccupancy(
     try {
       const next = await voiceApi.getVoiceOccupancy(kind, peerRef.current);
       if (roomRef.current === kind && peerRef.current === peerId) {
+        failRef.current = 0;
         setOccupancy(next);
       }
     } catch {
-      // Keep last known occupancy on transient failures.
+      failRef.current += 1;
+      // One blip: keep last. Repeated failures after a leave can stick a
+      // ghost count forever — clear so the headset goes dark.
+      if (failRef.current >= MAX_FAILS_BEFORE_CLEAR) {
+        setOccupancy((prev) =>
+          prev.count === 0 ? prev : { ...EMPTY, room: kind },
+        );
+      }
     }
   }, [peerId]);
 
   useEffect(() => {
     if (!enabled) {
       setOccupancy(EMPTY);
+      failRef.current = 0;
       return;
     }
     let cancelled = false;
@@ -56,17 +79,29 @@ export function useVoiceOccupancy(
       if (!cancelled) void refresh();
     };
     tick();
-    const id = setInterval(tick, POLL_MS);
+    const id = setInterval(
+      tick,
+      busy ? POLL_ACTIVE_MS : POLL_IDLE_MS,
+    );
     const onAppState = (state: AppStateStatus) => {
       if (state === 'active') tick();
     };
     const sub = AppState.addEventListener('change', onAppState);
+    const offBus = onVoiceOccupancyChanged(tick);
     return () => {
       cancelled = true;
       clearInterval(id);
       sub.remove();
+      offBus();
     };
-  }, [enabled, room, peerId, refresh]);
+  }, [enabled, room, peerId, refresh, busy]);
+
+  useEffect(() => {
+    if (!enabled || !realtime) return;
+    return realtime.subscribe((event) => {
+      if (event.type === 'voice.occupancy') void refresh();
+    });
+  }, [enabled, realtime, refresh]);
 
   return { occupancy, refresh };
 }

@@ -110,8 +110,9 @@ export function MemberProfilePage() {
   }
 
   const badge = roleBadge(profile.role, profile.isOwner);
-  const gameRoles = knownRolesOnly(profile.roles);
+  const gameRoles = knownRolesOnly(profile.roles ?? []);
   const socials = SOCIAL.filter((s) => profile[s.key]);
+  const devices = profile.devices ?? [];
 
   return (
     <>
@@ -160,10 +161,10 @@ export function MemberProfilePage() {
 
         <section className="panel">
           <h2 className="profile-section-title">Devices</h2>
-          {profile.devices.length === 0 ? (
+          {devices.length === 0 ? (
             <p className="muted">No devices listed</p>
           ) : (
-            profile.devices.map((device) => (
+            devices.map((device) => (
               <CopyRow
                 key={device.id}
                 label={device.name}

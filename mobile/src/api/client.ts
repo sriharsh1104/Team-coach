@@ -9,7 +9,12 @@ import { OFFLINE_ERROR_CODE, isOnline } from '../net/networkStatus';
 import { haptic } from '../ui/haptics';
 import { beginLoader, endLoader } from '../ui/loaderBus';
 import { emitToast } from '../ui/toastBus';
-import { getToken, TOKEN_STORAGE_KEY } from '../storage/tokenStorage';
+import { emitSessionExpired } from '../auth/sessionExpiredBus';
+import {
+  getOrCreateInstallationId,
+  getToken,
+  TOKEN_STORAGE_KEY,
+} from '../storage/tokenStorage';
 import { apiErrorMessage } from './apiErrorMessage';
 
 /**
@@ -159,12 +164,48 @@ apiClient.interceptors.request.use(async (requestConfig) => {
   if (token) {
     cfg.headers.Authorization = `Bearer ${token}`;
   }
+  try {
+    cfg.headers['X-Installation-Id'] = await getOrCreateInstallationId();
+  } catch {
+    // Session mint still works without it — just won't dedupe this install.
+  }
   if (!shouldSkipLoader(cfg)) {
     beginLoader();
     cfg.__loaderStarted = true;
   }
   return cfg;
 });
+
+function hadBearerToken(cfg?: RequestConfigWithFlags): boolean {
+  if (!cfg?.headers) return false;
+  const raw =
+    (cfg.headers as { Authorization?: string; authorization?: string })
+      .Authorization ??
+    (cfg.headers as { authorization?: string }).authorization;
+  return typeof raw === 'string' && raw.toLowerCase().startsWith('bearer ');
+}
+
+/**
+ * Wrong-password / OTP failures on login-style routes also return 401 but
+ * those requests have no session Bearer — only a dead/revoked JWT should
+ * kick the user to Login.
+ */
+function shouldForceLocalLogout(error: AxiosError): boolean {
+  if (error.response?.status !== 401) return false;
+  const cfg = error.config as RequestConfigWithFlags | undefined;
+  if (!hadBearerToken(cfg)) return false;
+  const url = requestUrl(cfg);
+  // Logging out with an already-revoked token is fine — still clear locally,
+  // but don't treat challenge/login routes as session death.
+  if (
+    /\/auth\/(login|signup|google|forgot-password|reset-password|verify-email|resend-email|2fa\/verify)/i.test(
+      url,
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
 
 apiClient.interceptors.response.use(
   (response) => {
@@ -175,6 +216,12 @@ apiClient.interceptors.response.use(
   (error: AxiosError) => {
     const cfg = error.config as RequestConfigWithFlags | undefined;
     if (cfg?.__loaderStarted) endLoader();
+    if (shouldForceLocalLogout(error)) {
+      // Session ended elsewhere (or JWT expired) — leave the app, don't spam
+      // the raw API error toast on top of the signed-out message.
+      emitSessionExpired();
+      return Promise.reject(error);
+    }
     if (!shouldSkipErrorToast(error)) {
       emitToast(apiErrorMessage(error));
       // A failed action should feel different from a successful one even if

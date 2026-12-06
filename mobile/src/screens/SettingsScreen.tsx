@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -12,7 +11,6 @@ import Constants from 'expo-constants';
 import * as Application from 'expo-application';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
-import { LEGAL_URLS } from '../legal/urls';
 import { MainStackParamList } from '../navigation/types';
 import { Screen } from '../brand/Screen';
 import { ChannelAvatar } from './chat/ChannelAvatar';
@@ -32,7 +30,6 @@ import {
   TimeFormatId,
 } from '../datetime/formats';
 import { useDateTimeFormat } from '../datetime/DateTimeFormatContext';
-import { emitToast } from '../ui/toastBus';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Settings'>;
 
@@ -149,8 +146,11 @@ export function SettingsScreen({ navigation }: Props) {
           />
           <SettingsRow
             icon="share-social-outline"
-            label="Social Handles"
-            onPress={() => navigation.navigate('SocialHandles')}
+            label="My Social Handles"
+            subtitle="WhatsApp, Instagram, Discord, and more"
+            onPress={() =>
+              navigation.navigate('Profile', { edit: true, tab: 'social' })
+            }
             last
           />
         </View>
@@ -180,28 +180,11 @@ export function SettingsScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('HelpSupport')}
           />
           <SettingsRow
-            icon="shield-outline"
-            label="Privacy Policy"
-            onPress={() => {
-              void Linking.openURL(LEGAL_URLS.privacy).catch(() =>
-                emitToast('Could not open Privacy Policy'),
-              );
-            }}
-          />
-          <SettingsRow
-            icon="book-outline"
-            label="Terms of Service"
-            onPress={() => {
-              void Linking.openURL(LEGAL_URLS.terms).catch(() =>
-                emitToast('Could not open Terms'),
-              );
-            }}
-          />
-          <SettingsRow
             icon="information-circle-outline"
             label="About"
+            subtitle="Version, legal & publisher"
             value={`v${appVersion()}`}
-            onPress={() => undefined}
+            onPress={() => navigation.navigate('About')}
             last
           />
         </View>

@@ -26,7 +26,14 @@ export type VoiceActivation =
       peerName?: string;
     }
   // Self-hosted (mediasoup): our own API JWT for the /voice socket.
-  | { mode: 'self'; token: string; room?: 'team' | 'guild' };
+  | {
+      mode: 'self';
+      token: string;
+      room?: VoiceRoomKind;
+      /** 1-on-1 only — same Contabo SFU pair room as hosted LiveKit used. */
+      peerId?: string;
+      peerName?: string;
+    };
 
 type VoiceContextValue = {
   /** Currently active controller, or null when not in a voice session. */
@@ -116,17 +123,19 @@ const HostedVoiceHolder = React.memo(function HostedVoiceHolder({
 const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
   token,
   room,
+  peerId,
   onController,
 }: {
   token: string;
-  room: 'team' | 'guild';
+  room: VoiceRoomKind;
+  peerId?: string;
   onController: (c: VoiceChannelController) => void;
 }) {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { useSelfHostedVoiceChannel } = require('./useSelfHostedVoiceChannel') as {
     useSelfHostedVoiceChannel: typeof import('./useSelfHostedVoiceChannel').useSelfHostedVoiceChannel;
   };
-  const controller = useSelfHostedVoiceChannel(token, room);
+  const controller = useSelfHostedVoiceChannel(token, room === 'direct' ? 'direct' : room === 'guild' ? 'guild' : 'team', peerId);
 
   useEffect(() => {
     onController(controller);
@@ -174,8 +183,6 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         }
         // Same "direct" kind but a different person is a different call.
         if (
-          prev.mode === 'hosted' &&
-          config.mode === 'hosted' &&
           nextRoom === 'direct' &&
           prev.peerId !== config.peerId
         ) {
@@ -245,14 +252,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const activationRoom = activation ? (activation.room ?? 'team') : null;
-  const activationPeerId =
-    activation?.mode === 'hosted' && activation.peerId
-      ? activation.peerId
-      : null;
-  const activationPeerName =
-    activation?.mode === 'hosted' && activation.peerName
-      ? activation.peerName
-      : null;
+  const activationPeerId = activation?.peerId ?? null;
+  const activationPeerName = activation?.peerName ?? null;
 
   return (
     <VoiceContext.Provider
@@ -281,9 +282,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       ) : null}
       {activation?.mode === 'self' ? (
         <SelfHostedVoiceHolder
-          key={`self:${activation.room ?? 'team'}:${activation.token}`}
+          key={`self:${activation.room ?? 'team'}:${activation.peerId ?? ''}:${activation.token}`}
           token={activation.token}
           room={activation.room ?? 'team'}
+          peerId={activation.peerId}
           onController={handleController}
         />
       ) : null}

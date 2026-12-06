@@ -17,9 +17,20 @@ export type VoiceScreenShare = {
   participantId: string;
   participantName: string;
   isLocal: boolean;
-  /** LiveKit video track for rendering; null when the backend can't share video. */
+  /** LiveKit video track for rendering; null when using mediasoup RTCView. */
   videoTrack: VideoTrack | null;
+  /**
+   * mediasoup / react-native-webrtc stream URL for RTCView.
+   * Local screen shares stay null (mirroring capture causes a black loop);
+   * local camera may set a preview URL.
+   */
+  streamURL?: string | null;
+  /** Stable id for picker (producerId or LiveKit publication sid). */
+  shareId?: string;
 };
+
+/** Client device class — display only, never used for auth. */
+export type VoiceClientPlatform = 'mobile' | 'desktop' | 'web';
 
 export interface VoiceParticipant {
   id: string;
@@ -38,6 +49,12 @@ export interface VoiceParticipant {
   connectionQuality: ConnectionQualityLevel;
   /** True when this participant is publishing a screen share. */
   isScreenSharing?: boolean;
+  /** True when this participant is publishing a camera. */
+  isCameraOn?: boolean;
+  /** True when this participant is sharing music over mediasoup. */
+  isPlayingMusic?: boolean;
+  /** mobile app | Tauri desktop | browser — small roster badge. */
+  platform?: VoiceClientPlatform;
   /** Guild voice: a host muted this person (or listen-only is on). */
   isHostMuted?: boolean;
   /** Guild voice: owner / coach / guild leader. */
@@ -60,17 +77,24 @@ export interface VoiceChannelController {
   isPushToTalk: boolean;
   /** Whether this client is currently sharing its screen. */
   isScreenSharing: boolean;
-  /** Active screen share in the room (local or remote), if any. */
+  /** All active screen shares in the room (multi-share on mediasoup). */
+  screenShares?: VoiceScreenShare[];
+  /** Currently selected share for the big viewer (defaults to first remote). */
   screenShare: VoiceScreenShare | null;
+  /** Pick whose screen to watch when several people are sharing. */
+  selectScreenShare?: (shareId: string) => void;
   /**
-   * Local front-camera published (1-on-1 direct calls — switch voice→video).
-   * Team/guild voice never turns this on.
+   * Local front-camera published (1-on-1 direct, or team/guild on mediasoup).
    */
   isCameraOn: boolean;
   /** Our own camera track for local preview / PiP. */
   localCamera: VoiceScreenShare | null;
   /** Peer camera track in a 1-on-1 call, if they switched to video. */
   remoteCamera: VoiceScreenShare | null;
+  /** All active cameras in the room (mediasoup multi-cam). */
+  cameraShares?: VoiceScreenShare[];
+  /** Pick whose camera to watch when several are on. */
+  selectCamera?: (shareId: string) => void;
   /**
    * Active music share (peer-to-peer over the voice data channel — not stored
    * in our DB). Null when nobody is sharing.
@@ -81,8 +105,13 @@ export interface VoiceChannelController {
   toggleMute: () => void;
   /** Start/stop sharing this device's screen with others in the voice call. */
   toggleScreenShare: () => void;
-  /** 1-on-1 direct only: publish / unpublish the front camera mid-call. */
+  /** Publish / unpublish the front camera mid-call (direct hosted, or mediasoup). */
   toggleCamera: () => void;
+  /**
+   * Self-hosted: local uplink looks weak (loss/RTT). UI can warn to turn off
+   * camera/screen — we never force-stop video.
+   */
+  isUplinkWeak?: boolean;
   /**
    * Share a local audio file with everyone in the call (peer-to-peer data
    * channel — nothing is saved on our servers / DB).

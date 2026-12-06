@@ -1,41 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import * as orgApi from '../api/org';
-import { OrgDetail } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { SoftPressable } from './SoftPressable';
 import { emitToast } from './toastBus';
 import { PingLabel } from './PingLabel';
+import {
+  ensureOrgHeaderFetched,
+  getOrgHeaderCache,
+  OrgHeaderInfo,
+  subscribeOrgHeaderCache,
+  updateOrgHeaderCache,
+} from './orgHeaderCache';
 
-type OrgHeaderInfo = { orgCode: string; memberCount: number };
-
-// Module-level cache so every section header doesn't refetch the org —
-// OrgHome's own loads refresh it (see updateOrgHeaderCache call there).
-let cached: OrgHeaderInfo | null = null;
-let inflight: Promise<void> | null = null;
-const listeners = new Set<(info: OrgHeaderInfo) => void>();
-
-export function updateOrgHeaderCache(detail: OrgDetail) {
-  cached = { orgCode: detail.orgCode, memberCount: detail.members.length };
-  listeners.forEach((l) => l(cached!));
-}
-
-function ensureFetched() {
-  if (cached || inflight) return;
-  inflight = orgApi
-    .getMyOrg()
-    .then((detail) => {
-      updateOrgHeaderCache(detail);
-    })
-    .catch(() => {
-      // Header info is a nicety — the next mounted header retries.
-    })
-    .finally(() => {
-      inflight = null;
-    });
-}
+export { updateOrgHeaderCache, clearOrgHeaderCache } from './orgHeaderCache';
 
 /**
  * Home-matching shell title: org (or guild) name + live ping on top, org
@@ -45,14 +24,12 @@ function ensureFetched() {
 export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
   const { org, guild } = useAuth();
   const { colors } = useTheme();
-  const [info, setInfo] = useState<OrgHeaderInfo | null>(cached);
+  const [info, setInfo] = useState<OrgHeaderInfo | null>(getOrgHeaderCache());
 
   useEffect(() => {
-    listeners.add(setInfo);
-    if (org) ensureFetched();
-    return () => {
-      listeners.delete(setInfo);
-    };
+    const unsub = subscribeOrgHeaderCache(setInfo);
+    if (org) ensureOrgHeaderFetched();
+    return unsub;
   }, [org]);
 
   const copyCode = async () => {

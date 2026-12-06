@@ -17,6 +17,9 @@ type Props = {
 const digitsOf = (s: string) => s.replace(/\D/g, '');
 
 /**
+ * TODO(phone-verify): temporarily unused — ProfileScreen import is commented
+ * out and PhoneVerifyModule is removed from AppModule. Restore both to ship.
+ *
  * Phone verification through the Team Coach Telegram bot (free, no SMS):
  *   1. the user types their number and taps "Verify on Telegram";
  *   2. Telegram opens — they tap Start, then "Share my number";

@@ -1,7 +1,9 @@
 import { io, Socket } from 'socket.io-client';
 import { apiClient, apiBaseUrl } from './client';
+import { isDesktopApp } from '../lib/platform';
+import type { VoiceClientPlatform } from '../voice/types';
 
-export type VoiceRoomKind = 'team' | 'guild';
+export type VoiceRoomKind = 'team' | 'guild' | 'direct';
 
 export type VoiceConfig = {
   mode: 'self' | 'hosted';
@@ -13,10 +15,26 @@ export type VoiceConfig = {
 };
 
 export type VoiceOccupancy = {
+  room: VoiceRoomKind;
   count: number;
   max: number;
-  members: Array<{ id: string; name: string; avatarUrl: string | null }>;
+  participants: Array<{
+    id: string;
+    name: string;
+    avatarUrl: string | null;
+    platform?: VoiceClientPlatform;
+  }>;
 };
+
+export type DirectVoicePeer = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+};
+
+export function voiceClientPlatform(): VoiceClientPlatform {
+  return isDesktopApp() ? 'desktop' : 'web';
+}
 
 export function logVoiceJoin(
   room: VoiceRoomKind,
@@ -33,28 +51,54 @@ export function logVoiceJoin(
     .catch(() => undefined);
 }
 
-export function getVoiceConfig(room: VoiceRoomKind = 'team') {
+export function getVoiceConfig(room: VoiceRoomKind = 'team', peerId?: string) {
+  const params =
+    room === 'direct'
+      ? { room, peer: peerId }
+      : room === 'guild'
+        ? { room }
+        : undefined;
   return apiClient
-    .get<VoiceConfig>('/voice/config', {
-      params: room === 'guild' ? { room } : undefined,
-    })
+    .get<VoiceConfig>('/voice/config', params ? { params } : undefined)
     .then((res) => res.data);
 }
 
-export function getVoiceOccupancy(room: VoiceRoomKind = 'team') {
+export function getVoiceOccupancy(room: VoiceRoomKind = 'team', peerId?: string) {
+  const params =
+    room === 'direct'
+      ? { room, peer: peerId }
+      : room === 'guild'
+        ? { room }
+        : undefined;
   return apiClient
-    .get<VoiceOccupancy>('/voice/occupancy', {
-      params: room === 'guild' ? { room } : undefined,
-    })
+    .get<VoiceOccupancy>('/voice/occupancy', params ? { params } : undefined)
+    .then((res) => res.data);
+}
+
+export function getDirectVoicePeers() {
+  return apiClient
+    .get<{
+      enabled: boolean;
+      needsGuild: boolean;
+      peers: DirectVoicePeer[];
+    }>('/voice/direct/peers')
     .then((res) => res.data);
 }
 
 export function connectVoiceSocket(
   token: string,
   room: VoiceRoomKind = 'team',
+  peerId?: string,
 ): Socket {
+  const platform = voiceClientPlatform();
+  const auth =
+    room === 'direct'
+      ? { token, room, peerId, platform }
+      : room === 'guild'
+        ? { token, room, platform }
+        : { token, platform };
   return io(`${apiBaseUrl}/voice`, {
-    auth: room === 'guild' ? { token, room } : { token },
+    auth,
     transports: ['websocket'],
     reconnection: false,
   });

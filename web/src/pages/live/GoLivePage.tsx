@@ -229,22 +229,51 @@ export function GoLivePage() {
     return <Navigate to="/app" replace />;
   }
 
+  async function recheckFfmpeg() {
+    setError(null);
+    try {
+      const status = await getDesktopLiveStatus();
+      setStreaming(status.streaming);
+      setFfmpegOk(status.ffmpegAvailable);
+      setStatusMsg(status.message ?? null);
+    } catch {
+      setFfmpegOk(false);
+      setStatusMsg('Could not reach desktop live bridge');
+    }
+  }
+
   if (loading) return <SesLoader label="Loading Go Live" />;
+
+  const isWindows =
+    typeof navigator !== 'undefined' &&
+    /Win/i.test(navigator.platform || navigator.userAgent);
+  const ffmpegHint = isWindows
+    ? 'PowerShell: winget install --id Gyan.FFmpeg -e   then restart Sacred Esports.'
+    : 'Terminal: sudo apt install ffmpeg   then restart Sacred Esports. Prefer an X11 session (or XWayland) for screen capture.';
 
   return (
     <div className="page go-live-page">
       <h1>Go Live</h1>
       <p className="muted">
-        Streams this computer&apos;s screen from the Sacred Esports desktop
-        app (not the browser) to YouTube / Twitch / Kick via RTMPS. Requires{' '}
-        <code>ffmpeg</code> on PATH.
+        Stream this laptop&apos;s screen + system audio to YouTube, Twitch, or
+        Kick (RTMPS). Available in the Windows / Linux desktop app only — not
+        in a browser tab.
       </p>
 
       {!ffmpegOk ? (
-        <p className="error">
-          {statusMsg ||
-            'ffmpeg not found. Install it, then restart the app (Linux: apt install ffmpeg · Windows: winget install FFmpeg).'}
-        </p>
+        <div className="go-live-setup error-box">
+          <p className="error">
+            {statusMsg || 'ffmpeg is required before you can go live.'}
+          </p>
+          <p className="muted">{ffmpegHint}</p>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void recheckFfmpeg()}
+          >
+            Recheck ffmpeg
+          </button>
+        </div>
       ) : null}
       {statusMsg && ffmpegOk ? <p className="muted">{statusMsg}</p> : null}
       {error ? <p className="error">{error}</p> : null}

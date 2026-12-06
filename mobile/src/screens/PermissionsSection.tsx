@@ -1,11 +1,11 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import {
-  APP_PERMISSIONS,
   AppPermission,
   PERMISSION_LABELS,
   openAppSettings,
   usePermissionStates,
+  visibleAppPermissions,
 } from '../hooks/useAppPermissions';
 import { ThemeColors } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -63,7 +63,7 @@ export function PermissionsSection() {
         settings to turn it off.
       </Text>
 
-      {APP_PERMISSIONS.map((permission) => {
+      {visibleAppPermissions().map((permission) => {
         const state = states[permission];
         const label = PERMISSION_LABELS[permission];
         const granted = state === 'granted';

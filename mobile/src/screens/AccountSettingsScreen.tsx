@@ -912,18 +912,32 @@ export function AccountSettingsScreen({ navigation, route }: Props) {
                               styles.privacyRowBorder,
                           ]}
                         >
-                          <View style={staticStyles.settingTextCol}>
-                            <Text style={styles.privacyFieldLabel}>
+                          <View style={staticStyles.sessionHeader}>
+                            <Text
+                              style={[
+                                styles.privacyFieldLabel,
+                                staticStyles.sessionTitle,
+                              ]}
+                              numberOfLines={1}
+                            >
                               {sessionTitle(row)}
-                              {row.current ? ' · This device' : ''}
                             </Text>
-                            <Text style={styles.privacyHint}>
-                              Last active {formatDateTime(row.lastSeenAt)}
-                              {row.ip ? ` · ${row.ip}` : ''}
-                            </Text>
-                            <View style={staticStyles.sessionTrustRow}>
+                            {row.current ? (
+                              <View style={styles.sessionCurrentBadge}>
+                                <Text style={styles.sessionCurrentBadgeText}>
+                                  This Device
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text style={styles.privacyHint}>
+                            Last active {formatDateTime(row.lastSeenAt)}
+                            {row.ip ? ` · ${row.ip}` : ''}
+                          </Text>
+                          <View style={staticStyles.sessionActions}>
+                            <View style={staticStyles.sessionTrustSide}>
                               <Text style={styles.sessionTrustLabel}>
-                                Trusted device
+                                Trusted
                               </Text>
                               <Switch
                                 disabled={busy}
@@ -941,21 +955,27 @@ export function AccountSettingsScreen({ navigation, route }: Props) {
                                 }
                               />
                             </View>
+                            {!row.current ? (
+                              <SoftPressable
+                                style={[
+                                  styles.sessionRevokeBtn,
+                                  busy && staticStyles.btnDisabled,
+                                ]}
+                                disabled={busy}
+                                onPress={() => void onRevokeSession(row)}
+                                pressScale={0.96}
+                                accessibilityLabel={`End session on ${sessionTitle(row)}`}
+                              >
+                                <Text style={styles.sessionRevokeText}>
+                                  End
+                                </Text>
+                              </SoftPressable>
+                            ) : (
+                              <Text style={styles.sessionCurrentHint}>
+                                Current
+                              </Text>
+                            )}
                           </View>
-                          {!row.current ? (
-                            <SoftPressable
-                              style={[
-                                styles.sessionRevokeBtn,
-                                busy && staticStyles.btnDisabled,
-                              ]}
-                              disabled={busy}
-                              onPress={() => void onRevokeSession(row)}
-                              pressScale={0.96}
-                              accessibilityLabel={`End session on ${sessionTitle(row)}`}
-                            >
-                              <Text style={styles.sessionRevokeText}>End</Text>
-                            </SoftPressable>
-                          ) : null}
                         </View>
                       );
                     })}
@@ -1306,17 +1326,32 @@ const staticStyles = StyleSheet.create({
     marginBottom: 4,
   },
   sessionRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingVertical: 12,
+    gap: 8,
+    paddingVertical: 14,
   },
-  sessionTrustRow: {
+  sessionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  sessionTitle: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  sessionActions: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    marginTop: 8,
+    marginTop: 4,
+  },
+  sessionTrustSide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+    minWidth: 0,
   },
 });
 
@@ -1451,13 +1486,34 @@ function accountStyles(c: ThemeColors) {
       fontSize: 13,
       fontWeight: '600' as const,
     },
+    sessionCurrentBadge: {
+      borderRadius: 999,
+      paddingVertical: 3,
+      paddingHorizontal: 8,
+      backgroundColor: 'rgba(168,176,255,0.16)',
+      borderWidth: 1,
+      borderColor: 'rgba(168,176,255,0.35)',
+    },
+    sessionCurrentBadgeText: {
+      color: c.link,
+      fontSize: 11,
+      fontWeight: '700' as const,
+    },
+    sessionCurrentHint: {
+      color: c.textDim,
+      fontSize: 12,
+      fontWeight: '600' as const,
+      paddingVertical: 8,
+      paddingHorizontal: 4,
+    },
     sessionRevokeBtn: {
       borderWidth: 1,
       borderColor: c.danger,
       borderRadius: 10,
       paddingVertical: 8,
-      paddingHorizontal: 12,
-      marginTop: 4,
+      paddingHorizontal: 14,
+      minWidth: 64,
+      alignItems: 'center' as const,
     },
     sessionRevokeText: {
       color: c.danger,

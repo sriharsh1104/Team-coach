@@ -16,6 +16,7 @@ import {
   PendingOrgCreation,
   TwoFactorChallengeResponse,
 } from '../api/types';
+import { setSessionExpiredListener } from './sessionExpiredBus';
 
 function toAuthUser(me: AuthUser): AuthUser {
   return {
@@ -29,6 +30,7 @@ function toAuthUser(me: AuthUser): AuthUser {
     hasGoogle: me.hasGoogle,
     twoFactorEnabled: me.twoFactorEnabled,
     isPlatformAdmin: me.isPlatformAdmin ?? false,
+    canDirectVoice: me.canDirectVoice ?? false,
   };
 }
 
@@ -168,18 +170,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applyAuthResponse],
   );
 
-  const logout = useCallback(async () => {
-    try {
-      await authApi.logout();
-    } catch {
-      /* still clear local session */
-    }
+  const clearLocalSession = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setUser(null);
     setOrgState(null);
     setGuildState(null);
     setPendingOrgCreationState(null);
   }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      /* still clear local session */
+    }
+    clearLocalSession();
+  }, [clearLocalSession]);
+
+  useEffect(() => {
+    setSessionExpiredListener(() => {
+      clearLocalSession();
+    });
+    return () => setSessionExpiredListener(null);
+  }, [clearLocalSession]);
 
   const refreshOrg = useCallback(async () => {
     const me = await authApi.me();

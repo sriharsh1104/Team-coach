@@ -265,7 +265,10 @@ export function AdminScreen() {
   );
 
   const decideOrgCreate = useCallback(
-    async (request: AdminOrgCreationRequest, action: 'approve' | 'reject') => {
+    async (
+      request: AdminOrgCreationRequest,
+      action: 'approve' | 'reject' | 'rejectBan' | 'ban',
+    ) => {
       setCreateBusyId(request.id);
       try {
         if (action === 'approve') {
@@ -277,18 +280,42 @@ export function AdminScreen() {
           if (!ok) return;
           await adminApi.approveOrgCreation(request.id);
           emitToast(`Approved ${request.name}`);
-        } else {
+        } else if (action === 'reject') {
           const ok = await confirmAsync(
             `Reject ${request.name}?`,
-            `Bans ${request.user.email}. They cannot sign in until unblocked.`,
+            `Closes the request only. ${request.user.email} can still sign in.`,
+            'Reject',
+          );
+          if (!ok) return;
+          await adminApi.rejectOrgCreation(request.id, {
+            reason: 'Org creation request rejected',
+            ban: false,
+          });
+          emitToast(`Rejected ${request.name}`);
+        } else if (action === 'rejectBan') {
+          const ok = await confirmAsync(
+            `Reject & ban ${request.name}?`,
+            `Closes the request and bans ${request.user.email}.`,
             'Reject & ban',
           );
           if (!ok) return;
-          await adminApi.rejectOrgCreation(
-            request.id,
-            'Org creation request rejected',
-          );
+          await adminApi.rejectOrgCreation(request.id, {
+            reason: 'Org creation request rejected',
+            ban: true,
+          });
           emitToast(`Rejected ${request.name} — user banned`);
+        } else {
+          const ok = await confirmAsync(
+            `Ban ${request.user.email}?`,
+            'Blocks sign-in. The org create request stays pending until you approve or reject it.',
+            'Ban',
+          );
+          if (!ok) return;
+          await adminApi.blockUser(
+            request.user.id,
+            'Banned by admin from org creation inbox',
+          );
+          emitToast(`Banned ${request.user.email}`);
         }
         const [nextOverview, list] = await Promise.all([
           adminApi.getOverview(),
@@ -354,7 +381,7 @@ type ContentProps = {
   createBusyId: string | null;
   onDecideOrgCreate: (
     request: AdminOrgCreationRequest,
-    action: 'approve' | 'reject',
+    action: 'approve' | 'reject' | 'rejectBan' | 'ban',
   ) => void;
   orgs: AdminOrgRow[] | null;
   total: number;
@@ -447,7 +474,7 @@ function CreatesTab({
   busyId: string | null;
   onDecide: (
     request: AdminOrgCreationRequest,
-    action: 'approve' | 'reject',
+    action: 'approve' | 'reject' | 'rejectBan' | 'ban',
   ) => void;
   styles: ReturnType<typeof adminStyles>;
 }) {
@@ -467,7 +494,7 @@ function CreatesTab({
     <View style={styles.section}>
       <Text style={styles.sectionLabel}>Pending org creates</Text>
       <Text style={styles.note}>
-        Approve creates the org. Reject bans the requester.
+        Approve creates the org. Reject / Ban / Reject & ban are separate.
       </Text>
       {requests.map((row) => (
         <View key={row.id} style={styles.row}>
@@ -475,6 +502,7 @@ function CreatesTab({
             <Text style={styles.rowTitle}>{row.name}</Text>
             <Text style={styles.rowSub}>
               {row.user.name} · {row.user.email}
+              {row.user.blockedAt ? ' · banned' : ''}
             </Text>
             <Text style={styles.rowSub}>
               {row.game}
@@ -490,9 +518,27 @@ function CreatesTab({
                 <Text style={styles.voiceChipText}>Approve</Text>
               </SoftPressable>
               <SoftPressable
-                style={[styles.voiceChip, styles.deleteChip]}
+                style={styles.voiceChip}
                 disabled={busyId === row.id}
                 onPress={() => onDecide(row, 'reject')}
+                pressScale={0.97}
+              >
+                <Text style={styles.voiceChipText}>Reject</Text>
+              </SoftPressable>
+              <SoftPressable
+                style={[styles.voiceChip, styles.deleteChip]}
+                disabled={busyId === row.id || !!row.user.blockedAt}
+                onPress={() => onDecide(row, 'ban')}
+                pressScale={0.97}
+              >
+                <Text style={[styles.voiceChipText, styles.deleteChipText]}>
+                  Ban
+                </Text>
+              </SoftPressable>
+              <SoftPressable
+                style={[styles.voiceChip, styles.deleteChip]}
+                disabled={busyId === row.id}
+                onPress={() => onDecide(row, 'rejectBan')}
                 pressScale={0.97}
               >
                 <Text style={[styles.voiceChipText, styles.deleteChipText]}>

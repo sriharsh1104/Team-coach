@@ -10,6 +10,8 @@ export type OrgRealtimeEvent = {
     | 'membership.changed'
     /** 1-on-1 voice permission flipped — re-read /auth/me for drawer + DM icon. */
     | 'directVoice.changed'
+    /** Someone joined/left team or guild voice — refresh occupancy. */
+    | 'voice.occupancy'
     | 'heartbeat';
   orgId?: string;
   at: string;

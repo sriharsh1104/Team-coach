@@ -230,8 +230,10 @@ export interface Profile {
   roles: string[];
   inGameName: string | null;
   inGameUid: string | null;
+  /** Set once at signup; locked afterward — owner changes via Members. */
+  primaryGame?: GameId | string | null;
   phone: string | null;
-  /** Null until the number is proven via Telegram verification. */
+  /** Null until proven via Telegram verification (temporarily disabled). */
   phoneVerifiedAt?: string | null;
   whatsappUrl: string | null;
   instagramUrl: string | null;
@@ -441,10 +443,12 @@ export interface VoiceOccupant {
   id: string;
   name: string;
   avatarUrl: string | null;
+  /** mobile app | Tauri desktop | browser — display only. */
+  platform?: 'mobile' | 'desktop' | 'web';
 }
 
 export interface VoiceOccupancy {
-  room: 'team' | 'guild';
+  room: 'team' | 'guild' | 'direct';
   max: number;
   count: number;
   participants: VoiceOccupant[];
@@ -453,20 +457,20 @@ export interface VoiceOccupancy {
 export type VoiceConfig =
   | {
       mode: 'self';
-      /** Team = 5, guild = 50. */
+      /** Team = 5, guild = 50, direct = 2. */
       max?: number;
-      room?: 'team' | 'guild';
+      room?: 'team' | 'guild' | 'direct';
     }
   | {
       mode: 'hosted';
       url: string;
       token: string;
       rooms?: VoiceRoom[];
-      /** Which room the token is for (guild voice is its own LiveKit room). */
-      room?: 'team' | 'guild';
+      /** Which room the token is for (guild / team / direct). */
+      room?: 'team' | 'guild' | 'direct';
       /** Server says this user is a host (owner / coach / guild leader). */
       canModerate?: boolean;
-      /** Participant cap (team = 5, guild = 50). */
+      /** Participant cap (team = 5, guild = 50, direct = 2). */
       max?: number;
     };
 

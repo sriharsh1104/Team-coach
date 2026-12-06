@@ -296,7 +296,8 @@ function qrStyles(c: ThemeColors) {
       borderRadius: 26,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.surface,
+      // Opaque sheet — `surface` is glass and content shows through.
+      backgroundColor: c.bg,
       shadowColor: '#000',
       shadowOpacity: 0.16,
       shadowRadius: 18,

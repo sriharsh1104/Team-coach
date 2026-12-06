@@ -199,8 +199,8 @@ export function SocialHandlesScreen(_props: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.subtitle}>
-          {orgName} · public contact links
-          {isOwner ? ' · tap a row to edit' : ''}
+          {orgName} · org links for every member
+          {isOwner ? ' · tap a row to edit' : ' · open or copy'}
         </Text>
         <View style={staticStyles.contactList}>
           {SOCIAL_FIELDS.map((contact) => {
@@ -519,8 +519,9 @@ function socialHandlesStyles(c: ThemeColors) {
       fontStyle: 'italic' as const,
       fontSize: 13,
     },
+    // Opaque `bg` — `surface` is a glass tint and lets the list bleed through.
     modalCard: {
-      backgroundColor: c.surface,
+      backgroundColor: c.bg,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
@@ -540,6 +541,7 @@ function socialHandlesStyles(c: ThemeColors) {
       paddingVertical: 10,
       color: c.text,
       fontSize: 15,
+      backgroundColor: c.bg,
     },
     cancelBtn: {
       paddingHorizontal: 14,

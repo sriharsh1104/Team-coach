@@ -29,7 +29,7 @@ type ThemeContextValue = {
 };
 
 const ThemeContext = createContext<ThemeContextValue>({
-  preference: 'black',
+  preference: 'system',
   themeId: 'black',
   colors: getThemeColors('black'),
   setTheme: () => undefined,
@@ -59,11 +59,11 @@ async function loadThemePreference(): Promise<ThemePreference> {
       Platform.OS === 'web'
         ? localStorage.getItem(THEME_STORAGE_KEY)
         : await readNativeStore().getItemAsync(THEME_STORAGE_KEY);
-    return parsePreference(raw) ?? 'black';
+    return parsePreference(raw) ?? 'system';
   } catch {
     /* ignore */
   }
-  return 'black';
+  return 'system';
 }
 
 async function persistThemePreference(id: ThemePreference) {
@@ -84,7 +84,7 @@ async function persistThemePreference(id: ThemePreference) {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const colorScheme = useColorScheme();
   const [preference, setPreferenceState] =
-    useState<ThemePreference>('black');
+    useState<ThemePreference>('system');
   const [ready, setReady] = useState(false);
 
   useEffect(() => {

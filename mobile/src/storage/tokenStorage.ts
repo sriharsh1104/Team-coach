@@ -1,7 +1,10 @@
 import { Platform } from 'react-native';
+import { randomUUID } from 'expo-crypto';
 
 // SecureStore only allows alphanumeric + ".", "-", "_" — no "/".
 export const TOKEN_STORAGE_KEY = 'team-coach.accessToken';
+/** Stable per-install id so re-login replaces this phone's old AuthSessions. */
+export const INSTALLATION_ID_KEY = 'team-coach.installationId';
 
 // On web, never touch expo-secure-store — its native module is missing and
 // importing/calling it throws. localStorage is fine for browser preview.
@@ -78,4 +81,24 @@ export async function setBiometricEnabled(enabled: boolean): Promise<void> {
   } else {
     await SecureStore.deleteItemAsync(BIOMETRIC_ENABLED_KEY);
   }
+}
+
+/**
+ * One random id per app install (survives logout). Sent as X-Installation-Id
+ * so the backend can revoke this phone's previous JWT when logging in again.
+ */
+export async function getOrCreateInstallationId(): Promise<string> {
+  if (Platform.OS === 'web') {
+    const existing = localStorage.getItem(INSTALLATION_ID_KEY);
+    if (existing) return existing;
+    const next = randomUUID();
+    localStorage.setItem(INSTALLATION_ID_KEY, next);
+    return next;
+  }
+  const SecureStore = nativeSecureStore();
+  const existing = await SecureStore.getItemAsync(INSTALLATION_ID_KEY);
+  if (existing) return existing;
+  const next = randomUUID();
+  await SecureStore.setItemAsync(INSTALLATION_ID_KEY, next, secureOpts());
+  return next;
 }

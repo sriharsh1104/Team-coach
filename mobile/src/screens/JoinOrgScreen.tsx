@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
+import * as usersApi from '../api/users';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { OrgSetupStackParamList } from '../navigation/types';
@@ -11,7 +12,11 @@ import { ButtonLabel } from '../ui/ButtonLabel';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AuthBackButton } from '../ui/AuthBackButton';
 import { inviteToJoinInput, takePendingInvite, usePendingInvite } from '../invite/inviteLinks';
-import { GAME_OPTIONS, ProfileGameId } from '../api/profileGames';
+import {
+  GAME_OPTIONS,
+  gameLabel,
+  ProfileGameId,
+} from '../api/profileGames';
 
 type Props = NativeStackScreenProps<OrgSetupStackParamList, 'JoinOrg'>;
 
@@ -32,7 +37,33 @@ export function JoinOrgScreen({ navigation }: Props) {
   const { setGuild, setOrg, refreshOrg } = useAuth();
   const [orgCode, setOrgCode] = useState('');
   const [game, setGame] = useState<ProfileGameId>('FREE_FIRE');
+  const [gameLocked, setGameLocked] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void usersApi
+      .getMyProfile()
+      .then((profile) => {
+        if (cancelled) return;
+        const primary = profile.primaryGame;
+        if (
+          primary === 'FREE_FIRE' ||
+          primary === 'BGMI' ||
+          primary === 'MOBILE_LEGENDS' ||
+          primary === 'LOL'
+        ) {
+          setGame(primary);
+          setGameLocked(true);
+        }
+      })
+      .catch(() => {
+        /* join still works with Free Fire default */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const onSubmit = async (override?: string) => {
     setIsSubmitting(true);
@@ -145,32 +176,38 @@ export function JoinOrgScreen({ navigation }: Props) {
       <Text style={{ color: '#9aa0a6', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
         Joining as
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        {GAME_OPTIONS.map((opt) => {
-          const active = opt.id === game;
-          return (
-            <SoftPressable
-              key={opt.id}
-              style={{
-                paddingVertical: 8,
-                paddingHorizontal: 14,
-                borderRadius: 20,
-                borderWidth: 1,
-                borderColor: active ? colors.chrome : colors.border,
-                backgroundColor: active ? colors.chrome : colors.surface,
-              }}
-              onPress={() => setGame(opt.id)}
-              pressScale={0.96}
-              accessibilityRole="button"
-              accessibilityLabel={`Join as ${opt.label}`}
-            >
-              <Text style={{ color: active ? colors.chromeInk : colors.text, fontWeight: '600', fontSize: 14 }}>
-                {opt.label}
-              </Text>
-            </SoftPressable>
-          );
-        })}
-      </View>
+      {gameLocked ? (
+        <Text style={{ color: colors.textMuted, marginBottom: 12, fontSize: 14 }}>
+          {gameLabel(game)} (locked from your profile — ask the owner to change it)
+        </Text>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          {GAME_OPTIONS.map((opt) => {
+            const active = opt.id === game;
+            return (
+              <SoftPressable
+                key={opt.id}
+                style={{
+                  paddingVertical: 8,
+                  paddingHorizontal: 14,
+                  borderRadius: 20,
+                  borderWidth: 1,
+                  borderColor: active ? colors.chrome : colors.border,
+                  backgroundColor: active ? colors.chrome : colors.surface,
+                }}
+                onPress={() => setGame(opt.id)}
+                pressScale={0.96}
+                accessibilityRole="button"
+                accessibilityLabel={`Join as ${opt.label}`}
+              >
+                <Text style={{ color: active ? colors.chromeInk : colors.text, fontWeight: '600', fontSize: 14 }}>
+                  {opt.label}
+                </Text>
+              </SoftPressable>
+            );
+          })}
+        </View>
+      )}
       <SoftPressable
         style={[
           shared.button,

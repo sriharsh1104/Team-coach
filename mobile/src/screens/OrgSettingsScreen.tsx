@@ -215,6 +215,30 @@ export function OrgSettingsScreen({ navigation }: Props) {
         </View>
 
         <View style={staticStyles.card}>
+          <Text style={styles.settingLabel}>Org Links</Text>
+          <Text style={styles.settingHint}>
+            Public contact links for this org. Members can view them; only you
+            can edit.
+          </Text>
+          <SoftPressable
+            style={styles.transferBtn}
+            onPress={() => navigation.navigate('SocialHandles')}
+            pressScale={0.97}
+            accessibilityRole="button"
+            accessibilityLabel="Manage org links"
+          >
+            <View style={staticStyles.transferBtnInner}>
+              <AppIcon
+                name="share-social-outline"
+                size={18}
+                color={colors.chromeInk}
+              />
+              <Text style={styles.transferBtnText}>Manage Org Links</Text>
+            </View>
+          </SoftPressable>
+        </View>
+
+        <View style={staticStyles.card}>
           <Text style={styles.settingLabel}>Transfer Ownership</Text>
           <Text style={styles.settingHint}>
             Pass ownership to another roster member. You will lose owner

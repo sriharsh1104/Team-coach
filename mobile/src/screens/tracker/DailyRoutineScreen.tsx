@@ -129,9 +129,10 @@ export function DailyRoutineScreen() {
   const [busy, setBusy] = useState(false);
   const [markingId, setMarkingId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** Soft list busy — never blank the chrome when flipping days. */
+  const [listBusy, setListBusy] = useState(false);
 
   const isToday = selectedDay === today;
-  const isYesterday = selectedDay === shiftDay(today, -1);
   const isFuture = selectedDay > today;
 
   const refresh = useCallback(async (day: string) => {
@@ -146,13 +147,17 @@ export function DailyRoutineScreen() {
       emitToast('Could not load day planner');
     } finally {
       setLoading(false);
+      setListBusy(false);
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
+      // First open only: full spinner. Day flips keep header + swap list data.
+      if (rows.length === 0) setLoading(true);
+      else setListBusy(true);
       void refresh(selectedDay);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- rows.length gate only
     }, [refresh, selectedDay]),
   );
 
@@ -313,6 +318,7 @@ export function DailyRoutineScreen() {
         data={rows}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        style={listBusy ? styles.listBusy : undefined}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -322,48 +328,6 @@ export function DailyRoutineScreen() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            <View style={styles.toolbar}>
-              <View style={styles.filterRow}>
-                <SoftPressable
-                  style={[styles.filterChip, isToday && styles.filterChipActive]}
-                  onPress={() => setSelectedDay(today)}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      isToday && styles.filterChipTextActive,
-                    ]}
-                  >
-                    Today
-                  </Text>
-                </SoftPressable>
-                <SoftPressable
-                  style={[
-                    styles.filterChip,
-                    isYesterday && styles.filterChipActive,
-                  ]}
-                  onPress={() => setSelectedDay(shiftDay(today, -1))}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      isYesterday && styles.filterChipTextActive,
-                    ]}
-                  >
-                    Yesterday
-                  </Text>
-                </SoftPressable>
-              </View>
-              <Pressable
-                onPress={() => setHistoryOpen(true)}
-                hitSlop={10}
-                accessibilityLabel="Open history"
-                style={styles.toolbarBtn}
-              >
-                <AppIcon name="book-outline" size={20} color={colors.icon} />
-              </Pressable>
-            </View>
-
             <View style={styles.dayNav}>
               <Pressable
                 onPress={() => setSelectedDay((d) => shiftDay(d, -1))}
@@ -374,16 +338,12 @@ export function DailyRoutineScreen() {
                 <AppIcon name="chevron-back" size={22} color={colors.icon} />
               </Pressable>
               <Pressable
-                onPress={() => setSelectedDay(today)}
+                onPress={() => setHistoryOpen(true)}
                 style={styles.dayNavCenter}
-                accessibilityLabel="Jump to today"
+                accessibilityLabel="Open calendar"
               >
                 <Text style={styles.dayNavTitle}>{dayLabel}</Text>
-                {!isToday && !isYesterday ? (
-                  <Text style={styles.dayNavHint}>Earlier day</Text>
-                ) : !isToday ? (
-                  <Text style={styles.dayNavHint}>Tap for today</Text>
-                ) : null}
+                <Text style={styles.dayNavHint}>Tap for calendar</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -406,6 +366,18 @@ export function DailyRoutineScreen() {
                   color={
                     isToday || isFuture ? colors.border : colors.icon
                   }
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => setHistoryOpen(true)}
+                hitSlop={10}
+                accessibilityLabel="Open calendar"
+                style={styles.toolbarBtn}
+              >
+                <AppIcon
+                  name="calendar-outline"
+                  size={20}
+                  color={colors.icon}
                 />
               </Pressable>
             </View>
@@ -598,17 +570,44 @@ export function DailyRoutineScreen() {
         visible={!!editor}
         transparent
         animationType="fade"
-        onRequestClose={() => setEditor(null)}
+        statusBarTranslucent
+        presentationStyle="overFullScreen"
+        onRequestClose={() => {
+          setEditor(null);
+          setShowPicker(false);
+          setShowDatePicker(false);
+        }}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setEditor(null)}>
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalDismiss}
+            onPress={() => {
+              setEditor(null);
+              setShowPicker(false);
+              setShowDatePicker(false);
+            }}
+          />
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {editor?.id ? 'Edit Event' : 'New Event'}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setEditor(null);
+                  setShowPicker(false);
+                  setShowDatePicker(false);
+                }}
+                hitSlop={12}
+                accessibilityLabel="Close"
+              >
+                <AppIcon name="close" size={22} color={colors.icon} />
+              </Pressable>
+            </View>
             <ScrollView
               contentContainerStyle={styles.modalScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.modalTitle}>
-                {editor?.id ? 'Edit Event' : 'New Event'}
-              </Text>
               <TextInput
                 style={styles.input}
                 placeholder="What to do"
@@ -621,7 +620,10 @@ export function DailyRoutineScreen() {
               />
               <SoftPressable
                 style={styles.timeBtn}
-                onPress={() => setShowPicker(true)}
+                onPress={() => {
+                  setShowDatePicker(false);
+                  setShowPicker(true);
+                }}
               >
                 <AppIcon name="alarm-outline" size={18} color={colors.icon} />
                 <Text style={styles.timeBtnText}>
@@ -656,9 +658,12 @@ export function DailyRoutineScreen() {
 
               <SoftPressable
                 style={styles.timeBtn}
-                onPress={() => setShowDatePicker(true)}
+                onPress={() => {
+                  setShowPicker(false);
+                  setShowDatePicker(true);
+                }}
               >
-                <AppIcon name="flag-outline" size={18} color={colors.icon} />
+                <AppIcon name="calendar-outline" size={18} color={colors.icon} />
                 <Text style={styles.timeBtnText}>
                   Starts {editor ? formatDate(dayToDate(editor.startDate)) : ''}
                 </Text>
@@ -667,7 +672,7 @@ export function DailyRoutineScreen() {
                 <DateTimePicker
                   value={dayToDate(editor.startDate)}
                   mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
                   onChange={(_e, date) => {
                     if (Platform.OS === 'android') setShowDatePicker(false);
                     if (!date) return;
@@ -802,7 +807,11 @@ export function DailyRoutineScreen() {
               <View style={styles.modalActions}>
                 <SoftPressable
                   style={styles.cancelBtn}
-                  onPress={() => setEditor(null)}
+                  onPress={() => {
+                    setEditor(null);
+                    setShowPicker(false);
+                    setShowDatePicker(false);
+                  }}
                 >
                   <Text style={styles.cancelText}>Cancel</Text>
                 </SoftPressable>
@@ -817,8 +826,8 @@ export function DailyRoutineScreen() {
                 </SoftPressable>
               </View>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </Screen>
   );
@@ -840,48 +849,20 @@ function makeStyles(c: ThemeColors) {
       gap: 10,
       flexGrow: 1,
     },
+    listBusy: {
+      opacity: 0.55,
+    },
     headerBlock: {
       gap: 12,
       marginBottom: 8,
-    },
-    toolbar: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
-      gap: 10,
-    },
-    filterRow: {
-      flexDirection: 'row' as const,
-      flexWrap: 'wrap' as const,
-      gap: 8,
-      flex: 1,
-    },
-    filterChip: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface,
-    },
-    filterChipActive: {
-      backgroundColor: c.chrome,
-      borderColor: c.chrome,
-    },
-    filterChipText: {
-      color: c.textMuted,
-      fontSize: 13,
-      fontWeight: '600' as const,
-    },
-    filterChipTextActive: {
-      color: c.chromeInk,
     },
     toolbarBtn: {
       padding: 8,
       borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.surface,
+      backgroundColor: c.bg,
+      marginRight: 4,
     },
     bottomBar: {
       paddingHorizontal: 16,
@@ -1084,9 +1065,12 @@ function makeStyles(c: ThemeColors) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: 'rgba(0,0,0,0.62)',
       justifyContent: 'center' as const,
       padding: 20,
+    },
+    modalDismiss: {
+      ...({ position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 }),
     },
     modalCard: {
       backgroundColor: c.bg,
@@ -1095,6 +1079,13 @@ function makeStyles(c: ThemeColors) {
       borderColor: c.border,
       padding: 16,
       maxHeight: '90%' as const,
+      zIndex: 1,
+    },
+    modalHeader: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      marginBottom: 12,
     },
     modalScrollContent: {
       gap: 12,

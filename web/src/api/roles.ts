@@ -21,7 +21,7 @@ export function roleLabel(role: string): string {
   return (ROLE_LABELS as Record<string, string>)[role] ?? role;
 }
 
-export function knownRolesOnly(roles: string[]): string[] {
+export function knownRolesOnly(roles: string[] | null | undefined): string[] {
   const allowed = new Set<string>(ROLE_OPTIONS);
-  return roles.filter((r) => allowed.has(r));
+  return (roles ?? []).filter((r) => allowed.has(r));
 }

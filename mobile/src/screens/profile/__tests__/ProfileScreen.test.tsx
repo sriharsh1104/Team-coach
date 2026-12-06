@@ -1,6 +1,5 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { Linking } from 'react-native';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ProfileScreen } from '../ProfileScreen';
@@ -19,6 +18,7 @@ const baseProfile = {
   roles: ['IGL'],
   inGameName: 'ShadowStrike',
   inGameUid: '5123456789',
+  primaryGame: 'FREE_FIRE' as const,
   phone: '+919999999999',
   whatsappUrl: null,
   instagramUrl: null,
@@ -31,6 +31,7 @@ const baseProfile = {
 };
 
 const mockRefreshUser = jest.fn();
+const mockLogout = jest.fn();
 
 function goToGameTab() {
   fireEvent.press(screen.getByText('Game'));
@@ -57,6 +58,7 @@ beforeEach(() => {
   mockedUsersApi.getMyProfile.mockResolvedValue(baseProfile);
   mockedUseAuth.mockReturnValue({
     refreshUser: mockRefreshUser,
+    logout: mockLogout,
     user: { email: 'player1@example.com' },
   });
 });
@@ -82,14 +84,14 @@ describe('ProfileScreen', () => {
       expect(screen.queryByText('Edit')).toBeNull();
     });
 
-    it('pressing Edit shows the name input, the signup email, and the Telegram phone verify button', async () => {
+    it('pressing Edit shows the name input and the signup email (phone verify temporarily off)', async () => {
       render(<ProfileScreen />);
       await enterEditMode();
 
       expect(screen.getByDisplayValue('Player 1')).toBeTruthy();
       expect(screen.getByText('player1@example.com')).toBeTruthy();
-      expect(screen.getByText('Verify on Telegram')).toBeTruthy();
-      expect(screen.queryByPlaceholderText('Phone number')).toBeNull();
+      expect(screen.queryByText('Verify on Telegram')).toBeNull();
+      expect(screen.getByText('+919999999999')).toBeTruthy();
     });
 
     it('saves only the name (phone is never sent from this form), then returns to the view', async () => {
@@ -136,119 +138,14 @@ describe('ProfileScreen', () => {
     });
   });
 
-  describe('Phone via Telegram (type number → Telegram → enter code)', () => {
-    it('sends the typed number, opens the bot, then asks for the 6-digit code', async () => {
+  // TODO(phone-verify): restore Telegram phone verification UI tests when re-enabled.
+  describe('Phone via Telegram (temporarily disabled)', () => {
+    it('does not show the Telegram verify button while phone verify is off', async () => {
       mockedUsersApi.getMyProfile.mockResolvedValue({ ...baseProfile, phone: null });
-      mockedUsersApi.startTelegramPhoneVerification.mockResolvedValue({
-        deepLink: 'https://t.me/TeamCoachBot?start=abc',
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      });
-      const openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined as any);
       render(<ProfileScreen />);
       await enterEditMode();
-
-      // Can't start without a number.
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify on Telegram'));
-      });
-      expect(mockedUsersApi.startTelegramPhoneVerification).not.toHaveBeenCalled();
-
-      fireEvent.changeText(screen.getByLabelText('Phone number'), '+91 98765 43210');
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify on Telegram'));
-      });
-
-      expect(mockedUsersApi.startTelegramPhoneVerification).toHaveBeenCalledWith(
-        '+91 98765 43210',
-      );
-      expect(openSpy).toHaveBeenCalledWith('https://t.me/TeamCoachBot?start=abc');
-      await screen.findByLabelText('Telegram verification code');
-      expect(screen.getByText('Verify code')).toBeTruthy();
-      openSpy.mockRestore();
-    });
-
-    it('verifies the code, refreshes the profile and shows the verified badge', async () => {
-      const verified = {
-        ...baseProfile,
-        phone: '9876543210',
-        phoneVerifiedAt: '2026-11-20T10:00:00.000Z',
-      };
-      mockedUsersApi.getMyProfile
-        .mockResolvedValueOnce({ ...baseProfile, phone: null })
-        .mockResolvedValue(verified);
-      mockedUsersApi.startTelegramPhoneVerification.mockResolvedValue({
-        deepLink: 'https://t.me/TeamCoachBot?start=abc',
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      });
-      mockedUsersApi.confirmTelegramPhoneCode.mockResolvedValue({ phone: '9876543210' });
-      const openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined as any);
-      render(<ProfileScreen />);
-      await enterEditMode();
-
-      fireEvent.changeText(screen.getByLabelText('Phone number'), '9876543210');
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify on Telegram'));
-      });
-      await screen.findByLabelText('Telegram verification code');
-
-      // Needs all 6 digits before it can be submitted.
-      fireEvent.changeText(screen.getByLabelText('Telegram verification code'), '123');
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify code'));
-      });
-      expect(mockedUsersApi.confirmTelegramPhoneCode).not.toHaveBeenCalled();
-
-      fireEvent.changeText(screen.getByLabelText('Telegram verification code'), '123456');
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify code'));
-      });
-
-      expect(mockedUsersApi.confirmTelegramPhoneCode).toHaveBeenCalledWith('123456');
-      await screen.findByText('9876543210 · verified on Telegram ✓');
-      openSpy.mockRestore();
-    });
-
-    it('shows the server error when the code is wrong and stays on the code step', async () => {
-      mockedUsersApi.getMyProfile.mockResolvedValue({ ...baseProfile, phone: null });
-      mockedUsersApi.startTelegramPhoneVerification.mockResolvedValue({
-        deepLink: 'https://t.me/TeamCoachBot?start=abc',
-        expiresAt: new Date(Date.now() + 600_000).toISOString(),
-      });
-      mockedUsersApi.confirmTelegramPhoneCode.mockRejectedValue({
-        response: { data: { message: 'Incorrect code. Check Telegram and try again.' } },
-      });
-      const openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined as any);
-      render(<ProfileScreen />);
-      await enterEditMode();
-
-      fireEvent.changeText(screen.getByLabelText('Phone number'), '9876543210');
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify on Telegram'));
-      });
-      fireEvent.changeText(
-        await screen.findByLabelText('Telegram verification code'),
-        '000000',
-      );
-      await act(async () => {
-        fireEvent.press(screen.getByText('Verify code'));
-      });
-
-      await screen.findByText('Incorrect code. Check Telegram and try again.');
-      expect(screen.getByLabelText('Telegram verification code')).toBeTruthy();
-      openSpy.mockRestore();
-    });
-
-    it('shows a verified badge instead of the form once the phone is verified', async () => {
-      mockedUsersApi.getMyProfile.mockResolvedValue({
-        ...baseProfile,
-        phoneVerifiedAt: '2026-11-20T10:00:00.000Z',
-      });
-      render(<ProfileScreen />);
-      await enterEditMode();
-
-      await screen.findByText('+919999999999 · verified on Telegram ✓');
       expect(screen.queryByText('Verify on Telegram')).toBeNull();
-      expect(screen.getByText('Change number')).toBeTruthy();
+      expect(screen.queryByLabelText('Phone number')).toBeNull();
     });
   });
 
@@ -342,7 +239,7 @@ describe('ProfileScreen', () => {
       await screen.findByText('Invalid role');
     });
 
-    it('IGN/UID stay optional outside mustComplete mode — Save is never blocked', async () => {
+    it('blocks Save until both IGN and UID are filled', async () => {
       mockedUsersApi.getMyProfile.mockResolvedValue({
         ...baseProfile,
         inGameName: null,
@@ -356,19 +253,55 @@ describe('ProfileScreen', () => {
       await act(async () => {
         fireEvent.press(screen.getByText('Save'));
       });
+      expect(mockedUsersApi.upsertGameProfile).not.toHaveBeenCalled();
+
+      fireEvent.changeText(
+        screen.getByPlaceholderText('Your in-game name'),
+        'ShadowStrike',
+      );
+      fireEvent.changeText(
+        screen.getByPlaceholderText('Your in-game UID'),
+        '5123456789',
+      );
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save'));
+      });
       expect(mockedUsersApi.upsertGameProfile).toHaveBeenCalled();
     });
 
-    it('lets you switch to BGMI and save an optional profile', async () => {
+    it('locks the game picker after primaryGame is set', async () => {
+      render(<ProfileScreen />);
+      await enterGameEditMode();
+
+      expect(
+        screen.getByText(/Locked after signup|Ask your team owner/i),
+      ).toBeTruthy();
+      await act(async () => {
+        fireEvent.press(screen.getByText('BGMI'));
+      });
+      // Still on Free Fire — chip press is a no-op when locked.
+      expect(screen.getByPlaceholderText('Your in-game name')).toBeTruthy();
+      expect(mockedUsersApi.upsertGameProfile).not.toHaveBeenCalled();
+    });
+
+    it('lets a new signup pick BGMI once before the primary is locked', async () => {
+      const incomplete = {
+        ...baseProfile,
+        primaryGame: null,
+        inGameName: null,
+        inGameUid: null,
+        roles: [],
+        gameProfiles: [],
+      };
+      mockedUsersApi.getMyProfile.mockResolvedValue(incomplete);
+      mockedUsersApi.updateMyProfile.mockResolvedValue(incomplete);
       mockedUsersApi.upsertGameProfile.mockResolvedValue({
         ...baseProfile,
+        primaryGame: 'BGMI',
+        inGameName: 'BG-Shadow',
+        inGameUid: '111222333',
+        roles: ['ASSAULTER'],
         gameProfiles: [
-          {
-            game: 'FREE_FIRE',
-            inGameName: 'ShadowStrike',
-            inGameUid: '5123456789',
-            role: 'IGL',
-          },
           {
             game: 'BGMI',
             inGameName: 'BG-Shadow',
@@ -377,8 +310,12 @@ describe('ProfileScreen', () => {
           },
         ],
       });
-      render(<ProfileScreen />);
-      await enterGameEditMode();
+      render(<ProfileScreen mustComplete />);
+      await screen.findByText('Name *');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Continue'));
+      });
+      await screen.findByText('Role');
 
       fireEvent.press(screen.getByText('BGMI'));
       fireEvent.changeText(
@@ -391,7 +328,7 @@ describe('ProfileScreen', () => {
       );
       fireEvent.press(screen.getByText('Assaulter'));
       await act(async () => {
-        fireEvent.press(screen.getByText('Save'));
+        fireEvent.press(screen.getByText('Continue'));
       });
 
       expect(mockedUsersApi.upsertGameProfile).toHaveBeenCalledWith({
@@ -556,6 +493,8 @@ describe('ProfileScreen', () => {
       expect(screen.queryByText('Edit')).toBeNull();
       expect(screen.getByText('Continue')).toBeTruthy();
 
+      expect(screen.getByLabelText('Log Out')).toBeTruthy();
+
       goToGameTab();
       await screen.findByText('Role');
       expect(screen.queryByText('Edit')).toBeNull();
@@ -563,11 +502,21 @@ describe('ProfileScreen', () => {
       expect(screen.queryByText('My Devices')).toBeNull();
     });
 
-    it('lets a new user Continue past the User tab without any phone (Telegram verify is optional)', async () => {
+    it('lets an unfinished signup log out without completing the profile', async () => {
+      render(<ProfileScreen mustComplete />);
+      await screen.findByLabelText('Log Out');
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText('Log Out'));
+      });
+      expect(mockLogout).toHaveBeenCalled();
+    });
+
+    it('lets a new user Continue past the User tab without any phone', async () => {
       const noPhone = {
         ...baseProfile,
         inGameName: null,
         inGameUid: null,
+        primaryGame: null,
         phone: null,
         phoneVerifiedAt: null,
       };
@@ -576,8 +525,7 @@ describe('ProfileScreen', () => {
       render(<ProfileScreen mustComplete />);
       await screen.findByText('Name *');
 
-      expect(screen.getByText('Phone (optional)')).toBeTruthy();
-      expect(screen.getByText('Verify on Telegram')).toBeTruthy();
+      expect(screen.queryByText('Verify on Telegram')).toBeNull();
       await act(async () => {
         fireEvent.press(screen.getByText('Continue'));
       });
@@ -586,17 +534,21 @@ describe('ProfileScreen', () => {
     });
 
     it('does not call refreshUser until BOTH tabs satisfy the required fields', async () => {
-      // No phone at all; IGN/UID still missing.
+      // No phone at all; IGN/UID still missing; primary not chosen yet.
       mockedUsersApi.getMyProfile.mockResolvedValue({
         ...baseProfile,
+        primaryGame: null,
         inGameName: null,
         inGameUid: null,
+        roles: [],
         phone: null,
       });
       mockedUsersApi.updateMyProfile.mockResolvedValue({
         ...baseProfile,
+        primaryGame: null,
         inGameName: null,
         inGameUid: null,
+        roles: [],
         phone: null,
       });
       render(<ProfileScreen mustComplete />);
@@ -612,9 +564,11 @@ describe('ProfileScreen', () => {
       expect(mockRefreshUser).not.toHaveBeenCalled();
       // Auto-advance to Game profile after User Continue.
       await screen.findByText('Role');
+      expect(
+        screen.getByText(/Pick your game once/i),
+      ).toBeTruthy();
 
-      // Completing Free Fire (IGN + UID) satisfies isProfileComplete and
-      // triggers refreshUser — no phone needed.
+      // Completing the chosen game (IGN + UID) satisfies isProfileComplete.
       mockedUsersApi.upsertGameProfile.mockResolvedValue({
         ...baseProfile,
         phone: null,
@@ -627,7 +581,7 @@ describe('ProfileScreen', () => {
 
       expect(mockedUsersApi.upsertGameProfile).toHaveBeenCalledWith({
         game: 'FREE_FIRE',
-        role: 'IGL',
+        role: null,
         inGameName: 'ShadowStrike',
         inGameUid: '5123456789',
       });

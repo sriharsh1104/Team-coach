@@ -114,9 +114,30 @@ export function GameInviteBridge() {
         if (handledKeys.has(key)) return;
         handledKeys.add(key);
         openRoom(data.roomId, typeof data.game === 'string' ? data.game : undefined);
+        // Don't leave a stale response that re-opens GameRoom on every cold start.
+        void Notifications.clearLastNotificationResponseAsync?.().catch(
+          () => undefined,
+        );
       };
       void Notifications.getLastNotificationResponseAsync?.()
-        .then(handle)
+        .then((response) => {
+          // Ignore ancient taps left over from a previous session — those made
+          // kill→reopen land on GameRoom instead of Chat home.
+          const date =
+            (
+              response as
+                | { notification?: { date?: number } }
+                | null
+                | undefined
+            )?.notification?.date ?? 0;
+          if (date && Date.now() - date > 45_000) {
+            void Notifications.clearLastNotificationResponseAsync?.().catch(
+              () => undefined,
+            );
+            return;
+          }
+          handle(response);
+        })
         .catch(() => undefined);
       const sub = Notifications.addNotificationResponseReceivedListener(handle);
       remove = () => sub.remove();

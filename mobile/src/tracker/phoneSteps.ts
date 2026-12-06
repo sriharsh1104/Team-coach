@@ -17,10 +17,23 @@ function loadNative(): NativePhoneSteps | null {
 
 const native = loadNative();
 
+export async function checkActivityRecognition(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  if (Number(Platform.Version) < 29) return true;
+  try {
+    return await PermissionsAndroid.check(
+      PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function requestActivityRecognition(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   if (Number(Platform.Version) < 29) return true;
   try {
+    if (await checkActivityRecognition()) return true;
     const result = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION,
     );

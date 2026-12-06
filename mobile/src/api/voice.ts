@@ -112,9 +112,20 @@ export function inviteToVoice(userIds: string[]) {
     .then((res) => res.data);
 }
 
-export function connectVoiceSocket(token: string, room: VoiceRoomKind = 'team'): Socket {
+export function connectVoiceSocket(
+  token: string,
+  room: VoiceRoomKind = 'team',
+  peerId?: string,
+): Socket {
+  const platform = 'mobile' as const;
+  const auth =
+    room === 'direct'
+      ? { token, room, peerId, platform }
+      : room === 'guild'
+        ? { token, room, platform }
+        : { token, platform };
   return io(`${apiBaseUrl}/voice`, {
-    auth: room === 'guild' ? { token, room } : { token },
+    auth,
     transports: ['websocket'],
     // No socket.io auto-reconnect: mediasoup transports don't survive a
     // dropped socket, so useSelfHostedVoiceChannel rebuilds the whole

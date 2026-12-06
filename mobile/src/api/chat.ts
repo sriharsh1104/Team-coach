@@ -604,6 +604,11 @@ export function disconnectChatSocket() {
   sharedToken = null;
 }
 
+/** Drop URL preview promises so they cannot leak across accounts. */
+export function clearLinkPreviewCache() {
+  linkPreviewCache.clear();
+}
+
 export function resolveChatMediaUrl(mediaUrl: string | null | undefined) {
   return resolveMediaUrl(mediaUrl);
 }

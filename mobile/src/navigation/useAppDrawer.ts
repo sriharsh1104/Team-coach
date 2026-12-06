@@ -96,17 +96,6 @@ export function useOrgDrawer() {
         onPress: () =>
           goToSection(navigation, 'OrgHome', { screen: 'PointsTable' }),
       },
-      ...(isOwner
-        ? [
-            {
-              key: 'orgSettings',
-              label: 'Org Settings',
-              icon: 'settings-outline' as const,
-              onPress: () =>
-                goToSection(navigation, 'OrgHome', { screen: 'OrgSettings' }),
-            },
-          ]
-        : []),
     ];
 
     const sections: SideDrawerSection[] = [
@@ -128,6 +117,35 @@ export function useOrgDrawer() {
         split: true,
         collapsedByDefault: true,
         items: arenaItems,
+      },
+      {
+        // Org Links for everyone (view); Org Settings only for the owner (edit).
+        key: 'organization',
+        label: 'Organization',
+        split: true,
+        collapsedByDefault: false,
+        items: [
+          {
+            key: 'socialHandles',
+            label: 'Org Links',
+            icon: 'share-social-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
+          },
+          ...(isOwner
+            ? [
+                {
+                  key: 'orgSettings',
+                  label: 'Org Settings',
+                  icon: 'settings-outline' as const,
+                  onPress: () =>
+                    goToSection(navigation, 'OrgHome', {
+                      screen: 'OrgSettings',
+                    }),
+                },
+              ]
+            : []),
+        ],
       },
     ];
 

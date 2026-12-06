@@ -30,7 +30,10 @@ export function MediaFeedPage() {
   const uploaderId = tab === 'all' ? null : tab;
 
   useEffect(() => {
-    orgApi.getMyOrg().then((org) => setMembers(org.members)).catch(() => undefined);
+    orgApi
+      .getMyOrg()
+      .then((org) => setMembers(org.members ?? []))
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {

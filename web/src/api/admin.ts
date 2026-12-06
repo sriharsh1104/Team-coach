@@ -256,8 +256,14 @@ export function approveOrgCreation(id: string) {
     .then((r) => r.data);
 }
 
-export function rejectOrgCreation(id: string, reason?: string) {
+export function rejectOrgCreation(
+  id: string,
+  opts?: { reason?: string; ban?: boolean },
+) {
   return apiClient
-    .post(`/admin/org-creation-requests/${id}/reject`, { reason })
+    .post(`/admin/org-creation-requests/${id}/reject`, {
+      reason: opts?.reason,
+      ban: opts?.ban === true,
+    })
     .then((r) => r.data);
 }

@@ -29,6 +29,7 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { ChatHubScreen } from './chat/ChatHubScreen';
+import { OrgSocialLinksBar } from '../ui/OrgSocialLinksBar';
 import { useTheme } from '../theme/ThemeContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'OrgHome'>;
@@ -132,17 +133,6 @@ export function OrgHomeScreen({ navigation }: Props) {
         onPress: () =>
           goToSection(navigation, 'OrgHome', { screen: 'PointsTable' }),
       },
-      ...(isOwner
-        ? [
-            {
-              key: 'orgSettings',
-              label: 'Org Settings',
-              icon: 'settings-outline' as const,
-              onPress: () =>
-                goToSection(navigation, 'OrgHome', { screen: 'OrgSettings' }),
-            },
-          ]
-        : []),
     ];
 
     const sections: SideDrawerSection[] = [
@@ -166,6 +156,35 @@ export function OrgHomeScreen({ navigation }: Props) {
         split: true,
         collapsedByDefault: true,
         items: arenaItems,
+      },
+      {
+        // Org Links for everyone (view); Org Settings only for the owner (edit).
+        key: 'organization',
+        label: 'Organization',
+        split: true,
+        collapsedByDefault: false,
+        items: [
+          {
+            key: 'socialHandles',
+            label: 'Org Links',
+            icon: 'share-social-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
+          },
+          ...(isOwner
+            ? [
+                {
+                  key: 'orgSettings',
+                  label: 'Org Settings',
+                  icon: 'settings-outline' as const,
+                  onPress: () =>
+                    goToSection(navigation, 'OrgHome', {
+                      screen: 'OrgSettings',
+                    }),
+                },
+              ]
+            : []),
+        ],
       },
     ];
 
@@ -243,6 +262,11 @@ export function OrgHomeScreen({ navigation }: Props) {
             </Text>
           ) : undefined
         }
+      />
+
+      <OrgSocialLinksBar
+        handles={detail?.socialHandles}
+        onPress={() => navigation.navigate('SocialHandles')}
       />
 
       <View style={styles.chat}>

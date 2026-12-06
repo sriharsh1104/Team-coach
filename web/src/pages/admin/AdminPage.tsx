@@ -298,7 +298,7 @@ export function AdminPage() {
             onReject={(id) => {
               const reason =
                 window.prompt(
-                  'Reject reason (user account will be banned):',
+                  'Reject reason (account stays active):',
                   'Org creation request rejected',
                 ) ?? undefined;
               if (reason === undefined) return;
@@ -306,13 +306,60 @@ export function AdminPage() {
               setError(null);
               setNotice(null);
               void adminApi
-                .rejectOrgCreation(id, reason || undefined)
+                .rejectOrgCreation(id, {
+                  reason: reason || undefined,
+                  ban: false,
+                })
+                .then(() => {
+                  setNotice('Request rejected');
+                  void loadOrgCreates();
+                  void loadOverview();
+                })
+                .catch(() => setError('Could not reject that request'))
+                .finally(() => setCreateBusyId(null));
+            }}
+            onRejectBan={(id) => {
+              const reason =
+                window.prompt(
+                  'Reject & ban reason:',
+                  'Org creation request rejected',
+                ) ?? undefined;
+              if (reason === undefined) return;
+              setCreateBusyId(id);
+              setError(null);
+              setNotice(null);
+              void adminApi
+                .rejectOrgCreation(id, {
+                  reason: reason || undefined,
+                  ban: true,
+                })
                 .then(() => {
                   setNotice('Request rejected — user account banned');
                   void loadOrgCreates();
                   void loadOverview();
                 })
                 .catch(() => setError('Could not reject that request'))
+                .finally(() => setCreateBusyId(null));
+            }}
+            onBan={(row) => {
+              if (
+                !window.confirm(
+                  `Ban ${row.user.email}? Request stays pending until you approve or reject it.`,
+                )
+              ) {
+                return;
+              }
+              setCreateBusyId(row.id);
+              setError(null);
+              setNotice(null);
+              void adminApi
+                .blockUser(row.user.id, 'Banned by admin from org creation inbox')
+                .then(() => {
+                  setNotice(`Banned ${row.user.email}`);
+                  void loadOrgCreates();
+                  void loadOverview();
+                })
+                .catch(() => setError('Could not ban that user'))
                 .finally(() => setCreateBusyId(null));
             }}
           />
@@ -569,9 +616,11 @@ function GuildDetail({
 }) {
   // One list: guild and roster seats were the same people twice over. Each
   // row now says which seats it holds instead.
+  const memberRows = detail.members ?? [];
+  const requestRows = detail.pendingRequests ?? [];
   const tabs: { id: MemberTab; label: string; count: number }[] = [
-    { id: 'members', label: 'Members', count: detail.members.length },
-    { id: 'requests', label: 'Requests', count: detail.pendingRequests.length },
+    { id: 'members', label: 'Members', count: memberRows.length },
+    { id: 'requests', label: 'Requests', count: requestRows.length },
   ];
 
   return (
@@ -616,7 +665,7 @@ function GuildDetail({
 
       {memberTab === 'requests' ? (
         <div className="list">
-          {detail.pendingRequests.map((r) => (
+          {requestRows.map((r) => (
             <div key={r.id} className="list-row" style={{ cursor: 'default' }}>
               <span className="admin-cell">
                 <strong>{r.user.name}</strong>
@@ -625,13 +674,13 @@ function GuildDetail({
               <span className="admin-row-meta">Asked {formatDate(r.requestedAt)}</span>
             </div>
           ))}
-          {detail.pendingRequests.length === 0 ? (
+          {requestRows.length === 0 ? (
             <p className="muted">No one is waiting to join.</p>
           ) : null}
         </div>
       ) : (
         <MemberList
-          members={detail.members}
+          members={memberRows}
           voiceBusyId={voiceBusyId}
           onToggleVoice={onToggleVoice}
           onModerate={onModerate}
@@ -799,11 +848,15 @@ function OrgCreatesTab({
   busyId,
   onApprove,
   onReject,
+  onRejectBan,
+  onBan,
 }: {
   requests: AdminOrgCreationRequest[] | null;
   busyId: string | null;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
+  onRejectBan: (id: string) => void;
+  onBan: (row: AdminOrgCreationRequest) => void;
 }) {
   if (!requests) {
     return (
@@ -826,8 +879,8 @@ function OrgCreatesTab({
     <section className="admin-section">
       <h2>Pending org creates</h2>
       <p className="muted admin-note">
-        Approve creates the org and makes the requester owner. Reject bans their
-        account.
+        Approve creates the org. Reject / Ban / Reject &amp; ban are separate
+        actions.
       </p>
       <div className="admin-table-wrap">
         <table className="admin-table">
@@ -852,6 +905,9 @@ function OrgCreatesTab({
                 <td>
                   {row.user.name}
                   <div className="muted">{row.user.email}</div>
+                  {row.user.blockedAt ? (
+                    <div className="muted">Banned</div>
+                  ) : null}
                 </td>
                 <td>{row.game}</td>
                 <td>{new Date(row.createdAt).toLocaleString()}</td>
@@ -869,6 +925,22 @@ function OrgCreatesTab({
                     className="btn btn-ghost"
                     disabled={busyId === row.id}
                     onClick={() => onReject(row.id)}
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busyId === row.id || !!row.user.blockedAt}
+                    onClick={() => onBan(row)}
+                  >
+                    Ban
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busyId === row.id}
+                    onClick={() => onRejectBan(row.id)}
                   >
                     Reject &amp; ban
                   </button>

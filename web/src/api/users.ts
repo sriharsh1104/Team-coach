@@ -1,5 +1,10 @@
 import { apiClient } from './client';
-import { Device, Profile, UpdateProfileInput } from './types';
+import {
+  Device,
+  GameId,
+  Profile,
+  UpdateProfileInput,
+} from './types';
 
 export function getMyProfile() {
   return apiClient.get<Profile>('/users/me').then((res) => res.data);
@@ -7,6 +12,17 @@ export function getMyProfile() {
 
 export function updateMyProfile(input: UpdateProfileInput) {
   return apiClient.patch<Profile>('/users/me', input).then((res) => res.data);
+}
+
+export function upsertGameProfile(input: {
+  game: GameId;
+  inGameName?: string | null;
+  inGameUid?: string | null;
+  role?: string | null;
+}) {
+  return apiClient
+    .put<Profile>('/users/me/game-profiles', input)
+    .then((res) => res.data);
 }
 
 export function addDevice(name: string, model: string) {
