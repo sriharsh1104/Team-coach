@@ -612,7 +612,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       <div className="content flush">
         <div className="chat-layout">
           <div className="chat-inbox">
-            <h2>Chats</h2>
+            <h2 className="chat-inbox-section chat-inbox-section-first">
+              Chats
+            </h2>
             <div className="list">
               {groupChannels.map((ch) => (
                 <button
@@ -633,63 +635,84 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 </button>
               ))}
             </div>
-            <div className="chat-direct-head">
-              <h2>Direct</h2>
-              {newChatCandidates.length > 0 ? (
-                <div className="field chat-new-dm-field">
-                  <label htmlFor="chat-new-dm" className="sr-only">
-                    New chat
-                  </label>
-                  <select
-                    id="chat-new-dm"
-                    className="brand-select"
-                    value=""
-                    onChange={(e) => {
-                      const key = e.target.value;
-                      if (key) startDirectChat(key);
-                      e.target.value = '';
-                    }}
-                  >
-                    <option value="" disabled>
-                      New chat…
-                    </option>
-                    {newChatCandidates.map((t) => (
-                      <option key={t.userId} value={t.channelKey}>
-                        {t.name}
-                        {t.inGameName ? ` (@${t.inGameName})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-            </div>
+            <h2 className="chat-inbox-section">Direct</h2>
             <div className="list">
-              {dmChannels.length === 0 ? (
-                <p className="muted">
-                  {teammates.length === 0
-                    ? 'No teammates yet.'
-                    : 'Pick someone under New chat to start messaging.'}
-                </p>
-              ) : (
-                dmChannels.map((ch) => (
+              {newChatCandidates.length > 0 ? (
+                <>
                   <button
-                    key={ch.channelKey}
                     type="button"
-                    className={`list-row${
-                      activeKey === ch.channelKey ? ' is-active' : ''
-                    }`}
-                    onClick={() => openChannel(ch.channelKey)}
+                    className="list-row chat-new-dm-trigger"
+                    popoverTarget="chat-new-dm-pop"
                   >
                     <div>
-                      <strong>{ch.title}</strong>
-                      <span>{ch.lastPreview ?? 'No messages yet'}</span>
+                      <strong>New chat</strong>
+                      <span>Pick a contact to start</span>
                     </div>
-                    {ch.unreadCount > 0 ? (
-                      <span className="badge">{ch.unreadCount}</span>
-                    ) : null}
                   </button>
-                ))
-              )}
+                  <div
+                    id="chat-new-dm-pop"
+                    popover="auto"
+                    className="chat-new-dm-popover"
+                    role="dialog"
+                    aria-label="Start a direct chat"
+                  >
+                    <p className="chat-new-dm-popover-title">Contacts</p>
+                    <div className="list">
+                      {newChatCandidates.map((t) => (
+                        <button
+                          key={t.userId}
+                          type="button"
+                          className="list-row"
+                          onClick={(e) => {
+                            startDirectChat(t.channelKey);
+                            const pop = (
+                              e.currentTarget.closest(
+                                '[popover]',
+                              ) as HTMLElement & { hidePopover?: () => void }
+                            ) ?? null;
+                            pop?.hidePopover?.();
+                          }}
+                        >
+                          <div>
+                            <strong>{t.name}</strong>
+                            <span>
+                              {t.inGameName
+                                ? `@${t.inGameName}`
+                                : 'Direct message'}
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+              {dmChannels.map((ch) => (
+                <button
+                  key={ch.channelKey}
+                  type="button"
+                  className={`list-row${
+                    activeKey === ch.channelKey ? ' is-active' : ''
+                  }`}
+                  onClick={() => openChannel(ch.channelKey)}
+                >
+                  <div>
+                    <strong>{ch.title}</strong>
+                    <span>{ch.lastPreview ?? 'No messages yet'}</span>
+                  </div>
+                  {ch.unreadCount > 0 ? (
+                    <span className="badge">{ch.unreadCount}</span>
+                  ) : null}
+                </button>
+              ))}
+              {dmChannels.length === 0 && newChatCandidates.length === 0 ? (
+                <p className="muted">No teammates yet.</p>
+              ) : null}
+              {dmChannels.length === 0 && newChatCandidates.length > 0 ? (
+                <p className="muted chat-direct-hint">
+                  Chats with messages show up here.
+                </p>
+              ) : null}
             </div>
           </div>
 
