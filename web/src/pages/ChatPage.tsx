@@ -102,10 +102,41 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
-  const active = useMemo(
-    () => channels.find((c) => c.channelKey === activeKey) ?? null,
-    [channels, activeKey],
-  );
+  // Direct list opens teammate channelKeys that may not be in `channels`
+  // yet (no prior messages). Synthesize a DM channel so the composer shows.
+  const active = useMemo((): ChatChannel | null => {
+    if (!activeKey) return null;
+    const fromList = channels.find((c) => c.channelKey === activeKey);
+    if (fromList) return fromList;
+    const mate = teammates.find((t) => t.channelKey === activeKey);
+    if (mate) {
+      return {
+        channelKey: mate.channelKey,
+        type: 'DM',
+        title: mate.name,
+        peerUserId: mate.userId,
+        peerAvatarUrl: mate.avatarUrl,
+        memberCount: null,
+        unreadCount: 0,
+        lastMessageAt: null,
+        lastPreview: null,
+      };
+    }
+    if (activeKey === 'guild') {
+      return {
+        channelKey: 'guild',
+        type: 'ORG',
+        title: 'Guild Chat',
+        peerUserId: null,
+        peerAvatarUrl: null,
+        memberCount: null,
+        unreadCount: 0,
+        lastMessageAt: null,
+        lastPreview: null,
+      };
+    }
+    return null;
+  }, [channels, teammates, activeKey]);
 
   /** Same rules as mobile chat header headset. */
   const voiceTarget = useMemo((): {
@@ -541,7 +572,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 <button
                   key={ch.channelKey}
                   type="button"
-                  className="list-row"
+                  className={`list-row${
+                    activeKey === ch.channelKey ? ' is-active' : ''
+                  }`}
                   onClick={() => openChannel(ch.channelKey)}
                 >
                   <div>
@@ -563,7 +596,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   <button
                     key={t.userId}
                     type="button"
-                    className="list-row"
+                    className={`list-row${
+                      activeKey === t.channelKey ? ' is-active' : ''
+                    }`}
                     onClick={() => openChannel(t.channelKey)}
                   >
                     <div>
