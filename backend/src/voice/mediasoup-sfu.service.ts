@@ -14,12 +14,17 @@ import {
   Worker,
 } from 'mediasoup/node/lib/types';
 
+export type VoiceProducerKind = 'audio' | 'video';
+export type VoiceProducerSource = 'mic' | 'screen' | 'camera' | 'music';
+
 export interface RoomParticipantProducer {
   producerId: string;
   userId: string;
   userName: string;
   avatarUrl: string | null;
-  kind: 'audio';
+  kind: VoiceProducerKind;
+  /** mic = voice; screen/camera = video; music = shared audio file. */
+  source: VoiceProducerSource;
 }
 
 interface RoomState {
@@ -33,13 +38,32 @@ interface RoomState {
 
 export type SpeakingListener = (orgId: string, userIds: string[]) => void;
 
-// Audio-only — this is a voice channel, not a video call.
+// Opus (mono speech) + VP8/H264 so screen/camera share works with mic audio.
+// Mono keeps weak cellular uplinks smaller than stereo music defaults.
 const MEDIA_CODECS: mediasoup.types.RouterRtpCodecCapability[] = [
   {
     kind: 'audio',
     mimeType: 'audio/opus',
     clockRate: 48000,
-    channels: 2,
+    channels: 1,
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/VP8',
+    clockRate: 90000,
+    parameters: {
+      'x-google-start-bitrate': 1000,
+    },
+  },
+  {
+    kind: 'video',
+    mimeType: 'video/H264',
+    clockRate: 90000,
+    parameters: {
+      'packetization-mode': 1,
+      'profile-level-id': '42e01f',
+      'level-asymmetry-allowed': 1,
+    },
   },
 ];
 
@@ -163,6 +187,8 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     const room = this.rooms.get(orgId);
     if (!room) return;
     room.producers.set(entry.producerId, entry);
+    // Speaking highlight is mic-only — never attach video or shared music.
+    if (entry.kind !== 'audio' || entry.source !== 'mic') return;
     try {
       await room.audioLevelObserver.addProducer({ producerId: producer.id });
     } catch (err) {

@@ -22,6 +22,7 @@ import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { VoiceGateway } from './voice.gateway';
 import { VoiceInviteDto, VoiceModerateDto, VoiceRoomName } from './dto';
 import { resolveGuildAccess } from './guild-access';
+import { resolveDirectRoomAccess } from './direct-access';
 import {
   applyModeration,
   DIRECT_VOICE_MAX_PARTICIPANTS,
@@ -48,7 +49,9 @@ export type VoiceOccupant = {
   id: string;
   name: string;
   avatarUrl: string | null;
-};
+  /** mobile | desktop | web — present on self-hosted Contabo rooms. */
+  platform?: 'mobile' | 'desktop' | 'web';
+}
 
 export type VoiceOccupancy = {
   room: VoiceRoomName;
@@ -92,79 +95,16 @@ export class VoiceService {
   }
 
   /**
-   * Which LiveKit room + what the caller may do there. The room name is always
-   * derived from the caller's own org — never taken from the request.
+   * Which voice room + what the caller may do there. The room name is always
+   * derived server-side — never taken from the request.
    */
-  /**
-   * The room name for a 1-on-1 call: both user ids, sorted, so each side
-   * derives the identical name without either having to tell the other.
-   */
-  private static directRoomName(a: string, b: string) {
-    return `direct:${[a, b].sort().join(':')}`;
-  }
-
-  /**
-   * Three things must hold, all re-read here on every token mint so a change
-   * takes effect on the next join rather than when some token expires:
-   *
-   *  1. both people hold `canDirectVoice` (only a platform admin sets it),
-   *  2. both are in a guild at all, and
-   *  3. it is the SAME guild.
-   *
-   * So a grant to one person alone opens nothing, and a grant to two people
-   * in different guilds opens nothing either — the admin is enabling a pair
-   * inside one guild, not a line across the platform.
-   */
-  private async resolveDirectRoom(userId: string, peerId: string | undefined) {
-    if (!peerId) {
-      throw new BadRequestException('Pick who you want to call');
-    }
-    if (peerId === userId) {
-      throw new BadRequestException('You cannot call yourself');
-    }
-    const select = {
-      canDirectVoice: true,
-      // At most one row — GuildMembership is unique per user.
-      guildMemberships: { select: { orgId: true }, take: 1 },
-    };
-    const [me, peer] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: userId }, select }),
-      this.prisma.user.findUnique({ where: { id: peerId }, select }),
-    ]);
-    if (!me?.canDirectVoice) {
-      throw new ForbiddenException('Direct voice is not enabled for you');
-    }
-    const myGuildId = me.guildMemberships[0]?.orgId ?? null;
-    if (!myGuildId) {
-      // About the caller's own account, so it can say what is actually wrong.
-      throw new ForbiddenException('Join a guild to use 1-on-1 voice');
-    }
-    // Deliberately the same message for all three peer-side failures — does
-    // the account exist, does it hold the permission, is it in my guild.
-    // Any of them answered separately would let a caller probe ids and map
-    // out who is in which guild.
-    const peerGuildId = peer?.guildMemberships[0]?.orgId ?? null;
-    if (!peer?.canDirectVoice || peerGuildId !== myGuildId) {
-      throw new ForbiddenException('Direct voice is not available with them');
-    }
-    return {
-      kind: 'direct' as const,
-      // The room is scoped to the guild the pair share, but it is still a
-      // private 2-seat room — not the guild's own voice channel.
-      orgId: null,
-      roomName: VoiceService.directRoomName(userId, peerId),
-      canModerate: false,
-      isOwner: false,
-    };
-  }
-
   private async resolveRoom(
     userId: string,
     room: VoiceRoomName,
     peerId?: string,
   ) {
     if (room === 'direct') {
-      return this.resolveDirectRoom(userId, peerId);
+      return resolveDirectRoomAccess(this.prisma, userId, peerId);
     }
     if (room === 'guild') {
       let access: { orgId: string; canModerate: boolean; isOwner: boolean };
@@ -316,13 +256,8 @@ export class VoiceService {
     );
 
     if (this.sfu.isSelfHosted()) {
-      if (room === 'direct') {
-        // The mediasoup gateway has no notion of a pair room, and silently
-        // dropping someone into the team room would be worse than saying so.
-        throw new ServiceUnavailableException(
-          'One-to-one voice needs hosted voice (LiveKit).',
-        );
-      }
+      // Re-check access (incl. direct peer permission) before advertising join.
+      await this.resolveRoom(userId, room, peerId);
       return { mode: 'self' as const, max, room };
     }
 

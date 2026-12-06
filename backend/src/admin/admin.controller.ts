@@ -71,11 +71,10 @@ export class AdminController {
     @Param('id') id: string,
     @Body() dto: RejectOrgCreationDto,
   ) {
-    return this.adminService.rejectOrgCreationRequest(
-      user.userId,
-      id,
-      dto.reason,
-    );
+    return this.adminService.rejectOrgCreationRequest(user.userId, id, {
+      reason: dto.reason,
+      ban: dto.ban,
+    });
   }
 
   @Get('orgs')

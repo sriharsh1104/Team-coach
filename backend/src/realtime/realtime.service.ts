@@ -21,6 +21,8 @@ export type OrgRealtimeType =
    * reinstall or logout.
    */
   | 'directVoice.changed'
+  /** Someone joined/left team or guild voice — clients re-fetch occupancy. */
+  | 'voice.occupancy'
   | 'heartbeat';
 
 export type OrgRealtimeEvent = {

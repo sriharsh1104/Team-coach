@@ -182,12 +182,12 @@ export class AdminService {
   rejectOrgCreationRequest(
     adminUserId: string,
     requestId: string,
-    reason?: string,
+    opts?: { reason?: string; ban?: boolean },
   ) {
     return this.orgService.rejectOrgCreationRequest(
       adminUserId,
       requestId,
-      reason,
+      opts,
     );
   }
 

@@ -17,12 +17,17 @@ import { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { MembershipService } from '../membership/membership.service';
 import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { resolveGuildAccess } from './guild-access';
-import { GUILD_VOICE_MAX_PARTICIPANTS } from './hosted-room-state';
+import { resolveDirectRoomAccess } from './direct-access';
+import {
+  DIRECT_VOICE_MAX_PARTICIPANTS,
+  GUILD_VOICE_MAX_PARTICIPANTS,
+} from './hosted-room-state';
 import { WsRateLimiter } from '../common/ws-rate-limiter';
 import { corsOrigin } from '../common/cors-origin';
+import { RealtimeService } from '../realtime/realtime.service';
 
-/** 'team' = org roster voice (existing); 'guild' = guild-wide voice with host controls. */
-type VoiceRoomKind = 'team' | 'guild';
+/** 'team' = org roster; 'guild' = guild-wide; 'direct' = 1-on-1 pair room. */
+type VoiceRoomKind = 'team' | 'guild' | 'direct';
 
 /** Hard cap for Guild Voice — one extra join past this is refused. */
 export { GUILD_VOICE_MAX_PARTICIPANTS };
@@ -37,6 +42,9 @@ interface GuildRoomState {
   speakers: Set<string>;
 }
 
+/** Client device class — display only, never used for auth. */
+export type VoiceClientPlatform = 'mobile' | 'desktop' | 'web';
+
 interface VoiceSocketData {
   userId: string;
   userName: string;
@@ -49,9 +57,15 @@ interface VoiceSocketData {
   canModerate: boolean;
   /** Org owner — kick + announcement (mute-all). */
   isOwner: boolean;
+  /** mobile app | Tauri desktop | browser tab — shown as a small roster icon. */
+  platform: VoiceClientPlatform;
   transports: Map<string, WebRtcTransport>;
   producers: Map<string, Producer>;
   consumers: Map<string, Consumer>;
+}
+
+function parseClientPlatform(raw: unknown): VoiceClientPlatform {
+  return raw === 'mobile' || raw === 'desktop' || raw === 'web' ? raw : 'web';
 }
 
 @WebSocketGateway({
@@ -82,6 +96,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     private readonly chatService: ChatService,
     private readonly membershipService: MembershipService,
     private readonly sfu: MediasoupSfuService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   afterInit(server: Server) {
@@ -119,29 +134,48 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         if (user.tokenVersion !== payload.tokenVersion) {
           throw new Error('Session has been logged out');
         }
+        const authRoom = socket.handshake.auth?.room;
         const kind: VoiceRoomKind =
-          socket.handshake.auth?.room === 'guild' ? 'guild' : 'team';
+          authRoom === 'guild'
+            ? 'guild'
+            : authRoom === 'direct'
+              ? 'direct'
+              : 'team';
 
         let orgId: string;
+        let roomKey: string;
         let canModerate = false;
         let isOwner = false;
-        if (kind === 'guild') {
+        if (kind === 'direct') {
+          const peerId =
+            typeof socket.handshake.auth?.peerId === 'string'
+              ? socket.handshake.auth.peerId.trim()
+              : undefined;
+          const access = await resolveDirectRoomAccess(
+            this.prisma,
+            user.id,
+            peerId,
+          );
+          orgId = access.orgId;
+          roomKey = access.roomName;
+          canModerate = false;
+          isOwner = false;
+          await this.assertDirectCapacity(roomKey, user.id);
+        } else if (kind === 'guild') {
           const access = await resolveGuildAccess(this.prisma, user.id);
           orgId = access.orgId;
+          roomKey = `guild:${orgId}`;
           canModerate = access.canModerate;
           isOwner = access.isOwner;
+          await this.assertGuildCapacity(roomKey, user.id);
         } else {
           orgId = await this.chatService.getOrgIdForUser(payload.sub);
+          roomKey = orgId;
           const membership = await this.prisma.membership.findFirst({
             where: { userId: payload.sub, orgId },
             select: { isOwner: true },
           });
           isOwner = !!membership?.isOwner;
-        }
-        const roomKey = kind === 'guild' ? `guild:${orgId}` : orgId;
-
-        if (kind === 'guild') {
-          await this.assertGuildCapacity(roomKey, user.id);
         }
 
         const data: VoiceSocketData = {
@@ -153,6 +187,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           kind,
           canModerate,
           isOwner,
+          platform: parseClientPlatform(socket.handshake.auth?.platform),
           transports: new Map(),
           producers: new Map(),
           consumers: new Map(),
@@ -160,6 +195,9 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         socket.data = data;
         await socket.join(this.roomFor(roomKey));
         await this.sfu.getOrCreateRoom(roomKey);
+        // Chat headset / lobby poll occupancy — nudge them immediately so
+        // avatars + counts don't wait for the next 10s poll.
+        this.publishOccupancyHint(orgId);
         next();
       } catch (err) {
         this.logger.warn(
@@ -168,6 +206,17 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         next(err as Error);
       }
     });
+  }
+
+  /** Org SSE: guild/team chat clients re-GET /voice/occupancy. */
+  private publishOccupancyHint(orgId: string) {
+    try {
+      this.realtime.publish(orgId, 'voice.occupancy');
+    } catch (err) {
+      this.logger.warn(
+        `voice.occupancy publish failed: ${(err as Error).message}`,
+      );
+    }
   }
 
   async handleDisconnect(client: Socket) {
@@ -209,6 +258,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       );
       if (!stillHere) {
         this.server.to(room).emit('peerLeft', { userId: data.userId });
+        this.publishOccupancyHint(data.orgId);
       }
       this.sfu.closeRoomIfEmpty(data.roomKey, remaining.length);
       if (data.kind === 'guild') {
@@ -248,14 +298,19 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('getProducers')
-  onGetProducers(@ConnectedSocket() client: Socket) {
+  async onGetProducers(@ConnectedSocket() client: Socket) {
     this.assertNotRateLimited(client);
     const data = client.data as VoiceSocketData;
     const hands = this.raisedHands.get(data.roomKey);
+    const platforms = await this.platformByUser(data.roomKey);
     return this.sfu
       .listProducers(data.roomKey)
       .filter((p) => p.userId !== data.userId)
-      .map((p) => ({ ...p, handRaised: hands?.has(p.userId) ?? false }));
+      .map((p) => ({
+        ...p,
+        handRaised: hands?.has(p.userId) ?? false,
+        platform: platforms.get(p.userId) ?? 'web',
+      }));
   }
 
   @SubscribeMessage('createTransport')
@@ -290,25 +345,75 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   async onProduce(
     @ConnectedSocket() client: Socket,
     @MessageBody()
-    body: { transportId: string; kind: 'audio'; rtpParameters: unknown },
+    body: {
+      transportId: string;
+      kind: 'audio' | 'video';
+      rtpParameters: unknown;
+      /** mic | screen | camera | music — defaults from kind when omitted. */
+      source?: 'mic' | 'screen' | 'camera' | 'music';
+    },
   ) {
     this.assertNotRateLimited(client);
     const data = client.data as VoiceSocketData;
     const transport = data.transports.get(body.transportId);
     if (!transport) throw new Error('Unknown transport');
 
+    const kind = body.kind === 'video' ? 'video' : 'audio';
+    const source =
+      body.source === 'screen' ||
+      body.source === 'camera' ||
+      body.source === 'music' ||
+      body.source === 'mic'
+        ? body.source
+        : kind === 'video'
+          ? 'screen'
+          : 'mic';
+    if (kind === 'video' && source !== 'screen' && source !== 'camera') {
+      throw new Error('Video producers must be screen or camera');
+    }
+    if (kind === 'audio' && (source === 'screen' || source === 'camera')) {
+      throw new Error('Screen/camera must be a video producer');
+    }
+
+    // One screen / camera / music producer per user — replace the previous.
+    if (source === 'screen' || source === 'camera' || source === 'music') {
+      for (const [id, existing] of [...data.producers.entries()]) {
+        const meta = this.sfu
+          .listProducers(data.roomKey)
+          .find((p) => p.producerId === id);
+        if (meta?.source === source) {
+          this.sfu.unregisterProducer(data.roomKey, id);
+          existing.close();
+          data.producers.delete(id);
+          client.to(this.roomFor(data.roomKey)).emit('producerClosed', {
+            producerId: id,
+          });
+        }
+      }
+    }
+
     const producer = await transport.produce({
-      kind: body.kind,
+      kind,
       rtpParameters: body.rtpParameters as never,
+      appData: { source },
     });
     data.producers.set(producer.id, producer);
+
+    producer.on('transportclose', () => {
+      this.sfu.unregisterProducer(data.roomKey, producer.id);
+      data.producers.delete(producer.id);
+      client.to(this.roomFor(data.roomKey)).emit('producerClosed', {
+        producerId: producer.id,
+      });
+    });
 
     await this.sfu.registerProducer(data.roomKey, producer, {
       producerId: producer.id,
       userId: data.userId,
       userName: data.userName,
       avatarUrl: data.avatarUrl,
-      kind: 'audio',
+      kind,
+      source,
     });
 
     client.to(this.roomFor(data.roomKey)).emit('newProducer', {
@@ -316,9 +421,12 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       userId: data.userId,
       userName: data.userName,
       avatarUrl: data.avatarUrl,
+      kind,
+      source,
+      platform: data.platform,
     });
 
-    if (data.kind === 'guild') {
+    if (data.kind === 'guild' && source === 'mic') {
       // A late joiner (or one who re-produces after a reconnect) must come in
       // silenced if the host already muted them / turned on listen-only.
       if (this.isHostMuted(data.roomKey, data)) {
@@ -327,7 +435,25 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       void this.broadcastVoiceState(data.roomKey);
     }
 
-    return { id: producer.id };
+    return { id: producer.id, kind, source };
+  }
+
+  @SubscribeMessage('closeProducer')
+  async onCloseProducer(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { producerId: string },
+  ) {
+    this.assertNotRateLimited(client);
+    const data = client.data as VoiceSocketData;
+    const producerId = body?.producerId?.trim();
+    if (!producerId) throw new Error('producerId required');
+    const producer = data.producers.get(producerId);
+    if (!producer) return { closed: false };
+    this.sfu.unregisterProducer(data.roomKey, producerId);
+    producer.close();
+    data.producers.delete(producerId);
+    client.to(this.roomFor(data.roomKey)).emit('producerClosed', { producerId });
+    return { closed: true };
   }
 
   @SubscribeMessage('consume')
@@ -531,6 +657,26 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
    * instead of counting twice.
    */
   private async assertGuildCapacity(roomKey: string, userId: string) {
+    const others = await this.replaceOwnSocketsAndCountOthers(roomKey, userId);
+    if (others.size >= GUILD_VOICE_MAX_PARTICIPANTS) {
+      throw new Error(
+        `Guild voice is full (${GUILD_VOICE_MAX_PARTICIPANTS} people max). Try again in a bit.`,
+      );
+    }
+  }
+
+  /** 1-on-1: only the two permitted people; same user on another device replaces. */
+  private async assertDirectCapacity(roomKey: string, userId: string) {
+    const others = await this.replaceOwnSocketsAndCountOthers(roomKey, userId);
+    if (others.size >= DIRECT_VOICE_MAX_PARTICIPANTS) {
+      throw new Error('This 1-on-1 call is already full.');
+    }
+  }
+
+  private async replaceOwnSocketsAndCountOthers(
+    roomKey: string,
+    userId: string,
+  ) {
     const sockets = await this.server.in(this.roomFor(roomKey)).fetchSockets();
     const others = new Set<string>();
     for (const s of sockets) {
@@ -547,11 +693,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         others.add(id);
       }
     }
-    if (others.size >= GUILD_VOICE_MAX_PARTICIPANTS) {
-      throw new Error(
-        `Guild voice is full (${GUILD_VOICE_MAX_PARTICIPANTS} people max). Try again in a bit.`,
-      );
-    }
+    return others;
   }
 
   private guildState(roomKey: string): GuildRoomState {
@@ -582,6 +724,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       id: string;
       name: string;
       avatarUrl: string | null;
+      platform: VoiceClientPlatform;
     }> = [];
     const seen = new Set<string>();
     for (const s of sockets) {
@@ -593,6 +736,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           id: d.userId,
           name: d.userName ?? 'Member',
           avatarUrl: d.avatarUrl ?? null,
+          platform: d.platform ?? 'web',
         });
       }
       if (d.canModerate) moderatorIds.push(d.userId);
@@ -623,6 +767,15 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         if (typeof d?.producers?.values !== 'function') continue;
         const muted = this.isHostMuted(roomKey, d as VoiceSocketData);
         for (const producer of d.producers.values()) {
+          // Host mute is mic-only — keep screen/camera video and music playing.
+          if (producer.kind !== 'audio') continue;
+          const source =
+            producer.appData &&
+            typeof producer.appData === 'object' &&
+            'source' in producer.appData
+              ? String((producer.appData as { source?: unknown }).source ?? '')
+              : 'mic';
+          if (source !== 'mic') continue;
           if (muted && !producer.paused) await producer.pause();
           if (!muted && producer.paused) await producer.resume();
         }
@@ -666,7 +819,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
    */
   async listOccupants(
     roomKey: string,
-  ): Promise<Array<{ id: string; name: string; avatarUrl: string | null }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      platform: VoiceClientPlatform;
+    }>
+  > {
     if (!this.server) return [];
     try {
       const sockets = await this.server
@@ -677,6 +837,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         id: string;
         name: string;
         avatarUrl: string | null;
+        platform: VoiceClientPlatform;
       }> = [];
       for (const s of sockets) {
         const d = s.data as Partial<VoiceSocketData>;
@@ -686,6 +847,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           id: d.userId,
           name: d.userName ?? 'Member',
           avatarUrl: d.avatarUrl ?? null,
+          platform: d.platform ?? 'web',
         });
       }
       return members;
@@ -693,6 +855,26 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       this.logger.warn(`listOccupants failed: ${(err as Error).message}`);
       return [];
     }
+  }
+
+  private async platformByUser(
+    roomKey: string,
+  ): Promise<Map<string, VoiceClientPlatform>> {
+    const map = new Map<string, VoiceClientPlatform>();
+    if (!this.server) return map;
+    try {
+      const sockets = await this.server
+        .in(this.roomFor(roomKey))
+        .fetchSockets();
+      for (const s of sockets) {
+        const d = s.data as Partial<VoiceSocketData>;
+        if (!d?.userId) continue;
+        map.set(d.userId, d.platform ?? 'web');
+      }
+    } catch {
+      /* occupancy enrichment is best-effort */
+    }
+    return map;
   }
 
   private roomFor(orgId: string) {

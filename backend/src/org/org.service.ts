@@ -484,12 +484,14 @@ export class OrgService {
   }
 
   /**
-   * Platform-admin reject: mark REJECTED and block the requester's account.
+   * Platform-admin reject: mark REJECTED. Optionally also ban the requester
+   * (`ban: true`). Ban-only (request stays pending) is handled via the
+   * normal admin blockUser path from the client.
    */
   async rejectOrgCreationRequest(
     adminUserId: string,
     requestId: string,
-    reason?: string,
+    opts?: { reason?: string; ban?: boolean },
   ) {
     const request = await this.prisma.orgCreationRequest.findUnique({
       where: { id: requestId },
@@ -512,8 +514,12 @@ export class OrgService {
       );
     }
 
+    // Default ban when `ban` omitted — older clients always banned on reject.
+    // New UI sends ban: false for reject-only / ban: true for reject & ban.
+    const ban = opts?.ban !== false;
     const rejectReason =
-      reason?.trim() || 'Org creation request was rejected by an admin';
+      opts?.reason?.trim() ||
+      'Org creation request was rejected by an admin';
 
     await this.prisma.$transaction(async (tx) => {
       await tx.orgCreationRequest.update({
@@ -525,21 +531,23 @@ export class OrgService {
           rejectReason,
         },
       });
-      await tx.user.update({
-        where: { id: request.userId },
-        data: {
-          blockedAt: new Date(),
-          blockedReason: rejectReason,
-          tokenVersion: { increment: 1 },
-        },
-      });
+      if (ban) {
+        await tx.user.update({
+          where: { id: request.userId },
+          data: {
+            blockedAt: new Date(),
+            blockedReason: rejectReason,
+            tokenVersion: { increment: 1 },
+          },
+        });
+      }
     });
 
     return {
       id: request.id,
       status: OrgCreationRequestStatus.REJECTED,
       userId: request.userId,
-      blocked: true,
+      blocked: ban,
       rejectReason,
     };
   }

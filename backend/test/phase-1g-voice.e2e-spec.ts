@@ -522,16 +522,18 @@ describe('Phase 1G — Voice (self-hosted signaling) (e2e)', () => {
     }
 
     /**
-     * Occupancy, not /voice/config, on purpose: this test env runs the
-     * self-hosted mediasoup path, where getConfig rejects `direct` outright
-     * (1-on-1 needs LiveKit) *before* authorising anything. getOccupancy
-     * resolves the room first, so it is the one route that exercises the real
-     * permission + guild check against a real database here. The hosted
-     * token path itself is covered in voice.service.spec.ts.
+     * Self-hosted Contabo now serves direct the same as team/guild. Config
+     * and occupancy both re-resolve the pair + permissions against the DB.
      */
     function openDirectRoom(token: string, peerId: string) {
       return request(server)
         .get(`/voice/occupancy?room=direct&peer=${peerId}`)
+        .set('Authorization', `Bearer ${token}`);
+    }
+
+    function directConfig(token: string, peerId: string) {
+      return request(server)
+        .get(`/voice/config?room=direct&peer=${peerId}`)
         .set('Authorization', `Bearer ${token}`);
     }
 
@@ -550,6 +552,14 @@ describe('Phase 1G — Voice (self-hosted signaling) (e2e)', () => {
       ]);
 
       await openDirectRoom(owner.accessToken, mate.user.id).expect(200);
+      const cfg = await directConfig(owner.accessToken, mate.user.id).expect(
+        200,
+      );
+      expect(cfg.body).toMatchObject({
+        mode: 'self',
+        room: 'direct',
+        max: 2,
+      });
     });
 
     it('hides — and refuses — a holder in a different guild', async () => {

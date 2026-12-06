@@ -78,12 +78,19 @@ export class BlockUserDto {
   reason?: string;
 }
 
-/** Optional note shown on the blocked account after a rejected org create. */
+/**
+ * Reject a pending org-create. `ban: true` also blocks the requester;
+ * omit / false = reject only (they can still sign in and try again later).
+ */
 export class RejectOrgCreationDto {
   @IsOptional()
   @IsString()
   @MaxLength(200)
   reason?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  ban?: boolean;
 }
 
 export class ListOrgCreationQueryDto {
