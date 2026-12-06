@@ -152,16 +152,27 @@ fi
 log "Building backend image…"
 "${COMPOSE[@]}" build backend
 
-IMAGE_ID="$("${COMPOSE[@]}" images -q backend | head -n1)"
-[[ -n "$IMAGE_ID" ]] || die "Could not resolve backend image id"
-
 PROJECT="$(compose_project)"
 NETWORK="$(compose_network "$PROJECT")"
 UPLOADS="$(uploads_volume "$PROJECT")"
 [[ -n "$NETWORK" ]] || die "Could not resolve compose network"
 [[ -n "$UPLOADS" ]] || die "Could not resolve uploads volume"
 
-log "project=$PROJECT network=$NETWORK uploads=$UPLOADS image=$IMAGE_ID"
+# Use the Compose image *tag*, not `images -q` short IDs — under containerd /
+# BuildKit those truncated sha256 refs often fail with "No such image".
+IMAGE_REF="${PROJECT}-backend:latest"
+if ! docker image inspect "$IMAGE_REF" >/dev/null 2>&1; then
+  # Older compose naming / explicit image: line — ask the running service.
+  IMAGE_REF="$(
+    docker inspect -f '{{index .Config.Image}}' \
+      "$("${COMPOSE[@]}" ps -q backend)" 2>/dev/null || true
+  )"
+fi
+[[ -n "$IMAGE_REF" ]] || die "Could not resolve backend image tag"
+docker image inspect "$IMAGE_REF" >/dev/null 2>&1 \
+  || die "Image not found after build: $IMAGE_REF"
+
+log "project=$PROJECT network=$NETWORK uploads=$UPLOADS image=$IMAGE_REF"
 
 cleanup_standby
 
@@ -179,7 +190,7 @@ docker run -d \
   -e RUN_MIGRATIONS="$RUN_MIGRATIONS_VAL" \
   -p "127.0.0.1:${STANDY_PORT}:3000" \
   -v "${UPLOADS}:/app/uploads" \
-  "$IMAGE_ID" >/dev/null
+  "$IMAGE_REF" >/dev/null
 
 log "Waiting for standby ${HEALTH_PATH}…"
 if ! wait_health "http://127.0.0.1:${STANDY_PORT}${HEALTH_PATH}"; then
