@@ -332,8 +332,13 @@ export function SideDrawer({
             scrollIndicatorInsets={{ bottom: 8 }}
           >
             {resolvedSections.map((section, index) => {
-              const collapsible = !!section.collapsedByDefault;
-              const isExpanded = expanded[section.key] ?? !collapsible;
+              // Any labeled section can collapse — `collapsedByDefault` only
+              // sets the initial open state (Organization used to stay stuck
+              // open because collapsible was gated on collapsedByDefault).
+              const collapsible = !!section.label;
+              const isExpanded = collapsible
+                ? (expanded[section.key] ?? !section.collapsedByDefault)
+                : true;
               const unreadInSection = section.items.reduce(
                 (sum, item) => sum + (item.badge ?? 0),
                 0,
@@ -342,21 +347,10 @@ export function SideDrawer({
                 <View key={section.key} style={styles.section}>
                   {section.label ? (
                     <Pressable
-                      onPress={
-                        collapsible
-                          ? () => toggleSection(section.key)
-                          : undefined
-                      }
-                      disabled={!collapsible}
-                      accessibilityRole={collapsible ? 'button' : undefined}
-                      accessibilityState={
-                        collapsible ? { expanded: isExpanded } : undefined
-                      }
-                      accessibilityLabel={
-                        collapsible
-                          ? `${section.label} section`
-                          : undefined
-                      }
+                      onPress={() => toggleSection(section.key)}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
+                      accessibilityLabel={`${section.label} section`}
                       style={[
                         styles.sectionHeader,
                         (section.split || index > 0) && [

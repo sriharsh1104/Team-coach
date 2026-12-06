@@ -16,6 +16,7 @@ import { formatMessageTime, formatSenderLabel } from './messageFormat';
 import { PendingMediaOverlay } from './PendingMediaOverlay';
 import { PendingUpload } from './pendingUpload';
 import { VoiceNoteBubble } from './VoiceNoteBubble';
+import { PollMessageCard } from './PollMessageCard';
 
 type Props = {
   message: ChatMessage;
@@ -44,6 +45,7 @@ type Props = {
   onToggleReaction: (messageId: string, emoji: string) => void;
   onShowInfo: (messageId: string) => void;
   onAddMatch: (parsed: ParsedSummary) => void;
+  onVotePoll?: (optionId: string) => Promise<void>;
 };
 
 /**
@@ -76,6 +78,7 @@ function MessageBubbleInner({
   onToggleReaction,
   onShowInfo,
   onAddMatch,
+  onVotePoll,
 }: Props) {
   const isDeleted = !!(message.deleted || message.deletedAt);
   const mediaUri = isDeleted
@@ -313,14 +316,21 @@ function MessageBubbleInner({
                 <VoiceNoteBubble uri={mediaUri} isMine={isMine} />
               )
             ) : null}
-            {message.text ? (
+            {!isDeleted && message.poll && onVotePoll ? (
+              <PollMessageCard
+                poll={message.poll}
+                isMine={isMine}
+                onVote={onVotePoll}
+              />
+            ) : null}
+            {message.text && !message.poll ? (
               <MessageText
                 text={message.text}
                 knownIgns={knownIgns}
                 mine={isMine}
               />
             ) : null}
-            {!message.mediaType && message.text && !pending
+            {!message.mediaType && message.text && !message.poll && !pending
               ? (() => {
                   const url = chatApi.extractFirstUrl(message.text);
                   return url ? <LinkPreviewCard url={url} isMine={isMine} /> : null;

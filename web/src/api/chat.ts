@@ -162,6 +162,27 @@ export async function uploadChatMedia(
   return res.data;
 }
 
+export function createChatPoll(input: {
+  channelKey: string;
+  question: string;
+  options: string[];
+  allowMultipleAnswers?: boolean;
+}) {
+  return apiClient
+    .post<{ ok: boolean; message: ChatMessage }>('/chat/polls', input)
+    .then((res) => res.data);
+}
+
+export function voteChatPoll(optionId: string) {
+  return apiClient
+    .post<{
+      ok: boolean;
+      messageId: string;
+      poll: import('./types').ChatPoll | null;
+    }>('/chat/polls/vote', { optionId })
+    .then((res) => res.data);
+}
+
 export function connectChatSocket(token: string): Socket {
   return io(apiBaseUrl, {
     auth: { token },

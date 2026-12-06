@@ -162,6 +162,7 @@ model User {
   chatClears            ChatClear[]
   chatPins              ChatPin[]
   chatReminders         ChatReminder[]
+  chatPollVotes         ChatPollVote[]
   chatNicknamesGiven    ChatNickname[]      @relation("ChatNicknamesGiven")
   chatNicknamesReceived ChatNickname[]      @relation("ChatNicknamesReceived")
   scrimEvents           ScrimEvent[]
@@ -554,9 +555,47 @@ model ChatMessage {
   pins      ChatPin[]
   stars     ChatStar[]
   reactions ChatReaction[]
+  poll      ChatPoll?
 
   @@index([orgId, channelKey, createdAt])
   @@index([replyToId])
+}
+
+// WhatsApp-style poll attached 1:1 to a ChatMessage.
+model ChatPoll {
+  id                   String   @id @default(cuid())
+  messageId            String   @unique
+  question             String   @db.VarChar(200)
+  allowMultipleAnswers Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  message ChatMessage      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  options ChatPollOption[]
+}
+
+model ChatPollOption {
+  id        String @id @default(cuid())
+  pollId    String
+  text      String @db.VarChar(100)
+  sortOrder Int
+
+  poll  ChatPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes ChatPollVote[]
+
+  @@index([pollId])
+}
+
+model ChatPollVote {
+  id        String   @id @default(cuid())
+  optionId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  option ChatPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([optionId, userId])
+  @@index([userId])
 }
 
 // Personal alias for another org member — only the viewer sees it (DM title,

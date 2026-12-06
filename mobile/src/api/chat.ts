@@ -98,6 +98,30 @@ export function sendChatMessage(input: {
     .then((res) => res.data);
 }
 
+export function createChatPoll(input: {
+  channelKey: string;
+  question: string;
+  options: string[];
+  allowMultipleAnswers?: boolean;
+}) {
+  return apiClient
+    .post<{ ok: boolean; message: import('./types').ChatMessage }>(
+      '/chat/polls',
+      input,
+    )
+    .then((res) => res.data);
+}
+
+export function voteChatPoll(optionId: string) {
+  return apiClient
+    .post<{
+      ok: boolean;
+      messageId: string;
+      poll: import('./types').ChatPoll | null;
+    }>('/chat/polls/vote', { optionId })
+    .then((res) => res.data);
+}
+
 export function editMessage(id: string, text: string) {
   return apiClient
     .post<{ channelKey: string; message: ChatMessage }>('/chat/messages/edit', {

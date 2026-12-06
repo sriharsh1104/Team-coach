@@ -178,6 +178,21 @@ export interface GuildDetail {
   members: GuildMemberRow[];
 }
 
+export interface ChatPollOption {
+  id: string;
+  text: string;
+  voteCount: number;
+  votedByMe: boolean;
+}
+
+export interface ChatPoll {
+  id: string;
+  question: string;
+  allowMultipleAnswers: boolean;
+  totalVotes: number;
+  options: ChatPollOption[];
+}
+
 export interface ChatMessage {
   id: string;
   channelKey: string;
@@ -191,6 +206,7 @@ export interface ChatMessage {
   createdAt: string;
   deletedAt?: string | null;
   deleted?: boolean;
+  poll?: ChatPoll | null;
 }
 
 export interface ChatChannel {

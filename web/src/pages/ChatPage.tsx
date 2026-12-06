@@ -9,7 +9,7 @@ import {
 import { Socket } from 'socket.io-client';
 import * as chatApi from '../api/chat';
 import { TOKEN_STORAGE_KEY, resolveMediaUrl } from '../api/client';
-import { ChatChannel, ChatMessage, ChatTeammate } from '../api/types';
+import { ChatChannel, ChatMessage, ChatPoll, ChatTeammate } from '../api/types';
 import * as voiceApi from '../api/voice';
 import type { VoiceRoomKind } from '../api/voice';
 import { useAuth } from '../auth/AuthContext';
@@ -59,6 +59,59 @@ function formatMessageTime(iso: string | null | undefined): string {
   return `${h % 12 || 12}:${minutes} ${h >= 12 ? 'pm' : 'am'}`;
 }
 
+function PollCard({
+  poll,
+  onVote,
+}: {
+  poll: ChatPoll;
+  onVote: (optionId: string) => void;
+}) {
+  const hasVoted = poll.options.some((o) => o.votedByMe);
+  const total = Math.max(1, poll.totalVotes);
+  return (
+    <div className="chat-poll">
+      <strong className="chat-poll-q">{poll.question}</strong>
+      {poll.allowMultipleAnswers ? (
+        <p className="muted chat-poll-hint">Select one or more</p>
+      ) : null}
+      <div className="chat-poll-options">
+        {poll.options.map((opt) => {
+          const pct = hasVoted
+            ? Math.round((opt.voteCount / total) * 100)
+            : 0;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              className={`chat-poll-opt${opt.votedByMe ? ' is-voted' : ''}`}
+              onClick={() => onVote(opt.id)}
+            >
+              {hasVoted ? (
+                <span
+                  className="chat-poll-fill"
+                  style={{ width: `${pct}%` }}
+                  aria-hidden
+                />
+              ) : null}
+              <span className="chat-poll-opt-row">
+                <span className="chat-poll-opt-text">{opt.text}</span>
+                {hasVoted ? (
+                  <span className="chat-poll-pct">{pct}%</span>
+                ) : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted chat-poll-footer">
+        {poll.totalVotes === 0
+          ? 'No votes yet'
+          : `${poll.totalVotes} vote${poll.totalVotes === 1 ? '' : 's'}`}
+      </p>
+    </div>
+  );
+}
+
 export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' }) {
   const { user, org, guild } = useAuth();
   const canDirectVoice = !!user?.canDirectVoice;
@@ -90,6 +143,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [showAttach, setShowAttach] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState(['', '']);
+  const [pollMulti, setPollMulti] = useState(false);
+  const [pollBusy, setPollBusy] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -332,6 +390,24 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         void chatApi.markChatRead(activeKey);
         socket.emit('channel:read', { channelKey: activeKey });
       });
+      socket.on(
+        'poll:updated',
+        (payload: {
+          messageId?: string;
+          channelKey?: string;
+          poll?: ChatMessage['poll'];
+        }) => {
+          if (payload.channelKey && payload.channelKey !== activeKey) return;
+          if (!payload.messageId) return;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === payload.messageId
+                ? { ...m, poll: payload.poll ?? null }
+                : m,
+            ),
+          );
+        },
+      );
     })();
 
     return () => {
@@ -822,7 +898,24 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                             preload="metadata"
                           />
                         ) : null}
-                        <MessageBody text={m.text} knownIgns={knownIgns} />
+                        {m.poll ? (
+                          <PollCard
+                            poll={m.poll}
+                            onVote={(optionId) => {
+                              void chatApi.voteChatPoll(optionId).then((res) => {
+                                setMessages((prev) =>
+                                  prev.map((row) =>
+                                    row.id === res.messageId
+                                      ? { ...row, poll: res.poll }
+                                      : row,
+                                  ),
+                                );
+                              });
+                            }}
+                          />
+                        ) : (
+                          <MessageBody text={m.text} knownIgns={knownIgns} />
+                        )}
                         <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
                       </div>
                     );
@@ -881,6 +974,130 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                       </span>
                       {recording ? 'Stop voice' : 'Voice note'}
                     </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() => {
+                        setShowAttach(false);
+                        setPollOpen(true);
+                      }}
+                      disabled={uploadPct != null || recording}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        📊
+                      </span>
+                      Poll
+                    </button>
+                  </div>
+                ) : null}
+
+                {pollOpen ? (
+                  <div className="chat-poll-composer" role="dialog" aria-label="Create poll">
+                    <strong>Create poll</strong>
+                    <input
+                      className="input"
+                      value={pollQuestion}
+                      onChange={(e) => setPollQuestion(e.target.value)}
+                      placeholder="Ask a question"
+                      maxLength={200}
+                    />
+                    {pollOptions.map((opt, i) => (
+                      <div key={`po-${i}`} className="chat-poll-composer-row">
+                        <input
+                          className="input"
+                          value={opt}
+                          onChange={(e) => {
+                            const next = [...pollOptions];
+                            next[i] = e.target.value;
+                            setPollOptions(next);
+                          }}
+                          placeholder={`Option ${i + 1}`}
+                          maxLength={100}
+                        />
+                        {pollOptions.length > 2 ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() =>
+                              setPollOptions(
+                                pollOptions.filter((_, idx) => idx !== i),
+                              )
+                            }
+                          >
+                            Remove
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                    {pollOptions.length < 12 ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => setPollOptions([...pollOptions, ''])}
+                      >
+                        Add option
+                      </button>
+                    ) : null}
+                    <label className="chat-poll-multi">
+                      <input
+                        type="checkbox"
+                        checked={pollMulti}
+                        onChange={(e) => setPollMulti(e.target.checked)}
+                      />
+                      Allow multiple answers
+                    </label>
+                    <div className="chat-poll-composer-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          setPollOpen(false);
+                          setPollQuestion('');
+                          setPollOptions(['', '']);
+                          setPollMulti(false);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={
+                          pollBusy ||
+                          !pollQuestion.trim() ||
+                          pollOptions.map((o) => o.trim()).filter(Boolean)
+                            .length < 2
+                        }
+                        onClick={() => {
+                          if (!activeKey) return;
+                          setPollBusy(true);
+                          void chatApi
+                            .createChatPoll({
+                              channelKey: activeKey,
+                              question: pollQuestion.trim(),
+                              options: pollOptions
+                                .map((o) => o.trim())
+                                .filter(Boolean),
+                              allowMultipleAnswers: pollMulti,
+                            })
+                            .then((res) => {
+                              setMessages((prev) =>
+                                prev.some((m) => m.id === res.message.id)
+                                  ? prev
+                                  : [...prev, res.message],
+                              );
+                              setPollOpen(false);
+                              setPollQuestion('');
+                              setPollOptions(['', '']);
+                              setPollMulti(false);
+                            })
+                            .finally(() => setPollBusy(false));
+                        }}
+                      >
+                        {pollBusy ? 'Sending…' : 'Send poll'}
+                      </button>
+                    </div>
                   </div>
                 ) : null}
 

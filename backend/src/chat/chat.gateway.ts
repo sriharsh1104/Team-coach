@@ -71,6 +71,20 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     });
   }
 
+  /** Live vote totals after someone taps a poll option. */
+  broadcastPollUpdated(
+    orgId: string,
+    channelKey: string,
+    messageId: string,
+    poll: Record<string, unknown> | null,
+  ) {
+    this.server.to(this.roomFor(orgId, channelKey)).emit('poll:updated', {
+      messageId,
+      channelKey,
+      poll,
+    });
+  }
+
   /** Soft-delete for everyone — REST and socket paths share this emit. */
   broadcastMessagesDeleted(
     deleted: Array<{ id: string; channelKey: string; orgId: string }>,

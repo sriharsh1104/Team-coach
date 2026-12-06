@@ -41,6 +41,7 @@ import { ClearChatDto } from './dto/clear-chat.dto';
 import { UpdateChannelMetaDto } from './dto/update-channel-meta.dto';
 import { CreateReminderDto } from './dto/create-reminder.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { CreatePollDto, VotePollDto } from './dto/create-poll.dto';
 import { ChatReminderService } from './chat-reminder.service';
 import { LinkPreviewService } from './link-preview.service';
 
@@ -125,6 +126,46 @@ export class ChatController {
    * chat socket may not be connected yet. Same create + broadcast path as
    * the socket `message:send` handler.
    */
+  @UseGuards(JwtAuthGuard)
+  @Post('polls')
+  async createPoll(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: CreatePollDto,
+  ) {
+    const profile = await this.prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { name: true },
+    });
+    const { orgId, channelKey, message } = await this.chatService.createPoll(
+      user.userId,
+      profile?.name?.trim() || 'Someone',
+      {
+        channelKey: dto.channelKey,
+        question: dto.question,
+        options: dto.options,
+        allowMultipleAnswers: dto.allowMultipleAnswers,
+      },
+    );
+    this.chatGateway.broadcastNewMessage(orgId, channelKey, message);
+    return { ok: true as const, message };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('polls/vote')
+  async votePoll(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: VotePollDto,
+  ) {
+    const result = await this.chatService.votePoll(user.userId, dto.optionId);
+    this.chatGateway.broadcastPollUpdated(
+      result.orgId,
+      result.channelKey,
+      result.messageId,
+      result.poll,
+    );
+    return { ok: true as const, poll: result.poll, messageId: result.messageId };
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('messages')
   async sendMessage(

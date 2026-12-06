@@ -36,6 +36,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles } from '../shared';
 import { AttachMenu, AttachOption } from './AttachMenu';
+import { PollComposerModal } from './PollComposerModal';
 import { CameraPreviewModal } from './CameraPreviewModal';
 import { PointsCalculatorModal } from './PointsCalculatorModal';
 import { ParsedSummary, parsePointsSummary } from '../../data/pointsCalculator';
@@ -154,6 +155,7 @@ export function ChatScreen({
   const [showAttach, setShowAttach] = useState(false);
   const [voiceNoteActive, setVoiceNoteActive] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
   const [receipts, setReceipts] = useState<ReadReceipt[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryReceipt[]>([]);
   const [viewerMedia, setViewerMedia] = useState<{
@@ -562,6 +564,24 @@ export function ChatScreen({
         void chatApi.markChatRead(channelKey);
         socket.emit('channel:read', { channelKey });
       });
+      listen(
+        'poll:updated',
+        (payload: {
+          messageId?: string;
+          channelKey?: string;
+          poll?: ChatMessage['poll'];
+        }) => {
+          if (payload.channelKey && payload.channelKey !== channelKey) return;
+          if (!payload.messageId) return;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === payload.messageId
+                ? { ...m, poll: payload.poll ?? null }
+                : m,
+            ),
+          );
+        },
+      );
       listen(
         'message:deleted',
         (payload: { channelKey?: string; ids?: string[] }) => {
@@ -1798,6 +1818,10 @@ export function ChatScreen({
       setVoiceNoteActive(true);
       return;
     }
+    if (option === 'poll') {
+      setPollOpen(true);
+      return;
+    }
     if (option === 'points') {
       setPointsSeed(null);
       setPointsOpen(true);
@@ -2211,6 +2235,14 @@ export function ChatScreen({
             onToggleReaction={onToggleReaction}
             onShowInfo={setInfoMessageId}
             onAddMatch={onAddMatch}
+            onVotePoll={async (optionId) => {
+              const res = await chatApi.voteChatPoll(optionId);
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === res.messageId ? { ...m, poll: res.poll } : m,
+                ),
+              );
+            }}
           />
         )}
       />
@@ -2278,6 +2310,21 @@ export function ChatScreen({
         height={cropShot?.asset.height}
         onCancel={() => setCropShot(null)}
         onDone={onCropDone}
+      />
+      <PollComposerModal
+        visible={pollOpen}
+        onClose={() => setPollOpen(false)}
+        onSubmit={async (input) => {
+          const res = await chatApi.createChatPoll({
+            channelKey,
+            ...input,
+          });
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === res.message.id)) return prev;
+            return [...prev, res.message];
+          });
+          scrollToLatest(true);
+        }}
       />
       <ReminderComposer
         visible={reminderOpen}

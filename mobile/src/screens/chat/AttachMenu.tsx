@@ -16,7 +16,8 @@ export type AttachOption =
   | 'voiceNote'
   | 'reminder'
   | 'screenShare'
-  | 'points';
+  | 'points'
+  | 'poll';
 
 interface Props {
   onPickMedia: (option: AttachOption) => void;
@@ -119,6 +120,13 @@ export function AttachMenu({
       icon: 'camera-outline',
       tint: '#3498db',
       onPress: () => onPickMedia('camera'),
+    },
+    {
+      key: 'poll',
+      label: 'Poll',
+      icon: 'bar-chart-outline',
+      tint: '#1abc9c',
+      onPress: () => onPickMedia('poll'),
     },
     {
       key: 'voiceNote',

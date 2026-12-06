@@ -109,8 +109,12 @@ describe('OrgHomeScreen', () => {
     // Sub-items stay hidden until the section header is tapped.
     expect(screen.queryByText('Guild Roster')).toBeNull();
     expect(screen.queryByText(/^Roster$/)).toBeNull();
-    // Organization stays expanded so Org Links are visible.
+    // Organization starts expanded so Org Links are visible — but can collapse.
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
+    expect(screen.getByText('Org Settings')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Organization section'));
+    expect(screen.queryByText('Org Settings')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getByText('Org Settings')).toBeTruthy();
 
     fireEvent.press(screen.getByLabelText('Esports Arena section'));

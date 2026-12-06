@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 type Props = {
   id: string;
   label: string;
-  /** Match mobile: Arena/Guild start collapsed; Organization stays open. */
+  /** Match mobile: Arena/Guild start collapsed; Organization starts open. */
   collapsedByDefault?: boolean;
-  /** True when the current route lives under this section — auto-expand. */
+  /** True when the current route lives under this section — auto-expand once. */
   pathActive?: boolean;
   /** Top border like the old `.sidebar-split`. */
   split?: boolean;
@@ -15,6 +15,7 @@ type Props = {
 /**
  * Collapsible sidebar block — same idea as mobile SideDrawer sections.
  * Built with native `<details>` so keyboard / AT get a real disclosure.
+ * Manual collapse while on a section route is respected (not forced open).
  */
 export function SidebarSection({
   id,
@@ -25,9 +26,19 @@ export function SidebarSection({
   children,
 }: Props) {
   const [open, setOpen] = useState(() => !collapsedByDefault || pathActive);
+  /** User closed it while still on a route in this section — don't auto-reopen. */
+  const userCollapsedRef = useRef(false);
+  const wasPathActive = useRef(pathActive);
 
   useEffect(() => {
-    if (pathActive) setOpen(true);
+    if (pathActive && !wasPathActive.current) {
+      // Navigated into this section — expand unless they just collapsed it.
+      if (!userCollapsedRef.current) setOpen(true);
+    }
+    if (!pathActive) {
+      userCollapsedRef.current = false;
+    }
+    wasPathActive.current = pathActive;
   }, [pathActive]);
 
   return (
@@ -35,10 +46,17 @@ export function SidebarSection({
       className={`sidebar-section${split ? ' is-split' : ''}`}
       open={open}
       onToggle={(e) => {
-        setOpen((e.currentTarget as HTMLDetailsElement).open);
+        const next = (e.currentTarget as HTMLDetailsElement).open;
+        setOpen(next);
+        if (!next && pathActive) userCollapsedRef.current = true;
+        if (next) userCollapsedRef.current = false;
       }}
     >
-      <summary className="sidebar-section-summary" data-section={id}>
+      <summary
+        className="sidebar-section-summary"
+        data-section={id}
+        aria-label={`${label} section`}
+      >
         <span>{label}</span>
         <span className="sidebar-section-chevron" aria-hidden="true">
           ▾

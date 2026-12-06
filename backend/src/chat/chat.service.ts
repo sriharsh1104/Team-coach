@@ -700,6 +700,10 @@ export class ChatService {
       messages.map((m) => m.id),
       userId,
     );
+    const pollsByMessage = await this.loadPolls(
+      messages.map((m) => m.id),
+      userId,
+    );
     const nickByTarget = await this.loadNicknames(userId, orgId);
 
     const chronological = afterCreatedAt ? messages : messages.reverse();
@@ -725,6 +729,7 @@ export class ChatService {
           ),
           starred: starSet.has(m.id),
           pinned: pinSet.has(m.id),
+          poll: pollsByMessage.get(m.id) ?? null,
         };
       }),
       userId,
@@ -2354,4 +2359,199 @@ export class ChatService {
         : null,
     };
   }
+
+  // ── WhatsApp-style polls ──────────────────────────────────────────────
+
+  async createPoll(
+    userId: string,
+    senderName: string,
+    input: {
+      channelKey?: string;
+      question: string;
+      options: string[];
+      allowMultipleAnswers?: boolean;
+    },
+  ) {
+    const channelKey = input.channelKey?.trim() || ORG_CHANNEL;
+    const { orgId } = await this.resolveChannel(userId, channelKey);
+    const question = input.question.trim();
+    if (!question) throw new BadRequestException('Poll question is required');
+    if (question.length > 200) {
+      throw new BadRequestException('Poll question is too long');
+    }
+
+    const options = [
+      ...new Set(
+        input.options
+          .map((o) => o.trim())
+          .filter((o) => o.length > 0)
+          .map((o) => o.slice(0, 100)),
+      ),
+    ];
+    if (options.length < 2) {
+      throw new BadRequestException('Add at least 2 options');
+    }
+    if (options.length > 12) {
+      throw new BadRequestException('At most 12 options');
+    }
+
+    const allowMultipleAnswers = !!input.allowMultipleAnswers;
+
+    const message = await this.prisma.chatMessage.create({
+      data: {
+        orgId,
+        channelKey,
+        senderId: userId,
+        // Text = question so push previews / search still work.
+        text: question,
+        poll: {
+          create: {
+            question,
+            allowMultipleAnswers,
+            options: {
+              create: options.map((text, sortOrder) => ({ text, sortOrder })),
+            },
+          },
+        },
+      },
+    });
+
+    await this.markRead(userId, channelKey);
+
+    void this.notifyUnreadCounts(
+      orgId,
+      channelKey,
+      userId,
+      [],
+      `📊 ${question}`,
+      undefined,
+    ).catch((err) =>
+      this.logger.warn(`Poll push failed: ${(err as Error).message}`),
+    );
+
+    const senderMembership = await this.prisma.membership.findFirst({
+      where: { userId, orgId },
+    });
+    const polls = await this.loadPolls([message.id], userId);
+    const response = {
+      ...this.toResponse(message, senderName, senderMembership ?? undefined),
+      poll: polls.get(message.id) ?? null,
+    };
+
+    return { orgId, channelKey, message: response };
+  }
+
+  async votePoll(userId: string, optionId: string) {
+    const option = await this.prisma.chatPollOption.findUnique({
+      where: { id: optionId },
+      include: {
+        poll: {
+          include: {
+            message: {
+              select: {
+                id: true,
+                orgId: true,
+                channelKey: true,
+                deletedAt: true,
+              },
+            },
+            options: { select: { id: true } },
+          },
+        },
+      },
+    });
+    if (!option || option.poll.message.deletedAt) {
+      throw new BadRequestException('Poll option not found');
+    }
+    const { orgId, channelKey, id: messageId } = option.poll.message;
+    await this.resolveChannel(userId, channelKey);
+
+    const existing = await this.prisma.chatPollVote.findUnique({
+      where: {
+        optionId_userId: { optionId, userId },
+      },
+    });
+
+    if (existing) {
+      // Toggle off (WhatsApp: tap again to clear on multi, or change on single).
+      await this.prisma.chatPollVote.delete({ where: { id: existing.id } });
+    } else if (option.poll.allowMultipleAnswers) {
+      await this.prisma.chatPollVote.create({
+        data: { optionId, userId },
+      });
+    } else {
+      // Single-choice: replace any other vote on this poll.
+      const siblingIds = option.poll.options.map((o) => o.id);
+      await this.prisma.$transaction([
+        this.prisma.chatPollVote.deleteMany({
+          where: { userId, optionId: { in: siblingIds } },
+        }),
+        this.prisma.chatPollVote.create({
+          data: { optionId, userId },
+        }),
+      ]);
+    }
+
+    const polls = await this.loadPolls([messageId], userId);
+    return {
+      orgId,
+      channelKey,
+      messageId,
+      poll: polls.get(messageId) ?? null,
+    };
+  }
+
+  private async loadPolls(
+    messageIds: string[],
+    viewerId: string,
+  ): Promise<Map<string, ChatPollDto>> {
+    const map = new Map<string, ChatPollDto>();
+    if (messageIds.length === 0) return map;
+
+    const polls = await this.prisma.chatPoll.findMany({
+      where: { messageId: { in: messageIds } },
+      include: {
+        options: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            votes: { select: { userId: true } },
+          },
+        },
+      },
+    });
+
+    for (const poll of polls) {
+      let totalVotes = 0;
+      const options = poll.options.map((opt) => {
+        totalVotes += opt.votes.length;
+        return {
+          id: opt.id,
+          text: opt.text,
+          voteCount: opt.votes.length,
+          votedByMe: opt.votes.some((v) => v.userId === viewerId),
+        };
+      });
+      map.set(poll.messageId, {
+        id: poll.id,
+        question: poll.question,
+        allowMultipleAnswers: poll.allowMultipleAnswers,
+        totalVotes,
+        options,
+      });
+    }
+    return map;
+  }
 }
+
+export type ChatPollDto = {
+  id: string;
+  question: string;
+  allowMultipleAnswers: boolean;
+  totalVotes: number;
+  options: Array<{
+    id: string;
+    text: string;
+    voteCount: number;
+    votedByMe: boolean;
+  }>;
+};

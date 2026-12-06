@@ -105,6 +105,21 @@ export interface ChatReaction {
   reactedByMe: boolean;
 }
 
+export interface ChatPollOption {
+  id: string;
+  text: string;
+  voteCount: number;
+  votedByMe: boolean;
+}
+
+export interface ChatPoll {
+  id: string;
+  question: string;
+  allowMultipleAnswers: boolean;
+  totalVotes: number;
+  options: ChatPollOption[];
+}
+
 export interface ChatMessage {
   id: string;
   channelKey: string;
@@ -128,6 +143,8 @@ export interface ChatMessage {
   /** True when this message was created via forward — client shows a label. */
   forwarded?: boolean;
   reactions?: ChatReaction[];
+  /** WhatsApp-style poll attached to this message. */
+  poll?: ChatPoll | null;
   /** Echoed from message:send so the sender can swap out an optimistic row. */
   clientId?: string;
 }
