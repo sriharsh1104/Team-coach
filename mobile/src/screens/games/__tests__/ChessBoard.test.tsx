@@ -171,6 +171,7 @@ describe('ChessBoard', () => {
       legalMoves: [],
     });
     expect(screen.getByText(/You won — Checkmate/)).toBeTruthy();
+    expect(screen.getByText('You won')).toBeTruthy();
   });
 
   it('names a draw as a draw rather than a loss', () => {
@@ -181,5 +182,29 @@ describe('ChessBoard', () => {
       legalMoves: [],
     });
     expect(screen.getByText('Stalemate — draw')).toBeTruthy();
+    expect(screen.getByText('Draw')).toBeTruthy();
+  });
+
+  it('tells the losing side they lost, and offers a rematch', () => {
+    const onRematch = jest.fn();
+    render(
+      <ThemeProvider>
+        <ChessBoard
+          room={room({
+            phase: 'done',
+            winnerId: 'them',
+            endReason: 'checkmate',
+            legalMoves: [],
+          })}
+          meId="me"
+          busy={false}
+          onMove={jest.fn()}
+          onRematch={onRematch}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('You lost')).toBeTruthy();
+    fireEvent.press(screen.getByText('Play again'));
+    expect(onRematch).toHaveBeenCalled();
   });
 });

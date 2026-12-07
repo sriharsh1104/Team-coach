@@ -219,6 +219,7 @@ export function ChessBoard({
   subtitle,
   onModeChange,
   onLeave,
+  onRematch,
   onFallback,
   onMove,
 }: {
@@ -231,6 +232,8 @@ export function ChessBoard({
   /** Present only when the host screen lets the view be switched. */
   onModeChange?: (mode: '2d' | '3d') => void;
   onLeave?: () => void;
+  /** Shown on the result card once the match is over. */
+  onRematch?: () => void;
   onFallback?: () => void;
   onMove: (from: string, to: string, promotion?: ChessPromotion) => void;
 }) {
@@ -243,6 +246,12 @@ export function ChessBoard({
   } | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [resultDismissed, setResultDismissed] = useState(false);
+
+  // Rematch (or a fresh join) flips phase back to play — bring the result
+  // card back for the next ending.
+  useEffect(() => {
+    if (chess.phase === 'play') setResultDismissed(false);
+  }, [chess.phase]);
 
   const myTurn =
     chess.phase === 'play' &&
@@ -441,10 +450,13 @@ export function ChessBoard({
 
   const canSwitchView = !!onModeChange && supports3D();
   const showResult = chess.phase === 'done' && !resultDismissed;
+  const iAmPlaying = !!chess.yourColor;
   const resultTitle = chess.winnerId
     ? chess.winnerId === meId
-      ? 'Victory'
-      : 'Defeat'
+      ? 'You won'
+      : iAmPlaying
+        ? 'You lost'
+        : 'Game over'
     : 'Draw';
 
   return (
@@ -724,15 +736,30 @@ export function ChessBoard({
             </View>
             <Text style={styles.cardTitle}>{resultTitle}</Text>
             <Text style={styles.cardSub}>
-              {END_DETAIL[chess.endReason ?? ''] ?? 'The game is over.'}
+              {END_TEXT[chess.endReason ?? '']
+                ? `${END_TEXT[chess.endReason ?? '']}. ${END_DETAIL[chess.endReason ?? ''] ?? ''}`.trim()
+                : (END_DETAIL[chess.endReason ?? ''] ?? 'The game is over.')}
             </Text>
+            {onRematch ? (
+              <Pressable
+                style={styles.primaryBtn}
+                onPress={onRematch}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Play again"
+              >
+                <Text style={styles.primaryBtnText}>Play again</Text>
+              </Pressable>
+            ) : null}
             <Pressable
-              style={styles.primaryBtn}
+              style={onRematch ? styles.ghostBtn : styles.primaryBtn}
               onPress={() => setResultDismissed(true)}
               accessibilityRole="button"
               accessibilityLabel="Inspect the board"
             >
-              <Text style={styles.primaryBtnText}>Inspect Board</Text>
+              <Text style={onRematch ? styles.ghostBtnText : styles.primaryBtnText}>
+                Inspect Board
+              </Text>
             </Pressable>
             {onLeave ? (
               <Pressable

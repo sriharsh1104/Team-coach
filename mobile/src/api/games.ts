@@ -10,7 +10,8 @@ export type GameKind =
   | 'cut'
   | 'chess'
   | 'uno'
-  | 'race';
+  | 'race'
+  | 'colorstack';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;
@@ -74,6 +75,15 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 4,
     emoji: '🚢',
+  },
+  {
+    id: 'colorstack',
+    title: 'Color Stack',
+    tagline: 'Sort 7 colours into their own tubes — fastest wins',
+    players: '2–4 players',
+    minPlayers: 2,
+    maxPlayers: 4,
+    emoji: '🧪',
   },
 ];
 
@@ -366,6 +376,55 @@ export interface LudoState {
   version: number;
 }
 
+/* ---------------- Color Stack ---------------- */
+
+export const COLOR_STACK_COLORS = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+] as const;
+export type ColorStackColor = (typeof COLOR_STACK_COLORS)[number];
+
+export const COLOR_STACK_BALLS_PER_COLOR = 10;
+export const COLOR_STACK_TUBE_CAPACITY = COLOR_STACK_BALLS_PER_COLOR;
+export const COLOR_STACK_TUBE_COUNT = COLOR_STACK_COLORS.length + 2;
+
+export type ColorStackEndReason = 'sorted' | 'forfeit';
+
+export type ColorStackBoard = {
+  /** One array per tube, bottom of the stack first. */
+  tubes: ColorStackColor[][];
+  moves: number;
+  finishedAt: number | null;
+};
+
+/** Fully public — everyone's tubes are visible, same as Cut's board. */
+export type ColorStackPublicState = {
+  playerIds: string[];
+  boards: Record<string, ColorStackBoard>;
+  phase: 'play' | 'done';
+  winnerId: string | null;
+  endReason: ColorStackEndReason | null;
+  lastEvent: string | null;
+  moveSeq: number;
+  version: number;
+};
+
+/** What a tube's face colour renders as. Kept out of the engine on purpose. */
+export const colorStackHex: Record<ColorStackColor, string> = {
+  red: '#ef4444',
+  orange: '#f97316',
+  yellow: '#eab308',
+  green: '#22c55e',
+  blue: '#3b82f6',
+  purple: '#a855f7',
+  pink: '#ec4899',
+};
+
 export interface RoomPlayer {
   userId: string;
   name: string;
@@ -402,6 +461,7 @@ export interface RoomView {
   chess: ChessPublicState | null;
   uno: UnoPublicState | null;
   race: RacePublicState | null;
+  colorstack: ColorStackPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
 }

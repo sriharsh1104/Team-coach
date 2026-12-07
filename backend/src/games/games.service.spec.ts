@@ -249,6 +249,36 @@ describe('GamesService — several rooms at once', () => {
     expect(view.cut?.cut.a).toEqual([]);
     expect(() => games.cutDraw(room.id, 'c')).toThrow(/Not your turn/);
   });
+
+  it('Color Stack deals everyone the same board and lets them move with no turn order', () => {
+    const room = games.createRoom('org', p('a'), 'colorstack', 3);
+    games.joinRoom(room.id, 'org', p('b'));
+    games.joinRoom(room.id, 'org', p('c'));
+    games.startGame(room.id, 'a');
+
+    const forA = games.roomOf('a')?.colorstack;
+    expect(forA?.boards.a.tubes).toEqual(forA?.boards.b.tubes);
+    // Nobody waits a turn — b can move before a does.
+    const b0 = forA!.boards.b.tubes.findIndex((t) => t.length > 0);
+    const bEmpty = forA!.boards.b.tubes.findIndex((t) => t.length === 0);
+    expect(() => games.colorStackMove(room.id, 'b', b0, bEmpty)).not.toThrow();
+
+    // b's move never touches a's or c's boards.
+    const after = games.roomOf('a')?.colorstack;
+    expect(after?.boards.a.moves).toBe(0);
+    expect(after?.boards.c.moves).toBe(0);
+    expect(after?.boards.b.moves).toBe(1);
+  });
+
+  it('Color Stack: the last-standing player wins once everyone else forfeits', () => {
+    const room = games.createRoom('org', p('a'), 'colorstack');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    games.leaveRoom('a');
+    expect(games.roomOf('b')?.colorstack?.winnerId).toBe('b');
+    expect(games.roomOf('b')?.colorstack?.endReason).toBe('forfeit');
+  });
 });
 
 describe('GamesService — Road Rash (retired)', () => {
@@ -341,6 +371,33 @@ describe('GamesService — match history persistence', () => {
       expect.arrayContaining([
         { userId: 'a', orgId: 'org', game: 'CUT', won: false },
         { userId: 'b', orgId: 'org', game: 'CUT', won: true },
+      ]),
+    );
+  });
+
+  it('records a Color Stack win with its own end reason', () => {
+    const room = games.createRoom('org', p('a'), 'colorstack');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const live = (games as unknown as { rooms: Map<string, any> }).rooms.get(
+      room.id,
+    )!;
+    live.colorstack.phase = 'done';
+    live.colorstack.winnerId = 'a';
+    live.colorstack.endReason = 'sorted';
+    (games as unknown as { finish: (room: unknown) => void }).finish(live);
+
+    const { data } = prisma.gameMatch.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      game: 'COLORSTACK',
+      winnerId: 'a',
+      endReason: 'sorted',
+    });
+    expect(data.players.create).toEqual(
+      expect.arrayContaining([
+        { userId: 'a', orgId: 'org', game: 'COLORSTACK', won: true },
+        { userId: 'b', orgId: 'org', game: 'COLORSTACK', won: false },
       ]),
     );
   });

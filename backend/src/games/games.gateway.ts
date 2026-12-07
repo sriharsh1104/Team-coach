@@ -73,6 +73,7 @@ type Ack<T> = { ok: true; room: T } | { ok: false; error: string };
  *   boots:ready {roomId}
  *   boots:fire {roomId, target, targetId?} → RoomView   (targetId required with 3+ live opponents)
  *   cut:draw {roomId}               → RoomView
+ *   colorstack:move {roomId, from, to} → RoomView
  *   chess:move {roomId, from, to, promotion?} → RoomView
  *   uno:play {roomId, cardId, color?, callUno?} → RoomView
  *   uno:draw {roomId}               → RoomView
@@ -776,6 +777,21 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
   ) {
     return this.run(client, (data) =>
       this.games.cutDraw(this.roomIdOf(body, data), data.userId),
+    );
+  }
+
+  @SubscribeMessage('colorstack:move')
+  onColorStackMove(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; from?: number; to?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.colorStackMove(
+        this.roomIdOf(body, data),
+        data.userId,
+        body?.from,
+        body?.to,
+      ),
     );
   }
 

@@ -1053,6 +1053,7 @@ enum MiniGameKind {
   CHESS
   UNO
   RACE
+  COLORSTACK
 }
 
 // One finished mini-game match. Written once, from GamesService.finish(),

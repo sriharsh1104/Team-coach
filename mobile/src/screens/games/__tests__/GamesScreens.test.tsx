@@ -57,6 +57,7 @@ function api(overrides: Partial<ReturnType<typeof useGamesSocket>> = {}) {
     bootsReady: jest.fn(),
     bootsFire: jest.fn(),
     cutDraw: jest.fn(),
+    colorStackMove: jest.fn(),
     unoPlay: jest.fn(),
     unoDraw: jest.fn(),
     unoPass: jest.fn(),
@@ -88,6 +89,7 @@ function lobbyRoom(overrides: Partial<RoomView> = {}): RoomView {
     chess: null,
     uno: null,
     race: null,
+    colorstack: null,
     bootsFleet: null,
     deadline: null,
     ...overrides,
@@ -176,6 +178,18 @@ describe('GamesHubScreen', () => {
     expect(screen.queryByLabelText('5 players')).toBeNull();
     fireEvent.press(screen.getByLabelText('3 players'));
     await waitFor(() => expect(createRoom).toHaveBeenCalledWith('cut', 3));
+  });
+
+  it('Color Stack: asks for 2–4 players then creates the room', async () => {
+    const createRoom = jest
+      .fn()
+      .mockResolvedValue(lobbyRoom({ game: 'colorstack', title: 'Color Stack', maxPlayers: 4 }));
+    mockedSocket.mockReturnValue(api({ createRoom }));
+    render(<GamesHubScreen />);
+    fireEvent.press(screen.getByLabelText('Create Color Stack room'));
+    await screen.findByText('How many players?');
+    fireEvent.press(screen.getByLabelText('4 players'));
+    await waitFor(() => expect(createRoom).toHaveBeenCalledWith('colorstack', 4));
   });
 
   it('Live now: lists a watchable Chess match and starts watching it on tap', async () => {
@@ -300,6 +314,77 @@ describe('GameRoomScreen', () => {
     expect(screen.getByText('2 – 0')).toBeTruthy();
     fireEvent.press(screen.getByText('Play again'));
     await waitFor(() => expect(rematch).toHaveBeenCalledWith('r1'));
+  });
+
+  it('finished chess: keeps the board and announces the win with rematch', async () => {
+    mockRouteParams = { roomId: 'r1', game: 'chess' };
+    const rematch = jest.fn().mockResolvedValue(null);
+    const done = lobbyRoom({
+      game: 'chess',
+      title: 'Chess',
+      status: 'finished',
+      spectatable: true,
+      players: [
+        { userId: 'me', name: 'Me', avatarUrl: null, seat: 0, connected: true },
+        { userId: 'u2', name: 'Arjun', avatarUrl: null, seat: 1, connected: true },
+      ],
+      chess: {
+        playerIds: ['me', 'u2'],
+        board: Array(64).fill(null),
+        turn: 'b',
+        yourColor: 'w',
+        legalMoves: [],
+        inCheck: false,
+        phase: 'done',
+        winnerId: 'me',
+        endReason: 'checkmate',
+        lastMove: null,
+        history: [],
+        halfmoveClock: 0,
+        fullmove: 1,
+        captured: { w: [], b: [] },
+      },
+    });
+    mockedSocket.mockReturnValue(api({ joinRoom: jest.fn().mockResolvedValue(done), rematch }));
+    render(<GameRoomScreen />);
+    await screen.findByText('You won');
+    expect(screen.getAllByText(/Checkmate/).length).toBeGreaterThan(0);
+    fireEvent.press(screen.getByText('Play again'));
+    await waitFor(() => expect(rematch).toHaveBeenCalledWith('r1'));
+  });
+
+  it('finished chess draw: announces Draw, not a loss', async () => {
+    mockRouteParams = { roomId: 'r1', game: 'chess' };
+    const done = lobbyRoom({
+      game: 'chess',
+      title: 'Chess',
+      status: 'finished',
+      spectatable: true,
+      players: [
+        { userId: 'me', name: 'Me', avatarUrl: null, seat: 0, connected: true },
+        { userId: 'u2', name: 'Arjun', avatarUrl: null, seat: 1, connected: true },
+      ],
+      chess: {
+        playerIds: ['me', 'u2'],
+        board: Array(64).fill(null),
+        turn: 'b',
+        yourColor: 'w',
+        legalMoves: [],
+        inCheck: false,
+        phase: 'done',
+        winnerId: null,
+        endReason: 'stalemate',
+        lastMove: null,
+        history: [],
+        halfmoveClock: 0,
+        fullmove: 1,
+        captured: { w: [], b: [] },
+      },
+    });
+    mockedSocket.mockReturnValue(api({ joinRoom: jest.fn().mockResolvedValue(done) }));
+    render(<GameRoomScreen />);
+    await screen.findByText('Draw');
+    expect(screen.getAllByText(/Stalemate/).length).toBeGreaterThan(0);
   });
 
   it('playing Ludo: renders the board, only lets the current player roll', async () => {

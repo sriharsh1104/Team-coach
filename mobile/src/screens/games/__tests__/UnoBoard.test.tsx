@@ -140,7 +140,7 @@ describe('UnoBoard', () => {
 
   it('names the winner when the round is over', () => {
     renderBoard({ phase: 'done', winnerId: 'them', endReason: 'empty-hand', playable: [] });
-    expect(screen.getByText('Ria Won')).toBeTruthy();
+    expect(screen.getByText('You lost')).toBeTruthy();
     expect(screen.getByText('They emptied their hand first.')).toBeTruthy();
   });
 });

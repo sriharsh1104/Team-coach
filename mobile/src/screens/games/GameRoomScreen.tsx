@@ -35,6 +35,7 @@ import { LudoBoard, ludoColorHex } from './LudoBoard';
 import { prefer3DByDefault, supports3D } from '../../games/three/GameCanvas';
 import { RpsBoard } from './RpsBoard';
 import { CutBoard } from './CutBoard';
+import { ColorStackBoard } from './ColorStackBoard';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -224,7 +225,10 @@ export function GameRoomScreen() {
       (room.rps?.winnerId ??
         room.ludo?.winnerId ??
         room.boots?.winnerId ??
-        room.cut?.winnerId),
+        room.cut?.winnerId ??
+        room.chess?.winnerId ??
+        room.uno?.winnerId ??
+        room.colorstack?.winnerId),
   );
 
   const header = (
@@ -250,6 +254,7 @@ export function GameRoomScreen() {
       {room.status === 'playing' &&
       room.game !== 'boots' &&
       room.game !== 'cut' &&
+      room.game !== 'colorstack' &&
       supports3D() ? (
         <Pressable
           onPress={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
@@ -350,7 +355,9 @@ export function GameRoomScreen() {
       </Screen>
     );
   }
-  if (room.status === 'playing' && room.chess) {
+  // Keep the board up after the game ends so the Victory / Defeat / Draw
+  // card can announce the result over the final position (same pattern as Race).
+  if ((room.status === 'playing' || room.status === 'finished') && room.chess) {
     return (
       // Chess brings its own chrome — brand bar, player strips, move tape and
       // toolbar — so it replaces the generic room header rather than stacking
@@ -367,6 +374,11 @@ export function GameRoomScreen() {
           }`}
           onModeChange={setMode}
           onLeave={leave}
+          onRematch={
+            isSpectating
+              ? undefined
+              : () => void act(() => games.rematch(room.id))
+          }
           onFallback={() => setMode('2d')}
           onMove={(from, to, promotion) =>
             void act(() => games.chessMove(room.id, from, to, promotion))
@@ -399,10 +411,11 @@ export function GameRoomScreen() {
       </Screen>
     );
   }
-  if (room.status === 'playing' && room.uno) {
+  if ((room.status === 'playing' || room.status === 'finished') && room.uno) {
     return (
       // Like Chess, UNO brings its own full-screen chrome — the table has to
-      // own the height so the hand along the bottom is never clipped.
+      // own the height so the hand along the bottom is never clipped. Kept
+      // mounted after finish so the result card can announce the winner.
       <Screen>
         <UnoBoard
           room={room}
@@ -412,6 +425,11 @@ export function GameRoomScreen() {
             !games.connected ? ' · reconnecting…' : ''
           }`}
           onLeave={leave}
+          onRematch={
+            isSpectating
+              ? undefined
+              : () => void act(() => games.rematch(room.id))
+          }
           onPlay={(cardId, color) =>
             void act(() => games.unoPlay(room.id, cardId, color))
           }
@@ -432,6 +450,29 @@ export function GameRoomScreen() {
             meId={meId}
             busy={busy || isSpectating}
             onDraw={() => void act(() => games.cutDraw(room.id))}
+          />
+          <ReactionBar
+            onSend={(reaction) =>
+              void games.react(room.id, reaction).catch(() => undefined)
+            }
+          />
+        </ScrollView>
+        <ReactionOverlay floaters={floaters} />
+      </Screen>
+    );
+  }
+  if (room.status === 'playing' && room.colorstack) {
+    return (
+      <Screen>
+        {header}
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          <ColorStackBoard
+            room={room}
+            meId={meId}
+            busy={busy || isSpectating}
+            onMove={(from, to) =>
+              void act(() => games.colorStackMove(room.id, from, to))
+            }
           />
           <ReactionBar
             onSend={(reaction) =>
@@ -472,7 +513,13 @@ export function GameRoomScreen() {
           <View style={styles.resultCard}>
             <Text style={staticStyles.trophy}>🏆</Text>
             <Text style={styles.resultTitle}>
-              {winner ? (winner.userId === meId ? 'You won!' : `${winner.name} won`) : 'Game over'}
+              {winner
+                ? winner.userId === meId
+                  ? 'You won!'
+                  : `${winner.name} won`
+                : room.status === 'finished'
+                  ? 'Draw'
+                  : 'Game over'}
             </Text>
             {room.rps ? (
               <Text style={styles.resultSub}>

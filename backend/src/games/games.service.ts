@@ -80,6 +80,14 @@ import {
   raceSteer,
   raceTick,
 } from './engines/race.engine';
+import {
+  ColorStackPublicState,
+  ColorStackState,
+  colorStackForfeit,
+  colorStackMove,
+  colorStackPublicState,
+  createColorStackState,
+} from './engines/colorStack.engine';
 
 /**
  * Taunts players can throw at each other mid-game. A closed set on purpose:
@@ -90,7 +98,7 @@ export const GAME_REACTIONS = ['angry', 'loser', 'laughing', 'cool'] as const;
 export type GameReaction = (typeof GAME_REACTIONS)[number];
 
 export type GameKind =
-  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race';
+  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack';
 
 export const GAME_CATALOG: Record<
   GameKind,
@@ -122,6 +130,8 @@ export const GAME_CATALOG: Record<
     maxPlayers: 4,
     spectatable: true,
   },
+  // Every board is public — watching everyone else's tubes mid-sort is the race.
+  colorstack: { title: 'Color Stack', minPlayers: 2, maxPlayers: 4, spectatable: true },
 };
 
 /** Games that can no longer be started from the hub. */
@@ -136,6 +146,7 @@ const GAME_KIND_DB: Record<GameKind, MiniGameKind> = {
   chess: MiniGameKind.CHESS,
   uno: MiniGameKind.UNO,
   race: MiniGameKind.RACE,
+  colorstack: MiniGameKind.COLORSTACK,
 };
 
 export interface RoomPlayer {
@@ -172,6 +183,7 @@ interface Room {
   chess: ChessState | null;
   uno: UnoState | null;
   race: RaceState | null;
+  colorstack: ColorStackState | null;
   /** Host-chosen boot lengths for Boots (e.g. [5,3,2]). */
   bootsFleet: number[] | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -217,6 +229,8 @@ export interface RoomView {
    * `race:tick` instead.
    */
   race: RacePublicState | null;
+  /** Fully public — every player's tubes are visible, same as Cut's board. */
+  colorstack: ColorStackPublicState | null;
   /** Lobby preview of the Boots fleet sizes. */
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
@@ -356,6 +370,7 @@ export class GamesService {
       chess: null,
       uno: null,
       race: null,
+      colorstack: null,
       bootsFleet: game === 'boots' ? normalizeFleet(bootsFleet) : null,
       timer: null,
       matchPlayers: [],
@@ -417,6 +432,7 @@ export class GamesService {
       if (room.chess) chessForfeit(room.chess, userId);
       if (room.uno) unoForfeit(room.uno, userId);
       if (room.race) raceForfeit(room.race, userId);
+      if (room.colorstack) colorStackForfeit(room.colorstack, userId);
       if (
         room.rps?.phase === 'done' ||
         room.ludo?.phase === 'done' ||
@@ -424,7 +440,8 @@ export class GamesService {
         room.cut?.phase === 'done' ||
         room.chess?.phase === 'done' ||
         room.uno?.phase === 'done' ||
-        room.race?.phase === 'done'
+        room.race?.phase === 'done' ||
+        room.colorstack?.phase === 'done'
       ) {
         this.finish(room, 'forfeit');
         return;
@@ -557,6 +574,7 @@ export class GamesService {
       room.race = createRaceState(ids, names);
       this.startRaceLoop(room);
     }
+    if (room.game === 'colorstack') room.colorstack = createColorStackState(ids);
     room.status = 'playing';
     this.emit(room, { type: 'started' });
     this.onOrg(room.orgId);
@@ -579,6 +597,7 @@ export class GamesService {
     this.stopRaceLoop(room.id);
     room.uno = null;
     room.race = null;
+    room.colorstack = null;
     room.matchPlayers = [];
     room.status = 'lobby';
     this.deadlines.delete(room.id);
@@ -918,6 +937,28 @@ export class GamesService {
     return this.view(room, userId);
   }
 
+  // ─── Color Stack ──────────────────────────────────────────────────────
+
+  /**
+   * Move the top run of balls from one of your own tubes to another.
+   * Nobody waits a turn — every player races their own identical board.
+   */
+  colorStackMove(roomId: string, userId: string, from: unknown, to: unknown): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.colorstack || room.status !== 'playing')
+      throw new Error('No Color Stack match in progress');
+    if (typeof from !== 'number' || typeof to !== 'number') {
+      throw new Error('Pick two tubes on your own board');
+    }
+    const result = colorStackMove(room.colorstack, userId, from, to);
+    this.emit(room, {
+      type: 'colorstack:move',
+      payload: { userId, moved: result.moved, finished: result.finished },
+    });
+    if (room.colorstack.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
   // ─── RPS ──────────────────────────────────────────────────────────────
 
   rpsPick(roomId: string, userId: string, choice: unknown): RoomView {
@@ -1080,6 +1121,10 @@ export class GamesService {
       case 'race':
         // Retired — do not inflate leaderboards with Road Rash results.
         return;
+      case 'colorstack':
+        winnerId = room.colorstack?.winnerId ?? null;
+        endReason = room.colorstack?.endReason ?? null;
+        break;
       default:
         break;
     }
@@ -1178,6 +1223,7 @@ export class GamesService {
       chess: room.chess ? chessPublicState(room.chess, viewer) : null,
       uno: room.uno ? unoPublicState(room.uno, viewer) : null,
       race: room.race ? racePublicState(room.race) : null,
+      colorstack: room.colorstack ? colorStackPublicState(room.colorstack) : null,
       bootsFleet: room.bootsFleet ? [...room.bootsFleet] : null,
       deadline:
         room.ludo && room.ludo.phase !== 'done'

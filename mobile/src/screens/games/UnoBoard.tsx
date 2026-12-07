@@ -285,6 +285,7 @@ export function UnoBoard({
   busy,
   subtitle,
   onLeave,
+  onRematch,
   onPlay,
   onDraw,
   onPass,
@@ -295,6 +296,7 @@ export function UnoBoard({
   busy: boolean;
   subtitle?: string;
   onLeave?: () => void;
+  onRematch?: () => void;
   onPlay: (cardId: string, color?: UnoColor) => void;
   onDraw: () => void;
   onPass: () => void;
@@ -304,6 +306,10 @@ export function UnoBoard({
   const [wildFor, setWildFor] = useState<string | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [resultDismissed, setResultDismissed] = useState(false);
+
+  useEffect(() => {
+    if (uno.phase === 'play') setResultDismissed(false);
+  }, [uno.phase]);
 
   const nameOf = (id: string) =>
     room.players?.find((p) => p.userId === id)?.name?.trim() ||
@@ -757,22 +763,43 @@ export function UnoBoard({
               <Text style={styles.trophy}>🏆</Text>
             </View>
             <Text style={styles.resultTitle}>
-              {uno.winnerId === meId ? 'You Won!' : `${nameOf(uno.winnerId ?? '')} Won`}
+              {uno.winnerId === meId
+                ? 'You won'
+                : uno.winnerId
+                  ? uno.playerIds.includes(meId)
+                    ? 'You lost'
+                    : `${nameOf(uno.winnerId)} won`
+                  : 'Draw'}
             </Text>
             <Text style={styles.modalSub}>
               {uno.endReason === 'forfeit'
                 ? 'Everyone else left the table.'
                 : uno.winnerId === meId
                   ? 'You emptied your hand first.'
-                  : 'They emptied their hand first.'}
+                  : uno.winnerId
+                    ? 'They emptied their hand first.'
+                    : 'The round ended without a winner.'}
             </Text>
+            {onRematch ? (
+              <Pressable
+                onPress={onRematch}
+                disabled={busy}
+                style={styles.primaryBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Play again"
+              >
+                <Text style={styles.primaryBtnText}>Play again</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={() => setResultDismissed(true)}
-              style={styles.primaryBtn}
+              style={onRematch ? styles.ghostBtn : styles.primaryBtn}
               accessibilityRole="button"
               accessibilityLabel="Close"
             >
-              <Text style={styles.primaryBtnText}>Close</Text>
+              <Text style={onRematch ? styles.ghostBtnText : styles.primaryBtnText}>
+                Close
+              </Text>
             </Pressable>
           </View>
         </View>

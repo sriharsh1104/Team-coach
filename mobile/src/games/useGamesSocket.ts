@@ -178,6 +178,9 @@ export function useGamesSocket(listener: Listener) {
     ) => call<RoomView>('chess:move', { roomId, from, to, promotion }),
     /** Draw the shared card — the only move in Cut. */
     cutDraw: (roomId: string) => call<RoomView>('cut:draw', { roomId }),
+    /** Move the top run of balls from one of your own tubes to another. */
+    colorStackMove: (roomId: string, from: number, to: number) =>
+      call<RoomView>('colorstack:move', { roomId, from, to }),
     /** Play one card. `color` is required for a wild, `callUno` is the shout. */
     unoPlay: (
       roomId: string,

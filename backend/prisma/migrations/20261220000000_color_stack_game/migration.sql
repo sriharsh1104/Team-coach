@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "MiniGameKind" ADD VALUE 'COLORSTACK';

@@ -36,6 +36,7 @@ const SHORT_LABEL: Record<GameKind, string> = {
   chess: 'Chess',
   uno: 'UNO',
   race: 'Race',
+  colorstack: 'Color Stack',
 };
 
 type Filter = 'all' | GameKind;
