@@ -11,7 +11,8 @@ export type GameKind =
   | 'chess'
   | 'uno'
   | 'race'
-  | 'colorstack';
+  | 'colorstack'
+  | 'pool';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;
@@ -84,6 +85,15 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 4,
     emoji: '🧪',
+  },
+  {
+    id: 'pool',
+    title: '8-Ball Pool',
+    tagline: 'Aim and shoot — sink your group, then the 8-ball',
+    players: '2 players',
+    minPlayers: 2,
+    maxPlayers: 2,
+    emoji: '🎱',
   },
 ];
 
@@ -425,6 +435,79 @@ export const colorStackHex: Record<ColorStackColor, string> = {
   pink: '#ec4899',
 };
 
+/* ---------------- 8-Ball Pool ---------------- */
+
+export const POOL_TABLE_WIDTH = 200;
+export const POOL_TABLE_HEIGHT = 100;
+export const POOL_BALL_RADIUS = 2.5;
+export const POOL_POCKET_RADIUS = 6;
+
+/** Four corners, two centred on the long rails — mirrors the engine exactly. */
+export const POOL_POCKETS: { x: number; y: number }[] = [
+  { x: 0, y: 0 },
+  { x: POOL_TABLE_WIDTH / 2, y: 0 },
+  { x: POOL_TABLE_WIDTH, y: 0 },
+  { x: 0, y: POOL_TABLE_HEIGHT },
+  { x: POOL_TABLE_WIDTH / 2, y: POOL_TABLE_HEIGHT },
+  { x: POOL_TABLE_WIDTH, y: POOL_TABLE_HEIGHT },
+];
+
+export type PoolGroup = 'solids' | 'stripes';
+export type PoolPhase = 'break' | 'play' | 'done';
+export type PoolFoul = 'scratch' | 'no-contact' | 'wrong-ball-first' | null;
+export type PoolEndReason = 'eight-ball' | 'eight-early' | 'foul-eight' | 'forfeit' | null;
+
+/** `id` doubles as its index in `balls` — 0 is always the cue ball. */
+export type PoolBall = { id: number; x: number; y: number; potted: boolean };
+
+export type PoolShotResult = {
+  /** One entry per sampled instant; each is all 16 balls' positions, by id. */
+  frames: { x: number; y: number }[][];
+  potted: number[];
+  foul: PoolFoul;
+};
+
+/** Fully public — nothing is hidden on a pool table. */
+export type PoolPublicState = {
+  playerIds: [string, string];
+  balls: PoolBall[];
+  groups: Record<string, PoolGroup | null>;
+  turnIndex: 0 | 1;
+  phase: PoolPhase;
+  ballInHand: boolean;
+  openTable: boolean;
+  winnerId: string | null;
+  endReason: PoolEndReason;
+  lastShot: PoolShotResult | null;
+  lastEvent: string | null;
+  version: number;
+};
+
+export function poolBallGroup(id: number): PoolGroup | null {
+  if (id >= 1 && id <= 7) return 'solids';
+  if (id >= 9 && id <= 15) return 'stripes';
+  return null;
+}
+
+/** Billiard-standard face colour, by number (1 and 9 share yellow, etc). */
+export const POOL_BALL_HEX: Record<number, string> = {
+  1: '#eab308',
+  2: '#3b82f6',
+  3: '#ef4444',
+  4: '#7c3aed',
+  5: '#f97316',
+  6: '#16a34a',
+  7: '#7f1d1d',
+  8: '#111827',
+  9: '#eab308',
+  10: '#3b82f6',
+  11: '#ef4444',
+  12: '#7c3aed',
+  13: '#f97316',
+  14: '#16a34a',
+  15: '#7f1d1d',
+};
+
 export interface RoomPlayer {
   userId: string;
   name: string;
@@ -462,6 +545,7 @@ export interface RoomView {
   uno: UnoPublicState | null;
   race: RacePublicState | null;
   colorstack: ColorStackPublicState | null;
+  pool: PoolPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
 }

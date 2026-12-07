@@ -279,6 +279,30 @@ describe('GamesService — several rooms at once', () => {
     expect(games.roomOf('b')?.colorstack?.winnerId).toBe('b');
     expect(games.roomOf('b')?.colorstack?.endReason).toBe('forfeit');
   });
+
+  it('Pool racks the table, seats a to break, and refuses a shot out of turn', () => {
+    const room = games.createRoom('org', p('a'), 'pool');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const forA = games.roomOf('a')?.pool;
+    expect(forA?.balls).toHaveLength(16);
+    expect(forA?.phase).toBe('break');
+    expect(() => games.poolShoot(room.id, 'b', 0, 0.5)).toThrow(/Not your turn/);
+
+    const result = games.poolShoot(room.id, 'a', 0, 0.6);
+    expect(result.pool?.lastShot).toBeTruthy();
+  });
+
+  it('Pool: forfeiting hands the win to the other player', () => {
+    const room = games.createRoom('org', p('a'), 'pool');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    games.leaveRoom('a');
+    expect(games.roomOf('b')?.pool?.winnerId).toBe('b');
+    expect(games.roomOf('b')?.pool?.endReason).toBe('forfeit');
+  });
 });
 
 describe('GamesService — Road Rash (retired)', () => {
@@ -398,6 +422,33 @@ describe('GamesService — match history persistence', () => {
       expect.arrayContaining([
         { userId: 'a', orgId: 'org', game: 'COLORSTACK', won: true },
         { userId: 'b', orgId: 'org', game: 'COLORSTACK', won: false },
+      ]),
+    );
+  });
+
+  it('records a Pool win with its own end reason', () => {
+    const room = games.createRoom('org', p('a'), 'pool');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const live = (games as unknown as { rooms: Map<string, any> }).rooms.get(
+      room.id,
+    )!;
+    live.pool.phase = 'done';
+    live.pool.winnerId = 'a';
+    live.pool.endReason = 'eight-ball';
+    (games as unknown as { finish: (room: unknown) => void }).finish(live);
+
+    const { data } = prisma.gameMatch.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      game: 'POOL',
+      winnerId: 'a',
+      endReason: 'eight-ball',
+    });
+    expect(data.players.create).toEqual(
+      expect.arrayContaining([
+        { userId: 'a', orgId: 'org', game: 'POOL', won: true },
+        { userId: 'b', orgId: 'org', game: 'POOL', won: false },
       ]),
     );
   });

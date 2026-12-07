@@ -36,6 +36,7 @@ import { prefer3DByDefault, supports3D } from '../../games/three/GameCanvas';
 import { RpsBoard } from './RpsBoard';
 import { CutBoard } from './CutBoard';
 import { ColorStackBoard } from './ColorStackBoard';
+import { PoolBoard } from './PoolBoard';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -228,7 +229,8 @@ export function GameRoomScreen() {
         room.cut?.winnerId ??
         room.chess?.winnerId ??
         room.uno?.winnerId ??
-        room.colorstack?.winnerId),
+        room.colorstack?.winnerId ??
+        room.pool?.winnerId),
   );
 
   const header = (
@@ -255,6 +257,7 @@ export function GameRoomScreen() {
       room.game !== 'boots' &&
       room.game !== 'cut' &&
       room.game !== 'colorstack' &&
+      room.game !== 'pool' &&
       supports3D() ? (
         <Pressable
           onPress={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
@@ -472,6 +475,31 @@ export function GameRoomScreen() {
             busy={busy || isSpectating}
             onMove={(from, to) =>
               void act(() => games.colorStackMove(room.id, from, to))
+            }
+          />
+          <ReactionBar
+            onSend={(reaction) =>
+              void games.react(room.id, reaction).catch(() => undefined)
+            }
+          />
+        </ScrollView>
+        <ReactionOverlay floaters={floaters} />
+      </Screen>
+    );
+  }
+  // Kept mounted after the game ends so the winner announces over the final
+  // table position, same reasoning as Chess/UNO/Race.
+  if ((room.status === 'playing' || room.status === 'finished') && room.pool) {
+    return (
+      <Screen>
+        {header}
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          <PoolBoard
+            room={room}
+            meId={meId}
+            busy={busy || isSpectating}
+            onShoot={(angle, power, cueBallPos) =>
+              void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
             }
           />
           <ReactionBar

@@ -181,6 +181,9 @@ export function useGamesSocket(listener: Listener) {
     /** Move the top run of balls from one of your own tubes to another. */
     colorStackMove: (roomId: string, from: number, to: number) =>
       call<RoomView>('colorstack:move', { roomId, from, to }),
+    /** Take a shot. `cueBallPos` is required exactly when it's ball-in-hand. */
+    poolShoot: (roomId: string, angle: number, power: number, cueBallPos?: { x: number; y: number }) =>
+      call<RoomView>('pool:shoot', { roomId, angle, power, cueBallPos }),
     /** Play one card. `color` is required for a wild, `callUno` is the shout. */
     unoPlay: (
       roomId: string,

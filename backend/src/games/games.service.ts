@@ -88,6 +88,14 @@ import {
   colorStackPublicState,
   createColorStackState,
 } from './engines/colorStack.engine';
+import {
+  PoolPublicState,
+  PoolState,
+  createPoolState,
+  poolForfeit,
+  poolPublicState,
+  poolShoot,
+} from './engines/pool.engine';
 
 /**
  * Taunts players can throw at each other mid-game. A closed set on purpose:
@@ -98,7 +106,7 @@ export const GAME_REACTIONS = ['angry', 'loser', 'laughing', 'cool'] as const;
 export type GameReaction = (typeof GAME_REACTIONS)[number];
 
 export type GameKind =
-  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack';
+  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack' | 'pool';
 
 export const GAME_CATALOG: Record<
   GameKind,
@@ -132,6 +140,7 @@ export const GAME_CATALOG: Record<
   },
   // Every board is public — watching everyone else's tubes mid-sort is the race.
   colorstack: { title: 'Color Stack', minPlayers: 2, maxPlayers: 4, spectatable: true },
+  pool: { title: '8-Ball Pool', minPlayers: 2, maxPlayers: 2, spectatable: true },
 };
 
 /** Games that can no longer be started from the hub. */
@@ -147,6 +156,7 @@ const GAME_KIND_DB: Record<GameKind, MiniGameKind> = {
   uno: MiniGameKind.UNO,
   race: MiniGameKind.RACE,
   colorstack: MiniGameKind.COLORSTACK,
+  pool: MiniGameKind.POOL,
 };
 
 export interface RoomPlayer {
@@ -184,6 +194,7 @@ interface Room {
   uno: UnoState | null;
   race: RaceState | null;
   colorstack: ColorStackState | null;
+  pool: PoolState | null;
   /** Host-chosen boot lengths for Boots (e.g. [5,3,2]). */
   bootsFleet: number[] | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -231,6 +242,8 @@ export interface RoomView {
   race: RacePublicState | null;
   /** Fully public — every player's tubes are visible, same as Cut's board. */
   colorstack: ColorStackPublicState | null;
+  /** Fully public — nothing is hidden on a pool table. */
+  pool: PoolPublicState | null;
   /** Lobby preview of the Boots fleet sizes. */
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
@@ -371,6 +384,7 @@ export class GamesService {
       uno: null,
       race: null,
       colorstack: null,
+      pool: null,
       bootsFleet: game === 'boots' ? normalizeFleet(bootsFleet) : null,
       timer: null,
       matchPlayers: [],
@@ -433,6 +447,7 @@ export class GamesService {
       if (room.uno) unoForfeit(room.uno, userId);
       if (room.race) raceForfeit(room.race, userId);
       if (room.colorstack) colorStackForfeit(room.colorstack, userId);
+      if (room.pool) poolForfeit(room.pool, userId);
       if (
         room.rps?.phase === 'done' ||
         room.ludo?.phase === 'done' ||
@@ -441,7 +456,8 @@ export class GamesService {
         room.chess?.phase === 'done' ||
         room.uno?.phase === 'done' ||
         room.race?.phase === 'done' ||
-        room.colorstack?.phase === 'done'
+        room.colorstack?.phase === 'done' ||
+        room.pool?.phase === 'done'
       ) {
         this.finish(room, 'forfeit');
         return;
@@ -575,6 +591,7 @@ export class GamesService {
       this.startRaceLoop(room);
     }
     if (room.game === 'colorstack') room.colorstack = createColorStackState(ids);
+    if (room.game === 'pool') room.pool = createPoolState([ids[0], ids[1]]);
     room.status = 'playing';
     this.emit(room, { type: 'started' });
     this.onOrg(room.orgId);
@@ -598,6 +615,7 @@ export class GamesService {
     room.uno = null;
     room.race = null;
     room.colorstack = null;
+    room.pool = null;
     room.matchPlayers = [];
     room.status = 'lobby';
     this.deadlines.delete(room.id);
@@ -959,6 +977,42 @@ export class GamesService {
     return this.view(room, userId);
   }
 
+  // ─── Pool ─────────────────────────────────────────────────────────────
+
+  /**
+   * Take a shot. The whole result — every bounce, every ball that drops —
+   * is resolved synchronously here; there is no live table to keep ticking.
+   * `cueBallPos` is required exactly when it's your turn with ball in hand.
+   */
+  poolShoot(
+    roomId: string,
+    userId: string,
+    angle: unknown,
+    power: unknown,
+    cueBallPos?: unknown,
+  ): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.pool || room.status !== 'playing')
+      throw new Error('No Pool match in progress');
+    if (typeof angle !== 'number' || typeof power !== 'number') {
+      throw new Error('Aim and power are required');
+    }
+    const spot =
+      cueBallPos &&
+      typeof cueBallPos === 'object' &&
+      typeof (cueBallPos as { x?: unknown }).x === 'number' &&
+      typeof (cueBallPos as { y?: unknown }).y === 'number'
+        ? (cueBallPos as { x: number; y: number })
+        : undefined;
+    const result = poolShoot(room.pool, userId, angle, power, spot);
+    this.emit(room, {
+      type: 'pool:shoot',
+      payload: { userId, potted: result.potted, foul: result.foul },
+    });
+    if (room.pool.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
   // ─── RPS ──────────────────────────────────────────────────────────────
 
   rpsPick(roomId: string, userId: string, choice: unknown): RoomView {
@@ -1125,6 +1179,10 @@ export class GamesService {
         winnerId = room.colorstack?.winnerId ?? null;
         endReason = room.colorstack?.endReason ?? null;
         break;
+      case 'pool':
+        winnerId = room.pool?.winnerId ?? null;
+        endReason = room.pool?.endReason ?? null;
+        break;
       default:
         break;
     }
@@ -1224,6 +1282,7 @@ export class GamesService {
       uno: room.uno ? unoPublicState(room.uno, viewer) : null,
       race: room.race ? racePublicState(room.race) : null,
       colorstack: room.colorstack ? colorStackPublicState(room.colorstack) : null,
+      pool: room.pool ? poolPublicState(room.pool) : null,
       bootsFleet: room.bootsFleet ? [...room.bootsFleet] : null,
       deadline:
         room.ludo && room.ludo.phase !== 'done'

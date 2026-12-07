@@ -1054,6 +1054,7 @@ enum MiniGameKind {
   UNO
   RACE
   COLORSTACK
+  POOL
 }
 
 // One finished mini-game match. Written once, from GamesService.finish(),

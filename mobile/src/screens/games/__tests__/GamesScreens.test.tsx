@@ -58,6 +58,7 @@ function api(overrides: Partial<ReturnType<typeof useGamesSocket>> = {}) {
     bootsFire: jest.fn(),
     cutDraw: jest.fn(),
     colorStackMove: jest.fn(),
+    poolShoot: jest.fn(),
     unoPlay: jest.fn(),
     unoDraw: jest.fn(),
     unoPass: jest.fn(),
@@ -90,6 +91,7 @@ function lobbyRoom(overrides: Partial<RoomView> = {}): RoomView {
     uno: null,
     race: null,
     colorstack: null,
+    pool: null,
     bootsFleet: null,
     deadline: null,
     ...overrides,
@@ -190,6 +192,16 @@ describe('GamesHubScreen', () => {
     await screen.findByText('How many players?');
     fireEvent.press(screen.getByLabelText('4 players'));
     await waitFor(() => expect(createRoom).toHaveBeenCalledWith('colorstack', 4));
+  });
+
+  it('8-Ball Pool: creates the room straight away (fixed 2-player game)', async () => {
+    const createRoom = jest
+      .fn()
+      .mockResolvedValue(lobbyRoom({ game: 'pool', title: '8-Ball Pool', maxPlayers: 2 }));
+    mockedSocket.mockReturnValue(api({ createRoom }));
+    render(<GamesHubScreen />);
+    fireEvent.press(screen.getByLabelText('Create 8-Ball Pool room'));
+    await waitFor(() => expect(createRoom).toHaveBeenCalledWith('pool', 2));
   });
 
   it('Live now: lists a watchable Chess match and starts watching it on tap', async () => {
