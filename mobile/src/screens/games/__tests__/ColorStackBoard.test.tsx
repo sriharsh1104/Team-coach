@@ -1,13 +1,13 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ColorStackBoard } from '../ColorStackBoard';
-import { ColorStackPublicState, RoomView } from '../../../api/games';
+import { ColorStackColor, ColorStackPublicState, RoomView } from '../../../api/games';
 import { ThemeProvider } from '../../../theme/ThemeContext';
 
 /** A tiny 2-tube-per-colour board, just enough to exercise the move rules. */
-function board(tubes: (string | null)[][]) {
+function board(tubes: (ColorStackColor | null)[][]) {
   return {
-    tubes: tubes.map((t) => t.filter((c): c is string => c !== null)),
+    tubes: tubes.map((t) => t.filter((c): c is ColorStackColor => c !== null)),
     moves: 0,
     finishedAt: null as number | null,
   };
@@ -48,6 +48,24 @@ function renderBoard(over: Partial<ColorStackPublicState> = {}, busy = false) {
   return onMove;
 }
 
+/**
+ * The board is driven by the raw gesture-responder props (no PanResponder,
+ * no onPress) so it can tell a tap from a drag using only this touch's own
+ * coordinates. A "tap" here is a grant and a release with no movement in
+ * between — exactly what tapping a tube on screen produces.
+ */
+function tap(el: unknown) {
+  fireEvent(el, 'responderGrant', { nativeEvent: { pageX: 10, pageY: 10 } });
+  fireEvent(el, 'responderRelease', { nativeEvent: { pageX: 10, pageY: 10 } });
+}
+
+/** A drag: a grant, then movement well past the tap threshold, then release. */
+function dragPast(el: unknown) {
+  fireEvent(el, 'responderGrant', { nativeEvent: { pageX: 10, pageY: 10 } });
+  fireEvent(el, 'responderMove', { nativeEvent: { pageX: 80, pageY: 80 } });
+  fireEvent(el, 'responderRelease', { nativeEvent: { pageX: 80, pageY: 80 } });
+}
+
 describe('ColorStackBoard', () => {
   it('shows your own tubes and every other player as a read-only board', () => {
     renderBoard();
@@ -59,36 +77,48 @@ describe('ColorStackBoard', () => {
     const onMove = renderBoard();
     const tubes = screen.getAllByLabelText(/Tube with|Empty tube/);
     // Tubes 0-3 belong to "You" (rendered first); tap tube 0 (red) then tube 2 (empty).
-    fireEvent.press(tubes[0]);
-    fireEvent.press(tubes[2]);
+    tap(tubes[0]);
+    tap(tubes[2]);
     expect(onMove).toHaveBeenCalledWith(0, 2);
   });
 
   it('tapping the same tube twice deselects it instead of moving', () => {
     const onMove = renderBoard();
     const tubes = screen.getAllByLabelText(/Tube with|Empty tube/);
-    fireEvent.press(tubes[0]);
-    fireEvent.press(tubes[0]);
+    tap(tubes[0]);
+    tap(tubes[0]);
     expect(onMove).not.toHaveBeenCalled();
   });
 
   it('will not pick up an empty tube as the source', () => {
     const onMove = renderBoard();
     const tubes = screen.getAllByLabelText(/Tube with|Empty tube/);
-    fireEvent.press(tubes[2]); // empty — nothing to pick up
-    fireEvent.press(tubes[0]);
+    tap(tubes[2]); // empty — nothing to pick up
+    tap(tubes[0]);
     // Tapping tube 0 after an empty tap is still a fresh "pick up", not a move.
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it('will not move while a move is in flight, or once your board is sorted', () => {
+  it('a real drag past the tap threshold does not fall back to tap-selection', () => {
+    const onMove = renderBoard();
+    const tubes = screen.getAllByLabelText(/Tube with|Empty tube/);
+    dragPast(tubes[0]);
+    // Picking the tube back up afterwards proves the drag never "selected"
+    // it the way a tap would — a second tap still starts a fresh pick-up.
+    tap(tubes[0]);
+    tap(tubes[2]);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenCalledWith(0, 2);
+  });
+
+  it('will not interact at all while a move is in flight, or once your board is sorted', () => {
     const onMove = renderBoard(
       { boards: { me: { ...board([['red', 'red'], [], [], []]), finishedAt: 3 }, them: board([]) } },
       false,
     );
     const tubes = screen.getAllByLabelText(/Tube with|Empty tube/);
-    fireEvent.press(tubes[0]);
-    fireEvent.press(tubes[1]);
+    tap(tubes[0]);
+    tap(tubes[1]);
     expect(onMove).not.toHaveBeenCalled();
   });
 
