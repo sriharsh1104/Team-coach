@@ -184,6 +184,9 @@ export function useGamesSocket(listener: Listener) {
     /** Take a shot. `cueBallPos` is required exactly when it's ball-in-hand. */
     poolShoot: (roomId: string, angle: number, power: number, cueBallPos?: { x: number; y: number }) =>
       call<RoomView>('pool:shoot', { roomId, angle, power, cueBallPos }),
+    /** Flick the striker — nobody owns a colour, so no cue-ball-style placement. */
+    carromStrike: (roomId: string, angle: number, power: number) =>
+      call<RoomView>('carrom:strike', { roomId, angle, power }),
     /** Play one card. `color` is required for a wild, `callUno` is the shout. */
     unoPlay: (
       roomId: string,

@@ -75,6 +75,7 @@ type Ack<T> = { ok: true; room: T } | { ok: false; error: string };
  *   cut:draw {roomId}               → RoomView
  *   colorstack:move {roomId, from, to} → RoomView
  *   pool:shoot {roomId, angle, power, cueBallPos?} → RoomView
+ *   carrom:strike {roomId, angle, power}           → RoomView
  *   chess:move {roomId, from, to, promotion?} → RoomView
  *   uno:play {roomId, cardId, color?, callUno?} → RoomView
  *   uno:draw {roomId}               → RoomView
@@ -814,6 +815,21 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
         body?.angle,
         body?.power,
         body?.cueBallPos,
+      ),
+    );
+  }
+
+  @SubscribeMessage('carrom:strike')
+  onCarromStrike(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; angle?: number; power?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.carromStrike(
+        this.roomIdOf(body, data),
+        data.userId,
+        body?.angle,
+        body?.power,
       ),
     );
   }

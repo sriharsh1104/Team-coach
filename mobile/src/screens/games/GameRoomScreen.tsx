@@ -37,6 +37,7 @@ import { RpsBoard } from './RpsBoard';
 import { CutBoard } from './CutBoard';
 import { ColorStackBoard } from './ColorStackBoard';
 import { PoolBoard } from './PoolBoard';
+import { CarromBoard } from './CarromBoard';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -230,7 +231,8 @@ export function GameRoomScreen() {
         room.chess?.winnerId ??
         room.uno?.winnerId ??
         room.colorstack?.winnerId ??
-        room.pool?.winnerId),
+        room.pool?.winnerId ??
+        room.carrom?.winnerId),
   );
 
   const header = (
@@ -258,6 +260,7 @@ export function GameRoomScreen() {
       room.game !== 'cut' &&
       room.game !== 'colorstack' &&
       room.game !== 'pool' &&
+      room.game !== 'carrom' &&
       supports3D() ? (
         <Pressable
           onPress={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
@@ -500,6 +503,29 @@ export function GameRoomScreen() {
             busy={busy || isSpectating}
             onShoot={(angle, power, cueBallPos) =>
               void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
+            }
+          />
+          <ReactionBar
+            onSend={(reaction) =>
+              void games.react(room.id, reaction).catch(() => undefined)
+            }
+          />
+        </ScrollView>
+        <ReactionOverlay floaters={floaters} />
+      </Screen>
+    );
+  }
+  if ((room.status === 'playing' || room.status === 'finished') && room.carrom) {
+    return (
+      <Screen>
+        {header}
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          <CarromBoard
+            room={room}
+            meId={meId}
+            busy={busy || isSpectating}
+            onStrike={(angle, power) =>
+              void act(() => games.carromStrike(room.id, angle, power))
             }
           />
           <ReactionBar

@@ -97,7 +97,7 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText('Embedded Team Chat')).toBeTruthy();
   });
 
-  it('opens the owner sidebar with Arena/Guild collapsed; Organization open', async () => {
+  it('opens the owner sidebar with every section collapsed by default', async () => {
     render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
     await screen.findByText('Alpha Squad');
 
@@ -105,17 +105,20 @@ describe('OrgHomeScreen', () => {
 
     expect(screen.getByText('Sacred Esports')).toBeTruthy();
     expect(screen.getByText('Esports Arena')).toBeTruthy();
+    expect(screen.getByText('Organization')).toBeTruthy();
     expect(screen.getByText('Guild')).toBeTruthy();
-    // Sub-items stay hidden until the section header is tapped.
+    // Sub-items stay hidden until the section header is tapped — Organization
+    // included, same as every other collapsible section.
     expect(screen.queryByText('Guild Roster')).toBeNull();
     expect(screen.queryByText(/^Roster$/)).toBeNull();
-    // Organization starts expanded so Org Links are visible — but can collapse.
+    expect(screen.queryByText('Org Links')).toBeNull();
+    expect(screen.queryByText('Org Settings')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
     expect(screen.getByText('Org Settings')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.queryByText('Org Settings')).toBeNull();
-    fireEvent.press(screen.getByLabelText('Organization section'));
-    expect(screen.getByText('Org Settings')).toBeTruthy();
 
     fireEvent.press(screen.getByLabelText('Esports Arena section'));
     expect(screen.getByText(/^Roster$/)).toBeTruthy();
@@ -145,6 +148,7 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText(/^Roster$/)).toBeTruthy();
     expect(screen.queryByText('Org Settings')).toBeNull();
 
+    fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
     expect(screen.queryByText('Org Settings')).toBeNull();
 
@@ -200,6 +204,7 @@ describe('OrgHomeScreen', () => {
     expect(screen.getByText('Guild Roster')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Esports Arena section'));
     expect(screen.queryByText('Org Settings')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
     expect(screen.queryByText('Org Settings')).toBeNull();
   });

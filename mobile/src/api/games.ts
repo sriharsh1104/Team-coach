@@ -12,7 +12,8 @@ export type GameKind =
   | 'uno'
   | 'race'
   | 'colorstack'
-  | 'pool';
+  | 'pool'
+  | 'carrom';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;
@@ -94,6 +95,15 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 2,
     emoji: '🎱',
+  },
+  {
+    id: 'carrom',
+    title: 'Carrom',
+    tagline: 'Flick the striker — pocket coins, cover the queen',
+    players: '2–4 players',
+    minPlayers: 2,
+    maxPlayers: 4,
+    emoji: '🟤',
   },
 ];
 
@@ -508,6 +518,72 @@ export const POOL_BALL_HEX: Record<number, string> = {
   15: '#7f1d1d',
 };
 
+/* ---------------- Carrom ---------------- */
+
+export const CARROM_BOARD_SIZE = 200;
+export const CARROM_COIN_RADIUS = 5;
+export const CARROM_STRIKER_RADIUS = 6.5;
+export const CARROM_POCKET_RADIUS = 14;
+export const CARROM_BASELINE_INSET = 22;
+
+export type CarromSide = 'bottom' | 'right' | 'top' | 'left';
+
+export function carromBaselineSpot(side: CarromSide): { x: number; y: number } {
+  const c = CARROM_BOARD_SIZE / 2;
+  switch (side) {
+    case 'bottom':
+      return { x: c, y: CARROM_BOARD_SIZE - CARROM_BASELINE_INSET };
+    case 'top':
+      return { x: c, y: CARROM_BASELINE_INSET };
+    case 'left':
+      return { x: CARROM_BASELINE_INSET, y: c };
+    case 'right':
+      return { x: CARROM_BOARD_SIZE - CARROM_BASELINE_INSET, y: c };
+  }
+}
+
+export type CarromPieceKind = 'striker' | 'queen' | 'coin';
+
+export function carromPieceKind(id: number): CarromPieceKind {
+  if (id === 0) return 'striker';
+  if (id === 1) return 'queen';
+  return 'coin';
+}
+
+/** `id` doubles as its index — 0 is the striker, 1 the queen, 2–19 the coins. */
+export type CarromPiece = { id: number; x: number; y: number; potted: boolean };
+
+export type CarromFoul = 'scratch' | null;
+export type CarromEndReason = 'cleared' | 'forfeit' | null;
+
+export type CarromShotResult = {
+  frames: { x: number; y: number }[][];
+  potted: number[];
+  foul: CarromFoul;
+  queenCovered: boolean;
+};
+
+/** Fully public — no colour ownership, so nothing to hide either. */
+export type CarromPublicState = {
+  playerIds: string[];
+  sides: Record<string, CarromSide>;
+  pieces: CarromPiece[];
+  scores: Record<string, number>;
+  turnIndex: number;
+  phase: 'play' | 'done';
+  pendingQueen: string | null;
+  winnerId: string | null;
+  endReason: CarromEndReason;
+  lastShot: CarromShotResult | null;
+  lastEvent: string | null;
+  version: number;
+};
+
+/** Cosmetic only — ids 2-10 render white, 11-19 black; no colour means anything here. */
+export function carromCoinHex(id: number): string {
+  return id <= 10 ? '#f8fafc' : '#1f2937';
+}
+
 export interface RoomPlayer {
   userId: string;
   name: string;
@@ -546,6 +622,7 @@ export interface RoomView {
   race: RacePublicState | null;
   colorstack: ColorStackPublicState | null;
   pool: PoolPublicState | null;
+  carrom: CarromPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
 }

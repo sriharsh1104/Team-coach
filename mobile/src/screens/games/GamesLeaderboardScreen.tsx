@@ -38,6 +38,7 @@ const SHORT_LABEL: Record<GameKind, string> = {
   race: 'Race',
   colorstack: 'Color Stack',
   pool: '8-Ball Pool',
+  carrom: 'Carrom',
 };
 
 type Filter = 'all' | GameKind;

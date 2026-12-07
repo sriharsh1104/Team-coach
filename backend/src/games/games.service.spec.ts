@@ -303,6 +303,31 @@ describe('GamesService — several rooms at once', () => {
     expect(games.roomOf('b')?.pool?.winnerId).toBe('b');
     expect(games.roomOf('b')?.pool?.endReason).toBe('forfeit');
   });
+
+  it('Carrom seats 2-4 players on different sides, and refuses a shot out of turn', () => {
+    const room = games.createRoom('org', p('a'), 'carrom', 3);
+    games.joinRoom(room.id, 'org', p('b'));
+    games.joinRoom(room.id, 'org', p('c'));
+    games.startGame(room.id, 'a');
+
+    const forA = games.roomOf('a')?.carrom;
+    expect(forA?.pieces).toHaveLength(20);
+    expect(new Set(Object.values(forA?.sides ?? {})).size).toBe(3);
+    expect(() => games.carromStrike(room.id, 'b', 0, 0.5)).toThrow(/Not your turn/);
+
+    const result = games.carromStrike(room.id, 'a', 0, 0.6);
+    expect(result.carrom?.lastShot).toBeTruthy();
+  });
+
+  it('Carrom: forfeiting hands the win to whoever is left', () => {
+    const room = games.createRoom('org', p('a'), 'carrom');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    games.leaveRoom('a');
+    expect(games.roomOf('b')?.carrom?.winnerId).toBe('b');
+    expect(games.roomOf('b')?.carrom?.endReason).toBe('forfeit');
+  });
 });
 
 describe('GamesService — Road Rash (retired)', () => {
@@ -449,6 +474,33 @@ describe('GamesService — match history persistence', () => {
       expect.arrayContaining([
         { userId: 'a', orgId: 'org', game: 'POOL', won: true },
         { userId: 'b', orgId: 'org', game: 'POOL', won: false },
+      ]),
+    );
+  });
+
+  it('records a Carrom win with its own end reason', () => {
+    const room = games.createRoom('org', p('a'), 'carrom');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const live = (games as unknown as { rooms: Map<string, any> }).rooms.get(
+      room.id,
+    )!;
+    live.carrom.phase = 'done';
+    live.carrom.winnerId = 'a';
+    live.carrom.endReason = 'cleared';
+    (games as unknown as { finish: (room: unknown) => void }).finish(live);
+
+    const { data } = prisma.gameMatch.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      game: 'CARROM',
+      winnerId: 'a',
+      endReason: 'cleared',
+    });
+    expect(data.players.create).toEqual(
+      expect.arrayContaining([
+        { userId: 'a', orgId: 'org', game: 'CARROM', won: true },
+        { userId: 'b', orgId: 'org', game: 'CARROM', won: false },
       ]),
     );
   });

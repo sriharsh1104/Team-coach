@@ -96,6 +96,14 @@ import {
   poolPublicState,
   poolShoot,
 } from './engines/pool.engine';
+import {
+  CarromPublicState,
+  CarromState,
+  carromForfeit,
+  carromPublicState,
+  carromStrike,
+  createCarromState,
+} from './engines/carrom.engine';
 
 /**
  * Taunts players can throw at each other mid-game. A closed set on purpose:
@@ -106,7 +114,7 @@ export const GAME_REACTIONS = ['angry', 'loser', 'laughing', 'cool'] as const;
 export type GameReaction = (typeof GAME_REACTIONS)[number];
 
 export type GameKind =
-  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack' | 'pool';
+  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack' | 'pool' | 'carrom';
 
 export const GAME_CATALOG: Record<
   GameKind,
@@ -141,6 +149,9 @@ export const GAME_CATALOG: Record<
   // Every board is public — watching everyone else's tubes mid-sort is the race.
   colorstack: { title: 'Color Stack', minPlayers: 2, maxPlayers: 4, spectatable: true },
   pool: { title: '8-Ball Pool', minPlayers: 2, maxPlayers: 2, spectatable: true },
+  // No colour ownership, so every seat count uses the same rules — nothing
+  // hidden either, same as Pool and Cut.
+  carrom: { title: 'Carrom', minPlayers: 2, maxPlayers: 4, spectatable: true },
 };
 
 /** Games that can no longer be started from the hub. */
@@ -157,6 +168,7 @@ const GAME_KIND_DB: Record<GameKind, MiniGameKind> = {
   race: MiniGameKind.RACE,
   colorstack: MiniGameKind.COLORSTACK,
   pool: MiniGameKind.POOL,
+  carrom: MiniGameKind.CARROM,
 };
 
 export interface RoomPlayer {
@@ -195,6 +207,7 @@ interface Room {
   race: RaceState | null;
   colorstack: ColorStackState | null;
   pool: PoolState | null;
+  carrom: CarromState | null;
   /** Host-chosen boot lengths for Boots (e.g. [5,3,2]). */
   bootsFleet: number[] | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -244,6 +257,8 @@ export interface RoomView {
   colorstack: ColorStackPublicState | null;
   /** Fully public — nothing is hidden on a pool table. */
   pool: PoolPublicState | null;
+  /** Fully public — no hidden colour ownership, so nothing to hide either. */
+  carrom: CarromPublicState | null;
   /** Lobby preview of the Boots fleet sizes. */
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
@@ -385,6 +400,7 @@ export class GamesService {
       race: null,
       colorstack: null,
       pool: null,
+      carrom: null,
       bootsFleet: game === 'boots' ? normalizeFleet(bootsFleet) : null,
       timer: null,
       matchPlayers: [],
@@ -448,6 +464,7 @@ export class GamesService {
       if (room.race) raceForfeit(room.race, userId);
       if (room.colorstack) colorStackForfeit(room.colorstack, userId);
       if (room.pool) poolForfeit(room.pool, userId);
+      if (room.carrom) carromForfeit(room.carrom, userId);
       if (
         room.rps?.phase === 'done' ||
         room.ludo?.phase === 'done' ||
@@ -457,7 +474,8 @@ export class GamesService {
         room.uno?.phase === 'done' ||
         room.race?.phase === 'done' ||
         room.colorstack?.phase === 'done' ||
-        room.pool?.phase === 'done'
+        room.pool?.phase === 'done' ||
+        room.carrom?.phase === 'done'
       ) {
         this.finish(room, 'forfeit');
         return;
@@ -592,6 +610,7 @@ export class GamesService {
     }
     if (room.game === 'colorstack') room.colorstack = createColorStackState(ids);
     if (room.game === 'pool') room.pool = createPoolState([ids[0], ids[1]]);
+    if (room.game === 'carrom') room.carrom = createCarromState(ids);
     room.status = 'playing';
     this.emit(room, { type: 'started' });
     this.onOrg(room.orgId);
@@ -616,6 +635,7 @@ export class GamesService {
     room.race = null;
     room.colorstack = null;
     room.pool = null;
+    room.carrom = null;
     room.matchPlayers = [];
     room.status = 'lobby';
     this.deadlines.delete(room.id);
@@ -1013,6 +1033,29 @@ export class GamesService {
     return this.view(room, userId);
   }
 
+  // ─── Carrom ───────────────────────────────────────────────────────────
+
+  /**
+   * Take a shot — resolved the same way as Pool, in one synchronous pass.
+   * No colour ownership here: whoever pockets a coin scores it, whatever
+   * seat they're in.
+   */
+  carromStrike(roomId: string, userId: string, angle: unknown, power: unknown): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.carrom || room.status !== 'playing')
+      throw new Error('No Carrom match in progress');
+    if (typeof angle !== 'number' || typeof power !== 'number') {
+      throw new Error('Aim and power are required');
+    }
+    const result = carromStrike(room.carrom, userId, angle, power);
+    this.emit(room, {
+      type: 'carrom:strike',
+      payload: { userId, potted: result.potted, foul: result.foul, queenCovered: result.queenCovered },
+    });
+    if (room.carrom.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
   // ─── RPS ──────────────────────────────────────────────────────────────
 
   rpsPick(roomId: string, userId: string, choice: unknown): RoomView {
@@ -1183,6 +1226,10 @@ export class GamesService {
         winnerId = room.pool?.winnerId ?? null;
         endReason = room.pool?.endReason ?? null;
         break;
+      case 'carrom':
+        winnerId = room.carrom?.winnerId ?? null;
+        endReason = room.carrom?.endReason ?? null;
+        break;
       default:
         break;
     }
@@ -1283,6 +1330,7 @@ export class GamesService {
       race: room.race ? racePublicState(room.race) : null,
       colorstack: room.colorstack ? colorStackPublicState(room.colorstack) : null,
       pool: room.pool ? poolPublicState(room.pool) : null,
+      carrom: room.carrom ? carromPublicState(room.carrom) : null,
       bootsFleet: room.bootsFleet ? [...room.bootsFleet] : null,
       deadline:
         room.ludo && room.ludo.phase !== 'done'
