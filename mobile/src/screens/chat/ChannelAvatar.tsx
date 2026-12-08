@@ -42,17 +42,20 @@ export function ChannelAvatar({
           },
         ]}
       >
+        {/* Initials show through immediately and stay underneath until the
+            image finishes loading, so a slow network never shows a blank
+            circle — the photo just crossfades in over them. */}
+        <Text style={[styles.fallback, { fontSize: size * 0.38 }]}>
+          {fallback}
+        </Text>
         {resolved ? (
           <Image
             source={{ uri: resolved }}
-            style={staticStyles.img}
+            style={[staticStyles.img, staticStyles.imgOverlay]}
             contentFit="cover"
+            transition={200}
           />
-        ) : (
-          <Text style={[styles.fallback, { fontSize: size * 0.38 }]}>
-            {fallback}
-          </Text>
-        )}
+        ) : null}
       </View>
       {online ? (
         <View
@@ -124,6 +127,7 @@ const staticStyles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
   },
   img: { width: '100%', height: '100%' },
+  imgOverlay: { position: 'absolute', top: 0, left: 0 },
   onlineDot: {
     position: 'absolute',
     backgroundColor: '#22c55e',

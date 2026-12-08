@@ -6,7 +6,9 @@ import {
   Pressable,
   StyleSheet,
   ScrollView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
@@ -34,6 +36,7 @@ type Props = {
 export function MessageSelectMoreSheet({ visible, actions, onClose }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(sheetStyles);
+  const insets = useSafeAreaInsets();
   const enabled = actions.filter((a) => !a.disabled);
 
   return (
@@ -42,16 +45,31 @@ export function MessageSelectMoreSheet({ visible, actions, onClose }: Props) {
       transparent
       animationType="fade"
       onRequestClose={onClose}
+      statusBarTranslucent
+      {...(Platform.OS === 'ios'
+        ? { presentationStyle: 'overFullScreen' as const }
+        : null)}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <View style={styles.backdrop} pointerEvents="box-none">
         <Pressable
-          style={[styles.sheet, { backgroundColor: colors.surface }]}
-          onPress={(e) => e.stopPropagation()}
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss more actions"
+        />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surface,
+              paddingBottom: Math.max(insets.bottom, 16) + 8,
+            },
+          ]}
           accessibilityRole="menu"
           accessibilityLabel="More message actions"
         >
           <View style={styles.handle} />
-          <ScrollView keyboardShouldPersistTaps="handled">
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             {enabled.map((action) => (
               <Pressable
                 key={action.key}
@@ -79,8 +97,8 @@ export function MessageSelectMoreSheet({ visible, actions, onClose }: Props) {
               </Pressable>
             ))}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -95,10 +113,22 @@ function sheetStyles(c: ThemeColors) {
     sheet: {
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
-      paddingBottom: 24,
       maxHeight: '55%' as const,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderColor: c.border,
+      // Keep the panel above any leftover chat chrome if a host window
+      // mis-orders Modal children (desktop / some Android builds).
+      elevation: 24,
+      zIndex: 1000,
+      ...Platform.select({
+        ios: {
+          shadowColor: '#000',
+          shadowOpacity: 0.35,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: -4 },
+        },
+        default: {},
+      }),
     },
     handle: {
       alignSelf: 'center' as const,

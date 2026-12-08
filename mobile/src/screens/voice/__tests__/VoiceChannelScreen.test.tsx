@@ -107,7 +107,7 @@ describe('VoiceChannelScreen', () => {
 
     // Title lives in the nav header — body only shows join/status copy.
     await screen.findByText('Empty — join to talk with your team');
-    expect(mockedUseSelfHosted).toHaveBeenCalledWith('token-abc', 'team');
+    expect(mockedUseSelfHosted).toHaveBeenCalledWith('token-abc', 'team', undefined, undefined);
     expect(mockedUseHosted).not.toHaveBeenCalled();
   });
 
@@ -237,7 +237,7 @@ describe('VoiceChannelScreen', () => {
     expect(toggleScreenShare).toHaveBeenCalled();
   });
 
-  it('offers silence-others (deafen) as a separate control from speaker', async () => {
+  it('offers silence-others (deafen) from the Call Options menu, separate from speaker', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-abc');
     mockedVoiceApi.getVoiceConfig.mockResolvedValue({ mode: 'self' });
     const toggleDeafen = jest.fn();
@@ -246,9 +246,8 @@ describe('VoiceChannelScreen', () => {
     );
     renderWithVoice(<VoiceChannelScreen />);
 
-    fireEvent.press(
-      await screen.findByLabelText('Silence others — mute their audio for you'),
-    );
+    fireEvent.press(await screen.findByLabelText('Call options'));
+    fireEvent.press(await screen.findByLabelText('Silence Others (Deafen)'));
     expect(toggleDeafen).toHaveBeenCalled();
   });
 
@@ -308,7 +307,7 @@ describe('GuildVoiceScreen', () => {
     renderWithVoice(<GuildVoiceScreen />);
 
     await screen.findByText('3 / 50 in voice');
-    expect(mockedUseSelfHosted).toHaveBeenCalledWith('token-abc', 'guild');
+    expect(mockedUseSelfHosted).toHaveBeenCalledWith('token-abc', 'guild', undefined, undefined);
   });
 
   it('joins the hosted (LiveKit) guild room with the server-provided host flag and cap', async () => {

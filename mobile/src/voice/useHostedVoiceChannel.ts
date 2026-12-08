@@ -150,6 +150,7 @@ export function useHostedVoiceChannel(
   const roomStateRef = useRef<RoomState>(EMPTY_STATE);
   const isScreenSharingRef = useRef(false);
   const isCameraOnRef = useRef(false);
+  const cameraFacingRef = useRef<'user' | 'environment'>('user');
   const musicEngineRef = useRef<MusicShareEngine | null>(null);
   isMutedRef.current = isMuted;
 
@@ -957,12 +958,20 @@ export function useHostedVoiceChannel(
       return;
     }
     if (isScreenSharingRef.current) {
+      const screenTrack = room.localParticipant.getTrackPublication(
+        Track.Source.ScreenShare,
+      )?.track?.mediaStreamTrack;
       room.localParticipant.setScreenShareEnabled(false).then(
         () => {
           isScreenSharingRef.current = false;
           setIsScreenSharing(false);
           setVoiceScreenSharing(false);
           refreshScreenShare(room);
+          // livekit-client only stop()s the underlying track, which halts
+          // capture but leaves Android's MediaProjection foreground service
+          // (and its "screen is being shared" notification) running —
+          // release() is what actually tears that down.
+          (screenTrack as unknown as { release?: () => void })?.release?.();
         },
         (err) => {
           console.warn('stop screen share failed:', err);
@@ -1126,6 +1135,20 @@ export function useHostedVoiceChannel(
     });
   }, [status, isDirect, refreshCameras]);
 
+  // LiveKit re-acquires the camera track with the new facing mode — same
+  // call as starting it, just flipped. No-op while the camera is off.
+  const switchCamera = useCallback(() => {
+    const room = roomRef.current;
+    if (!room || !isCameraOnRef.current) return;
+    cameraFacingRef.current = cameraFacingRef.current === 'user' ? 'environment' : 'user';
+    room.localParticipant
+      .setCameraEnabled(true, { facingMode: cameraFacingRef.current })
+      .catch((err: unknown) => {
+        console.warn('switch camera failed:', err);
+        emitToast('Could not flip camera');
+      });
+  }, []);
+
   const togglePushToTalk = useCallback(() => {
     const room = roomRef.current;
     if (!room) return;
@@ -1284,6 +1307,7 @@ export function useHostedVoiceChannel(
       toggleMute,
       toggleScreenShare,
       toggleCamera,
+      switchCamera,
       startMusicShare,
       stopMusicShare,
       toggleParticipantMute,
@@ -1327,6 +1351,7 @@ export function useHostedVoiceChannel(
       toggleMute,
       toggleScreenShare,
       toggleCamera,
+      switchCamera,
       startMusicShare,
       stopMusicShare,
       toggleParticipantMute,

@@ -13,8 +13,9 @@ type Row = {
 };
 
 /**
- * In-call ⋮ menu — screen share + music share live here so the bottom bar
- * stays to mic / speaker / deafen / leave. Direct 1-on-1 also gets Switch to Video.
+ * In-call ⋮ menu — screen share, music share and deafen live here so the
+ * bottom bar stays to mic / speaker / leave. Direct 1-on-1 also gets Switch
+ * to Video, and a camera already on gets Flip Camera alongside it.
  */
 export function VoiceMoreSheet({
   visible,
@@ -27,6 +28,9 @@ export function VoiceMoreSheet({
   allowVideoSwitch = false,
   isCameraOn = false,
   onToggleCamera,
+  onSwitchCamera,
+  isDeafened = false,
+  onToggleDeafen,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -41,6 +45,10 @@ export function VoiceMoreSheet({
   allowVideoSwitch?: boolean;
   isCameraOn?: boolean;
   onToggleCamera?: () => void;
+  /** Flip between front/back camera — only offered while the camera is on. */
+  onSwitchCamera?: () => void;
+  isDeafened?: boolean;
+  onToggleDeafen?: () => void;
 }) {
   const insets = useSafeAreaInsets();
 
@@ -57,6 +65,18 @@ export function VoiceMoreSheet({
         onToggleCamera();
       },
     });
+    if (isCameraOn && onSwitchCamera) {
+      rows.push({
+        key: 'flipCamera',
+        label: 'Flip Camera',
+        icon: 'camera-reverse-outline',
+        onPress: () => {
+          haptic('light');
+          onClose();
+          onSwitchCamera();
+        },
+      });
+    }
   }
   rows.push(
     {
@@ -86,6 +106,19 @@ export function VoiceMoreSheet({
       },
     },
   );
+  if (onToggleDeafen) {
+    rows.push({
+      key: 'deafen',
+      label: isDeafened ? 'Hear Others Again' : 'Silence Others (Deafen)',
+      icon: isDeafened ? 'ear-off' : 'ear',
+      active: isDeafened,
+      onPress: () => {
+        haptic('light');
+        onClose();
+        onToggleDeafen();
+      },
+    });
+  }
 
   // Keep the menu clear of the bottom mic/speaker/leave bar — sit it in the
   // upper half so those controls stay visible and tappable underneath.

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   GestureResponderEvent,
   GestureResponderHandlers,
   LayoutChangeEvent,
@@ -8,17 +9,18 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 import {
-  CarromPiece,
   CarromPublicState,
   CARROM_BOARD_SIZE,
   CARROM_COIN_RADIUS,
   CARROM_POCKET_RADIUS,
   CARROM_STRIKER_RADIUS,
+  GAME_PHYSICS_FRAME_MS,
   carromBaselineSpot,
   carromCoinHex,
   carromPieceKind,
   RoomView,
 } from '../../api/games';
+import { PieceAnim, playPhysicsFrames } from '../../games/playPhysicsFrames';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -32,7 +34,10 @@ type Props = {
 const MAX_DRAG_UNITS = 55;
 const MIN_POWER = 0.08;
 const TAP_THRESHOLD = 3;
-const REPLAY_FRAME_MS = 1000 / 24;
+/** Room around the felt, inside the Svg, so a corner pocket draws as a full
+ * circle instead of the quarter that's left once the canvas clips it right
+ * at the true corner. */
+const RAIL = 16;
 const CORNERS = [
   { x: 0, y: 0 },
   { x: CARROM_BOARD_SIZE, y: 0 },
@@ -40,14 +45,16 @@ const CORNERS = [
   { x: CARROM_BOARD_SIZE, y: CARROM_BOARD_SIZE },
 ];
 
-function Piece({ piece }: { piece: CarromPiece }) {
-  const kind = carromPieceKind(piece.id);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+function Piece({ id, anim }: { id: number; anim: PieceAnim }) {
+  const kind = carromPieceKind(id);
   const r = kind === 'striker' ? CARROM_STRIKER_RADIUS : CARROM_COIN_RADIUS;
-  const fill = kind === 'striker' ? '#fde68a' : kind === 'queen' ? '#dc2626' : carromCoinHex(piece.id);
+  const fill = kind === 'striker' ? '#fde68a' : kind === 'queen' ? '#dc2626' : carromCoinHex(id);
   return (
-    <Circle
-      cx={piece.x}
-      cy={piece.y}
+    <AnimatedCircle
+      cx={anim.x}
+      cy={anim.y}
       r={r}
       fill={fill}
       stroke="rgba(0,0,0,0.4)"
@@ -70,7 +77,7 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
   const carrom = room.carrom as CarromPublicState;
   const [boardWidth, setBoardWidth] = useState(300);
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null);
-  const [replayFrame, setReplayFrame] = useState<number | null>(null);
+  const [replaying, setReplaying] = useState(false);
 
   const myTurn = carrom.phase !== 'done' && carrom.playerIds[carrom.turnIndex] === meId;
   const canPlay = myTurn && !busy;
@@ -78,35 +85,40 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
   const latest = useRef({ canPlay, carrom, onStrike });
   latest.current = { canPlay, carrom, onStrike };
 
+  // One Animated.Value pair per piece, lazily created and reused for its
+  // whole lifetime — the replay below writes straight into these, so a
+  // stroke's motion never has to wait on a React re-render to stay smooth.
+  const pieceAnims = useRef<Record<number, PieceAnim>>({});
+  function animFor(id: number, x: number, y: number): PieceAnim {
+    if (!pieceAnims.current[id]) {
+      pieceAnims.current[id] = { x: new Animated.Value(x), y: new Animated.Value(y) };
+    }
+    return pieceAnims.current[id];
+  }
+  carrom.pieces.forEach((p) => animFor(p.id, p.x, p.y));
+
+  // Replay the last stroke in real time whenever a new one lands, then
+  // settle on the authoritative resting state.
   const lastVersion = useRef(carrom.version);
   useEffect(() => {
     if (!carrom.lastShot || carrom.version === lastVersion.current) return;
     lastVersion.current = carrom.version;
-    const frames = carrom.lastShot.frames;
-    if (frames.length === 0) return;
-    let i = 0;
-    setReplayFrame(0);
-    const id = setInterval(() => {
-      i += 1;
-      if (i >= frames.length) {
-        clearInterval(id);
-        setReplayFrame(null);
-        return;
-      }
-      setReplayFrame(i);
-    }, REPLAY_FRAME_MS);
-    return () => clearInterval(id);
+    setReplaying(true);
+    const cancel = playPhysicsFrames(
+      carrom.lastShot.frames,
+      pieceAnims.current,
+      GAME_PHYSICS_FRAME_MS,
+      () => {
+        carrom.pieces.forEach((p) => animFor(p.id, p.x, p.y).x.setValue(p.x));
+        carrom.pieces.forEach((p) => animFor(p.id, p.x, p.y).y.setValue(p.y));
+        setReplaying(false);
+      },
+    );
+    return cancel;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once per stroke, not per piece move
   }, [carrom.version, carrom.lastShot]);
 
-  const displayPieces = useMemo(() => {
-    if (replayFrame !== null && carrom.lastShot) {
-      const frame = carrom.lastShot.frames[replayFrame];
-      return carrom.pieces.map((p, i) => ({ ...p, x: frame[i]?.x ?? p.x, y: frame[i]?.y ?? p.y }));
-    }
-    return carrom.pieces;
-  }, [replayFrame, carrom.lastShot, carrom.pieces]);
-
-  const visiblePieces = displayPieces.filter((p) => replayFrame !== null || !p.potted);
+  const visiblePieces = carrom.pieces.filter((p) => replaying || !p.potted);
 
   const myStriker = useMemo(() => {
     const side = carrom.sides[meId];
@@ -195,7 +207,11 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
       </View>
 
       <View style={styles.boardWrap} onLayout={onLayout} accessibilityLabel="Carrom board" {...(canPlay ? boardHandlers : {})}>
-        <Svg width={boardWidth} height={boardWidth} viewBox={`0 0 ${CARROM_BOARD_SIZE} ${CARROM_BOARD_SIZE}`}>
+        <Svg
+          width={boardWidth}
+          height={boardWidth}
+          viewBox={`${-RAIL} ${-RAIL} ${CARROM_BOARD_SIZE + 2 * RAIL} ${CARROM_BOARD_SIZE + 2 * RAIL}`}
+        >
           <Rect x={0} y={0} width={CARROM_BOARD_SIZE} height={CARROM_BOARD_SIZE} fill="#d2a679" />
           <Rect
             x={CARROM_BOARD_SIZE * 0.08}
@@ -210,9 +226,9 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
             <Circle key={i} cx={c.x} cy={c.y} r={CARROM_POCKET_RADIUS} fill="#0a0a0a" />
           ))}
           {visiblePieces.map((p) => (
-            <Piece key={p.id} piece={p} />
+            <Piece key={p.id} id={p.id} anim={animFor(p.id, p.x, p.y)} />
           ))}
-          {canPlay && replayFrame === null ? (
+          {canPlay && !replaying ? (
             <Circle
               cx={myStriker.x}
               cy={myStriker.y}

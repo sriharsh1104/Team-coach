@@ -445,6 +445,15 @@ export const colorStackHex: Record<ColorStackColor, string> = {
   pink: '#ec4899',
 };
 
+/**
+ * How far apart, in real time, the physics snapshots in a Pool/Carrom
+ * `frames` array actually are — both engines sample every 4 steps of a
+ * 1/120s simulation, i.e. every 1/30s. A replay has to pace itself against
+ * this, not an arbitrary animation duration, or it drifts from "how long
+ * that shot really took."
+ */
+export const GAME_PHYSICS_FRAME_MS = 1000 / 30;
+
 /* ---------------- 8-Ball Pool ---------------- */
 
 export const POOL_TABLE_WIDTH = 200;

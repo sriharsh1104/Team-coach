@@ -16,9 +16,9 @@ export function drawerItemKeyForRoute(routeName: string | undefined): string | n
     case 'AddEditScrim':
       return 'stats';
     case 'Voice':
-      return 'teamChat';
+      return 'voice';
     case 'GuildVoice':
-      return 'guildChat';
+      return 'guildVoice';
     case 'Games':
     case 'GameRoom':
       return 'games';

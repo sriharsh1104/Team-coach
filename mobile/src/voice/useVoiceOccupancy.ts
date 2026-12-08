@@ -61,8 +61,11 @@ export function useVoiceOccupancy(
       // One blip: keep last. Repeated failures after a leave can stick a
       // ghost count forever — clear so the headset goes dark.
       if (failRef.current >= MAX_FAILS_BEFORE_CLEAR) {
+        // Occupancy-without-joining only ever covers team/guild/direct —
+        // 'game' never calls this hook, so this narrowing is just for the type.
+        const occupancyRoom = kind === 'game' ? 'team' : kind;
         setOccupancy((prev) =>
-          prev.count === 0 ? prev : { ...EMPTY, room: kind },
+          prev.count === 0 ? prev : { ...EMPTY, room: occupancyRoom },
         );
       }
     }

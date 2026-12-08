@@ -2,6 +2,7 @@ import { ApiRequestConfig, apiClient } from './client';
 import {
   Device,
   GameProfileVisibilityInput,
+  PersonalLink,
   Profile,
   UpdateProfileInput,
   UpsertGameProfileInput,
@@ -113,6 +114,28 @@ export function addDevice(name: string, model: string) {
 
 export function removeDevice(deviceId: string) {
   return apiClient.delete(`/users/me/devices/${deviceId}`);
+}
+
+export function listPersonalLinks() {
+  return apiClient
+    .get<PersonalLink[]>('/users/me/personal-links')
+    .then((res) => res.data);
+}
+
+export function addPersonalLink(label: string, url: string) {
+  return apiClient
+    .post<PersonalLink>('/users/me/personal-links', { label, url })
+    .then((res) => res.data);
+}
+
+export function updatePersonalLink(id: string, label: string, url: string) {
+  return apiClient
+    .patch<PersonalLink>(`/users/me/personal-links/${id}`, { label, url })
+    .then((res) => res.data);
+}
+
+export function removePersonalLink(id: string) {
+  return apiClient.delete(`/users/me/personal-links/${id}`);
 }
 
 export function setPushToken(token: string) {

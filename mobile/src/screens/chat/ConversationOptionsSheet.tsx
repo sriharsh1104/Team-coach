@@ -17,12 +17,16 @@ type Props = {
   visible: boolean;
   title: string;
   muted: boolean;
-  /** DM peer — when set, nickname option is available. */
+  /** DM peer — when set, nickname + delete-for-me are available. */
   peerUserId?: string | null;
   nickname?: string | null;
   onClose: () => void;
   onToggleMute: () => void;
   onSaveNickname?: (nickname: string | null) => void;
+  /** 1:1 only — clears history for the caller, not the peer. */
+  onDeleteChat?: () => void;
+  /** Group (guild / team / org) — empties history for the caller only. */
+  onClearChat?: () => void;
 };
 
 function MenuRow({
@@ -31,12 +35,14 @@ function MenuRow({
   onPress,
   colors,
   styles,
+  danger,
 }: {
   icon: AppIconName;
   label: string;
   onPress: () => void;
   colors: ThemeColors;
   styles: ReturnType<typeof sheetStyles>;
+  danger?: boolean;
 }) {
   return (
     <Pressable
@@ -45,14 +51,22 @@ function MenuRow({
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <AppIcon name={icon} size={20} color={colors.icon} />
-      <Text style={styles.menuLabel}>{label}</Text>
+      <AppIcon
+        name={icon}
+        size={20}
+        color={danger ? colors.danger : colors.icon}
+      />
+      <Text
+        style={[styles.menuLabel, danger ? { color: colors.danger } : null]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
 /**
- * Inbox long-press sheet: Mute + optional personal nickname for a DM peer.
+ * Inbox long-press sheet: Mute + optional personal nickname / delete for a DM.
  */
 export function ConversationOptionsSheet({
   visible,
@@ -63,6 +77,8 @@ export function ConversationOptionsSheet({
   onClose,
   onToggleMute,
   onSaveNickname,
+  onDeleteChat,
+  onClearChat,
 }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(sheetStyles);
@@ -78,6 +94,8 @@ export function ConversationOptionsSheet({
   }, [visible, nickname]);
 
   const canNickname = !!peerUserId && !!onSaveNickname;
+  const canDelete = !!peerUserId && !!onDeleteChat;
+  const canClear = !peerUserId && !!onClearChat;
 
   return (
     <Modal
@@ -115,6 +133,32 @@ export function ConversationOptionsSheet({
                     icon="pencil-outline"
                     label={nickname ? 'Edit Nickname' : 'Set Nickname'}
                     onPress={() => setEditingNick(true)}
+                    colors={colors}
+                    styles={styles}
+                  />
+                ) : null}
+                {canDelete ? (
+                  <MenuRow
+                    icon="trash-outline"
+                    label="Delete chat"
+                    danger
+                    onPress={() => {
+                      onClose();
+                      onDeleteChat?.();
+                    }}
+                    colors={colors}
+                    styles={styles}
+                  />
+                ) : null}
+                {canClear ? (
+                  <MenuRow
+                    icon="trash-outline"
+                    label="Clear chat"
+                    danger
+                    onPress={() => {
+                      onClose();
+                      onClearChat?.();
+                    }}
                     colors={colors}
                     styles={styles}
                   />

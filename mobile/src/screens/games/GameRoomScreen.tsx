@@ -38,6 +38,7 @@ import { CutBoard } from './CutBoard';
 import { ColorStackBoard } from './ColorStackBoard';
 import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
+import { GameVoiceBar } from './GameVoiceBar';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -287,6 +288,7 @@ export function GameRoomScreen() {
       // RPS brings its own arcade chrome (brand bar, scoreboard, leave) so
       // it replaces the generic room header like Chess / UNO.
       <Screen>
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <RpsBoard
           room={room}
           meId={meId}
@@ -309,6 +311,7 @@ export function GameRoomScreen() {
       // Ludo Royal owns the screen — seat cards, amber board, roll footer —
       // so spectators see Watching in the subtitle and Stop watching on leave.
       <Screen>
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <LudoBoard
           room={room}
           meId={meId}
@@ -334,6 +337,7 @@ export function GameRoomScreen() {
     return (
       <Screen>
         {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <BootsBoard
             room={room}
@@ -370,6 +374,7 @@ export function GameRoomScreen() {
       // under it, and it is not wrapped in a scroll view: the board arena is
       // the flexible element and takes every pixel the chrome isn't using.
       <Screen>
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ChessBoard
           room={room}
           meId={meId}
@@ -402,6 +407,7 @@ export function GameRoomScreen() {
       // rather than through room updates, so it gets the tick subscription
       // instead of an action callback per move.
       <Screen>
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <RaceBoard
           room={room}
           meId={meId}
@@ -423,6 +429,7 @@ export function GameRoomScreen() {
       // own the height so the hand along the bottom is never clipped. Kept
       // mounted after finish so the result card can announce the winner.
       <Screen>
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <UnoBoard
           room={room}
           meId={meId}
@@ -450,6 +457,7 @@ export function GameRoomScreen() {
     return (
       <Screen>
         {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <CutBoard
             room={room}
@@ -471,6 +479,7 @@ export function GameRoomScreen() {
     return (
       <Screen>
         {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <ColorStackBoard
             room={room}
@@ -496,6 +505,7 @@ export function GameRoomScreen() {
     return (
       <Screen>
         {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <PoolBoard
             room={room}
@@ -519,6 +529,7 @@ export function GameRoomScreen() {
     return (
       <Screen>
         {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
           <CarromBoard
             room={room}
@@ -562,6 +573,7 @@ export function GameRoomScreen() {
   return (
     <Screen>
       {header}
+      <GameVoiceBar roomId={room.id} status={room.status} />
       <ScrollView contentContainerStyle={staticStyles.lobby}>
         {room.status === 'finished' ? (
           <View style={styles.resultCard}>

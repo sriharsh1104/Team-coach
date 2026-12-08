@@ -28,6 +28,7 @@ import { AccountSettingsScreen } from '../screens/AccountSettingsScreen';
 import { AccountLifecycleScreen } from '../screens/AccountLifecycleScreen';
 import { HelpSupportScreen } from '../screens/HelpSupportScreen';
 import { AboutScreen } from '../screens/AboutScreen';
+import { PersonalSpaceScreen } from '../screens/PersonalSpaceScreen';
 import { TwoFactorSetupScreen } from '../screens/TwoFactorSetupScreen';
 import { PermissionsScreen } from '../screens/PermissionsScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
@@ -315,6 +316,11 @@ export function RootNavigator() {
               options={detailOptions(() => ({ title: 'About' }))}
             />
             <MainStack.Screen
+              name="PersonalSpace"
+              component={PersonalSpaceScreen}
+              options={detailOptions(() => ({ title: 'Personal Space' }))}
+            />
+            <MainStack.Screen
               name="TwoFactorSetup"
               component={TwoFactorSetupScreen}
               options={detailOptions(() => ({
@@ -412,6 +418,11 @@ export function RootNavigator() {
               name="About"
               component={AboutScreen}
               options={detailOptions(() => ({ title: 'About' }))}
+            />
+            <MainStack.Screen
+              name="PersonalSpace"
+              component={PersonalSpaceScreen}
+              options={detailOptions(() => ({ title: 'Personal Space' }))}
             />
             <MainStack.Screen
               name="TwoFactorSetup"
@@ -633,6 +644,11 @@ export function RootNavigator() {
               name="About"
               component={AboutScreen}
               options={detailOptions(() => ({ title: 'About' }))}
+            />
+            <MainStack.Screen
+              name="PersonalSpace"
+              component={PersonalSpaceScreen}
+              options={detailOptions(() => ({ title: 'Personal Space' }))}
             />
             <MainStack.Screen
               name="TwoFactorSetup"

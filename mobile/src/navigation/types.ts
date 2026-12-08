@@ -47,6 +47,8 @@ export type MainStackParamList = {
   HelpSupport: undefined;
   /** App identity — version, publisher, support & legal links. */
   About: undefined;
+  /** Private list of links the user saves for themselves. */
+  PersonalSpace: undefined;
   /** Guild announcements — read by everyone, posted by the owner. */
   Announcements: undefined;
   /** Guild trophy shelf — grand finals; owner adds, everyone reads. */

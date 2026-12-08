@@ -128,6 +128,8 @@ export interface ChatMessage {
   // null when the sender has since left the org.
   senderRole: MembershipRole | null;
   senderIsOwner: boolean;
+  /** FREE_FIRE | BGMI | … — Organization Chat tags bubbles with F / B. */
+  senderGame?: string | null;
   text: string | null;
   mediaUrl: string | null;
   mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
@@ -226,6 +228,13 @@ export interface Device {
   id: string;
   name: string;
   model: string;
+}
+
+export interface PersonalLink {
+  id: string;
+  label: string;
+  url: string;
+  sortOrder: number;
 }
 
 export type GameId = 'FREE_FIRE' | 'BGMI' | 'MOBILE_LEGENDS' | 'LOL';

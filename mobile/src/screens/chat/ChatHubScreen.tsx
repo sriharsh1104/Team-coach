@@ -7,6 +7,7 @@ import {
   RefreshControl,
   Modal,
   Pressable,
+  Alert,
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
@@ -53,6 +54,8 @@ import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
+import { emitToast } from '../../ui/toastBus';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { setFloatingTabChatOpen } from '../../navigation/floatingTabVisibility';
 
 interface Props {
@@ -526,6 +529,101 @@ export function ChatHubScreen({ onLoadError }: Props) {
     if (!active) return;
     await applyMute(active.channelKey, !active.muted);
   };
+
+  /** Delete-for-me on a 1:1 — peer keeps their copy. */
+  const deleteDmForMe = useCallback(
+    (channel: ChatChannel) => {
+      if (channel.type !== 'DM') return;
+      Alert.alert(
+        'Delete chat?',
+        'This clears the conversation for you only. They keep their messages.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                const key = channel.channelKey;
+                try {
+                  await chatApi.clearChat(key);
+                  cacheInvalidate(CacheKeys.chatHistory(key));
+                  cacheInvalidate(CacheKeys.chatInbox());
+                  setChannels((prev) =>
+                    prev.filter((c) => c.channelKey !== key),
+                  );
+                  setStartedDmKeys((prev) => {
+                    if (!prev.has(key)) return prev;
+                    const next = new Set(prev);
+                    next.delete(key);
+                    return next;
+                  });
+                  setActive((prev) =>
+                    prev?.channelKey === key ? null : prev,
+                  );
+                  emitToast('Chat deleted for you');
+                  void load({ force: true });
+                } catch (err) {
+                  emitToast(apiErrorMessage(err, 'Could not delete chat'));
+                }
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [load],
+  );
+
+  /** Empty a group chat for this user only (guild / team / organization). */
+  const clearGroupForMe = useCallback(
+    (channel: ChatChannel) => {
+      if (channel.type === 'DM') return;
+      Alert.alert(
+        'Clear chat?',
+        'Messages will be hidden for you only. Everyone else keeps their history.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Clear',
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                const key = channel.channelKey;
+                try {
+                  await chatApi.clearChat(key);
+                  cacheInvalidate(CacheKeys.chatHistory(key));
+                  cacheInvalidate(CacheKeys.chatHistory(key, true));
+                  cacheInvalidate(CacheKeys.chatInbox());
+                  setChannels((prev) =>
+                    prev.map((c) =>
+                      c.channelKey === key
+                        ? {
+                            ...c,
+                            lastPreview: null,
+                            lastMessageAt: null,
+                            unreadCount: 0,
+                          }
+                        : c,
+                    ),
+                  );
+                  if (active?.channelKey === key) {
+                    setStarredOnly(false);
+                    setChatEpoch((n) => n + 1);
+                  }
+                  emitToast('Chat cleared for you');
+                  void load({ force: true });
+                } catch (err) {
+                  emitToast(apiErrorMessage(err, 'Could not clear chat'));
+                }
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [active?.channelKey, load],
+  );
 
   const saveNickname = async (
     peerUserId: string,
@@ -1183,6 +1281,16 @@ export function ChatHubScreen({ onLoadError }: Props) {
                   nickname,
                   optionsChannel.channelKey,
                 )
+            : undefined
+        }
+        onDeleteChat={
+          optionsChannel?.type === 'DM'
+            ? () => deleteDmForMe(optionsChannel)
+            : undefined
+        }
+        onClearChat={
+          optionsChannel && optionsChannel.type !== 'DM'
+            ? () => clearGroupForMe(optionsChannel)
             : undefined
         }
       />

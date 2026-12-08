@@ -152,21 +152,39 @@ describe('ChatScreen', () => {
     expect(screen.getByLabelText('Audio')).toBeTruthy();
   });
 
-  it('shows "Connecting…" until the socket connects, then hides it', async () => {
+  it('connects silently — no visible banner while the socket is still connecting', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
     const fakeSocket = createFakeSocket();
     fakeSocket.connected = false;
     mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
 
     render(<ChatScreen />);
-    // Banner waits until history reveals the list (no flash during HTTP).
-    await screen.findByText('Connecting…');
+    await waitFor(() => expect(mockedChatApi.connectChatSocket).toHaveBeenCalled());
+    expect(screen.queryByText('Connecting…')).toBeNull();
+    expect(screen.queryByText('Please Try Again')).toBeNull();
 
     fakeSocket.trigger('connect');
-    await waitFor(() => expect(screen.queryByText('Connecting…')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Please Try Again')).toBeNull());
   });
 
-  it('does not flash Connecting when the shared socket is already up', async () => {
+  it('shows a friendly "Please Try Again" banner on a socket error, never the raw socket message', async () => {
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    const fakeSocket = createFakeSocket();
+    fakeSocket.connected = false;
+    mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
+
+    render(<ChatScreen />);
+    await waitFor(() => expect(mockedChatApi.connectChatSocket).toHaveBeenCalled());
+
+    fakeSocket.trigger('connect_error', { message: 'xhr poll error' });
+    await screen.findByText('Please Try Again');
+    expect(screen.queryByText(/xhr poll error/)).toBeNull();
+
+    fakeSocket.trigger('connect');
+    await waitFor(() => expect(screen.queryByText('Please Try Again')).toBeNull());
+  });
+
+  it('does not flash any banner when the shared socket is already up', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
     mockedChatApi.isChatSocketConnected.mockReturnValue(true);
     const fakeSocket = createFakeSocket();
@@ -176,6 +194,7 @@ describe('ChatScreen', () => {
     render(<ChatScreen />);
     await waitFor(() => expect(mockedChatApi.connectChatSocket).toHaveBeenCalled());
     expect(screen.queryByText('Connecting…')).toBeNull();
+    expect(screen.queryByText('Please Try Again')).toBeNull();
   });
 
   it('connects the socket with the stored token', async () => {
@@ -193,7 +212,7 @@ describe('ChatScreen', () => {
     await SecureStore.deleteItemAsync(TOKEN_STORAGE_KEY);
 
     render(<ChatScreen />);
-    await screen.findByText('Connecting…');
+    await screen.findByLabelText('Voice note');
 
     expect(mockedChatApi.connectChatSocket).not.toHaveBeenCalled();
   });
@@ -335,6 +354,33 @@ describe('ChatScreen', () => {
     expect(input.props.value).toBe('');
     // Optimistic bubble stays visible until message:new reconciles it.
     expect(screen.getByText('gl hf')).toBeTruthy();
+  });
+
+  it('hides the composer in select mode so the ⋮ sheet does not overlap it', async () => {
+    mockedChatApi.getChatHistory.mockResolvedValue([
+      {
+        id: 'm1',
+        senderId: 'user-1',
+        senderName: 'Me',
+        text: 'pick me',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ] as any);
+    await connectAndSettle();
+
+    expect(screen.getByPlaceholderText('Message')).toBeTruthy();
+    expect(screen.getByLabelText('Voice note')).toBeTruthy();
+
+    fireEvent(screen.getByLabelText('Your message'), 'longPress');
+
+    expect(await screen.findByLabelText('Cancel selection')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Message')).toBeNull();
+    expect(screen.queryByLabelText('Voice note')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('More'));
+    expect(await screen.findByLabelText('More message actions')).toBeTruthy();
+    expect(screen.getByText('React')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Message')).toBeNull();
   });
 
   it('leaves the channel but keeps the shared socket open on unmount', async () => {

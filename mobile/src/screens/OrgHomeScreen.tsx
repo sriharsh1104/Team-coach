@@ -169,6 +169,12 @@ export function OrgHomeScreen({ navigation }: Props) {
             onPress: () =>
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
           },
+          {
+            key: 'voice',
+            label: 'Voice',
+            icon: 'mic-outline' as const,
+            onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Voice' }),
+          },
           ...(isOwner
             ? [
                 {

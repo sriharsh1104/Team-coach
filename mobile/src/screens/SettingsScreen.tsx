@@ -151,6 +151,12 @@ export function SettingsScreen({ navigation }: Props) {
             onPress={() =>
               navigation.navigate('Profile', { edit: true, tab: 'social' })
             }
+          />
+          <SettingsRow
+            icon="globe-outline"
+            label="Personal Space"
+            subtitle="Save your own links, privately"
+            onPress={() => navigation.navigate('PersonalSpace')}
             last
           />
         </View>

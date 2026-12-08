@@ -288,6 +288,23 @@ export const chatStyles = (c: ThemeColors) => ({
     backgroundColor: 'rgba(139, 156, 255, 0.1)',
   },
   sender: { fontSize: 11, color: c.textMuted, marginBottom: 2, fontWeight: '600' as const },
+  senderRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 4,
+  },
+  gameTag: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  gameTagText: {
+    fontSize: 9,
+    fontWeight: '800' as const,
+    color: '#fff',
+  },
   text: { color: c.text, flexShrink: 1 },
   textMine: { color: c.text, flexShrink: 1 },
   stickerEmoji: { fontSize: 56, lineHeight: 64 },

@@ -109,8 +109,9 @@ type VolumeTrack = { _setVolume?: (volume: number) => void };
  */
 export function useSelfHostedVoiceChannel(
   authToken: string,
-  room: 'team' | 'guild' | 'direct' = 'team',
+  room: 'team' | 'guild' | 'direct' | 'game' = 'team',
   peerId?: string | null,
+  gameRoomId?: string | null,
 ): VoiceChannelController {
   const [status, setStatus] = useState<VoiceChannelStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string>();
@@ -1038,6 +1039,7 @@ export function useSelfHostedVoiceChannel(
         authToken,
         room,
         room === 'direct' ? peerId ?? undefined : undefined,
+        room === 'game' ? gameRoomId ?? undefined : undefined,
       );
       socketRef.current = socket;
       await new Promise<void>((resolve, reject) => {
@@ -1230,6 +1232,7 @@ export function useSelfHostedVoiceChannel(
     authToken,
     room,
     peerId,
+    gameRoomId,
     attachSocketEvents,
     consumeProducer,
     refreshParticipants,
@@ -1352,7 +1355,14 @@ export function useSelfHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
-    const title = room === 'guild' ? 'Guild Voice' : 'Team Voice';
+    const title =
+      room === 'guild'
+        ? 'Guild Voice'
+        : room === 'game'
+          ? 'Game Voice'
+          : room === 'direct'
+            ? 'Call'
+            : 'Team Voice';
     const text = 'You are in voice. Tap to return to the voice channel.';
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1430,7 +1440,13 @@ export function useSelfHostedVoiceChannel(
     }
     screenProducerRef.current = null;
     try {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      // react-native-webrtc only tears down its MediaProjection foreground
+      // service (and dismisses the "screen is being shared" notification)
+      // on release() — stop() alone just halts frame capture.
+      screenStreamRef.current?.getTracks().forEach((t) => {
+        t.stop();
+        (t as unknown as { release?: () => void }).release?.();
+      });
     } catch {
       /* ignore */
     }
@@ -1670,6 +1686,16 @@ export function useSelfHostedVoiceChannel(
     })();
   }, [status, stopLocalCamera, refreshParticipants]);
 
+  // react-native-webrtc puts the flip on the track itself (same camera
+  // session, no renegotiation) — nothing to do if the camera isn't on.
+  const switchCamera = useCallback(() => {
+    const stream = cameraStreamRef.current;
+    const track = stream?.getVideoTracks()[0] as
+      | (MediaStreamTrack & { _switchCamera?: () => void })
+      | undefined;
+    track?._switchCamera?.();
+  }, []);
+
   const startMusicShare = useCallback((_pick: { title: string; mime: string; uri: string }) => {
     emitToast('Music share on self-hosted voice is coming next — screen + camera work now.');
   }, []);
@@ -1730,6 +1756,7 @@ export function useSelfHostedVoiceChannel(
       toggleMute,
       toggleScreenShare,
       toggleCamera,
+      switchCamera,
       startMusicShare,
       stopMusicShare,
       toggleParticipantMute,
@@ -1777,6 +1804,7 @@ export function useSelfHostedVoiceChannel(
       toggleMute,
       toggleScreenShare,
       toggleCamera,
+      switchCamera,
       startMusicShare,
       stopMusicShare,
       toggleParticipantMute,

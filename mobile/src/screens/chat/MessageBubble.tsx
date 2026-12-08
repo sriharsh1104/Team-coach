@@ -12,7 +12,7 @@ import { ChatStyles } from './chatStyles';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills } from './MessageReactionPills';
 import { MessageText } from './MessageText';
-import { formatMessageTime, formatSenderLabel } from './messageFormat';
+import { formatMessageTime, formatSenderLabel, gameTagColor, senderGameTag } from './messageFormat';
 import { PendingMediaOverlay } from './PendingMediaOverlay';
 import { PendingUpload } from './pendingUpload';
 import { VoiceNoteBubble } from './VoiceNoteBubble';
@@ -94,6 +94,7 @@ function MessageBubbleInner({
   // sites below and they drifted apart — a refactor dropped `isMine` from
   // one of them and your own role started showing on your own messages.
   const senderLabel = isDeleted ? null : formatSenderLabel(message, isMine);
+  const gameTag = isDeleted ? null : senderGameTag(message, isMine);
   // Multi-select checkboxes are for your own messages (delete batch).
   // A single peer message can still be selected via long-press for reply/star,
   // and shows a check while it is the active selection.
@@ -143,7 +144,17 @@ function MessageBubbleInner({
         ) : null}
         <View style={styles.bubbleCol}>
           {mediaOnly && senderLabel ? (
-            <Text style={styles.sender}>{senderLabel}</Text>
+            <View style={styles.senderRow}>
+              <Text style={styles.sender}>{senderLabel}</Text>
+              {gameTag ? (
+                <View
+                  style={[styles.gameTag, { backgroundColor: gameTagColor(gameTag) }]}
+                  accessibilityLabel={`Game: ${gameTag === 'F' ? 'Free Fire' : gameTag === 'B' ? 'BGMI' : gameTag}`}
+                >
+                  <Text style={styles.gameTagText}>{gameTag}</Text>
+                </View>
+              ) : null}
+            </View>
           ) : null}
           <View
             style={[
@@ -155,7 +166,17 @@ function MessageBubbleInner({
             ]}
           >
             {!mediaOnly && senderLabel ? (
-              <Text style={styles.sender}>{senderLabel}</Text>
+              <View style={styles.senderRow}>
+                <Text style={styles.sender}>{senderLabel}</Text>
+                {gameTag ? (
+                  <View
+                    style={[styles.gameTag, { backgroundColor: gameTagColor(gameTag) }]}
+                    accessibilityLabel={`Game: ${gameTag === 'F' ? 'Free Fire' : gameTag === 'B' ? 'BGMI' : gameTag}`}
+                  >
+                    <Text style={styles.gameTagText}>{gameTag}</Text>
+                  </View>
+                ) : null}
+              </View>
             ) : null}
             {isDeleted ? (
               <Text

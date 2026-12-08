@@ -851,7 +851,7 @@ function VoiceChannelBody({
   const joinVoice = voice.join;
   useEffect(() => {
     if (voice.status !== 'idle') return;
-    if (!consumePendingAutoJoin(roomKind)) return;
+    if (!consumePendingAutoJoin(roomKind === 'guild' ? 'guild' : 'team')) return;
     joinVoice();
   }, [voice.status, roomKind, joinVoice]);
 
@@ -1342,26 +1342,6 @@ function VoiceChannelBody({
                 style={StyleSheet.flatten([styles.iconBtn, themed.iconBtnDefault])}
               />
 
-              {/* Deafen — silence everyone else’s voice for you only */}
-              <Pressable
-                style={[
-                  styles.iconBtn,
-                  voice.isDeafened ? styles.iconBtnDanger : themed.iconBtnDefault,
-                ]}
-                onPress={voice.toggleDeafen}
-                accessibilityLabel={
-                  voice.isDeafened
-                    ? 'Hear others again'
-                    : 'Silence others — mute their audio for you'
-                }
-              >
-                <AppIcon
-                  name={voice.isDeafened ? 'ear-off' : 'ear'}
-                  size={22}
-                  color="#fff"
-                />
-              </Pressable>
-
               {/* Video: 1-on-1 Direct, or mediasoup team/guild */}
               {allowVideo ? (
                 <Pressable
@@ -1400,6 +1380,9 @@ function VoiceChannelBody({
               allowVideoSwitch={allowVideo}
               isCameraOn={voice.isCameraOn}
               onToggleCamera={voice.toggleCamera}
+              onSwitchCamera={voice.switchCamera}
+              isDeafened={voice.isDeafened}
+              onToggleDeafen={voice.toggleDeafen}
               onMusicPress={() => {
                 if (voice.musicShare?.isLocal) {
                   voice.stopMusicShare();

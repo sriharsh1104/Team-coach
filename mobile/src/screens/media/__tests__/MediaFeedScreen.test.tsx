@@ -72,6 +72,7 @@ describe('MediaFeedScreen', () => {
         screen.getByLabelText(/Filter by member, All members/i),
       );
     });
+    expect(await screen.findByLabelText('Search members')).toBeTruthy();
     await act(async () => {
       fireEvent.press(
         await screen.findByLabelText('Filter uploads by Player 2'),
@@ -79,6 +80,33 @@ describe('MediaFeedScreen', () => {
     });
 
     expect(mockedMediaApi.listMedia).toHaveBeenLastCalledWith('user-2');
+  });
+
+  it('searches members in the filter sheet with the bloom index', async () => {
+    mockedOrgApi.getMyOrg.mockResolvedValue({
+      ...org,
+      members: [
+        { userId: 'user-2', name: 'Player 2', avatarUrl: null, role: 'PLAYER' },
+        { userId: 'user-3', name: 'Aniket Saha', avatarUrl: null, role: 'PLAYER' },
+        { userId: 'user-4', name: 'GOURAB DAS', avatarUrl: null, role: 'PLAYER' },
+      ],
+    } as any);
+    render(<MediaFeedScreen navigation={navigation} route={{} as any} />);
+    await screen.findByText('Great round');
+
+    await act(async () => {
+      fireEvent.press(
+        screen.getByLabelText(/Filter by member, All members/i),
+      );
+    });
+    const search = await screen.findByLabelText('Search members');
+    fireEvent.changeText(search, 'aniket');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.getByLabelText('Filter uploads by Aniket Saha')).toBeTruthy();
+    expect(screen.queryByLabelText('Filter uploads by GOURAB DAS')).toBeNull();
+    expect(screen.queryByLabelText('Filter uploads by all members')).toBeNull();
   });
 
   it('has no upload or OCR entry point — scoreboards upload from Stats modes', async () => {

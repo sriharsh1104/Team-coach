@@ -7,6 +7,7 @@ export type AppIconName =
   | 'alarm-outline'
   | 'bluetooth'
   | 'camera-outline'
+  | 'camera-reverse-outline'
   | 'cart'
   | 'checkmark'
   | 'checkmark-circle'
@@ -402,6 +403,15 @@ const ICONS: Record<AppIconName, Renderer> = {
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       <Circle cx="12" cy="13" r="4" stroke={c} strokeWidth={2} />
+    </Svg>
+  ),
+  'camera-reverse-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M20 17a2 2 0 01-2 2H6a2 2 0 01-2-2V9a2 2 0 012-2h2.3l1.2-1.6a1 1 0 01.8-.4h3.4a1 1 0 01.8.4L15.7 7H18a2 2 0 012 2z" stroke={c} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M8.5 13a3.5 3.5 0 015.9-2.5" stroke={c} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M8.5 13a3.5 3.5 0 006.3 2.1" stroke={c} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M14.6 9.7l.6 1.3-1.4.2" stroke={c} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M9.4 16.3l-.6-1.3 1.4-.2" stroke={c} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
   'phone-portrait-outline': (c, s) => (

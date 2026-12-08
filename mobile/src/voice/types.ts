@@ -8,8 +8,10 @@ export type { MusicShareInfo };
 /**
  * Which room a session is in. 'direct' is an admin-granted 1-on-1 call
  * between two people who both hold the permission — hosted voice only.
+ * 'game' is whoever's playing or watching one live Games room — always
+ * self-hosted, regardless of how team/guild voice is configured.
  */
-export type VoiceRoomKind = 'team' | 'guild' | 'direct';
+export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
 
 export type ConnectionQualityLevel = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown';
 
@@ -107,6 +109,8 @@ export interface VoiceChannelController {
   toggleScreenShare: () => void;
   /** Publish / unpublish the front camera mid-call (direct hosted, or mediasoup). */
   toggleCamera: () => void;
+  /** Flip between front and back camera while it's on. No-op if it's off. */
+  switchCamera?: () => void;
   /**
    * Self-hosted: local uplink looks weak (loss/RTT). UI can warn to turn off
    * camera/screen — we never force-stop video.

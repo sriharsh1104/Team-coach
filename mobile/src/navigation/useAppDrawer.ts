@@ -132,6 +132,12 @@ export function useOrgDrawer() {
             onPress: () =>
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
           },
+          {
+            key: 'voice',
+            label: 'Voice',
+            icon: 'mic-outline' as const,
+            onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Voice' }),
+          },
           ...(isOwner
             ? [
                 {
@@ -258,6 +264,12 @@ export function useGuildDrawer() {
             label: 'Games',
             icon: 'game-controller-outline' as const,
             onPress: () => goToSection(navigation, 'GuildHome', { screen: 'Games' }),
+          },
+          {
+            key: 'guildVoice',
+            label: 'Voice',
+            icon: 'mic-outline' as const,
+            onPress: () => goToSection(navigation, 'GuildHome', { screen: 'GuildVoice' }),
           },
         ],
       },

@@ -7,7 +7,10 @@ import {
   StyleSheet,
   Modal,
   Pressable,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../ui/AppIcon';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as mediaApi from '../../api/media';
@@ -31,13 +34,25 @@ import {
 } from '../../api/queryCache';
 import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
 import { MediaViewerModal } from '../chat/MediaViewerModal';
+import { ListSearchField } from '../../ui/ListSearchField';
+import { useDebouncedValue } from '../../ui/useDebouncedValue';
+import {
+  bloomFilterMembers,
+  buildMemberBloomIndex,
+} from '../../ui/memberBloomSearch';
+import { setFloatingTabModalHide } from '../../navigation/floatingTabVisibility';
+
 type Props = NativeStackScreenProps<MainStackParamList, 'MediaFeed'>;
+
+type FilterRow = { userId: string | null; name: string };
 
 export function MediaFeedScreen({ navigation }: Props) {
   const realtime = useOrgRealtimeOptional();
   const { colors } = useTheme();
   const { formatDateTime } = useDateTimeFormat();
   const styles = useThemedStyles(mediaFeedStyles);
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [members, setMembers] = useState<OrgMember[]>([]);
   const [selectedUploaderId, setSelectedUploaderId] = useState<string | null>(
     null,
@@ -52,6 +67,8 @@ export function MediaFeedScreen({ navigation }: Props) {
     uri: string;
   } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [memberQueryDraft, setMemberQueryDraft] = useState('');
+  const memberQuery = useDebouncedValue(memberQueryDraft.trim(), 150);
 
   const filterLabel = useMemo(() => {
     if (!selectedUploaderId) return 'All members';
@@ -59,6 +76,36 @@ export function MediaFeedScreen({ navigation }: Props) {
       members.find((m) => m.userId === selectedUploaderId)?.name ?? 'Member'
     );
   }, [members, selectedUploaderId]);
+
+  const memberBloom = useMemo(
+    () =>
+      buildMemberBloomIndex(members, (m) => ({
+        name: m.name,
+        email: m.email,
+        inGameName: m.inGameName,
+      })),
+    [members],
+  );
+
+  const filterRows = useMemo((): FilterRow[] => {
+    const matched = bloomFilterMembers(memberBloom, memberQuery).map((m) => ({
+      userId: m.userId as string | null,
+      name: m.name,
+    }));
+    if (!memberQuery) {
+      return [{ userId: null, name: 'All members' }, ...matched];
+    }
+    return matched;
+  }, [memberBloom, memberQuery]);
+
+  useEffect(() => {
+    setFloatingTabModalHide(filterOpen);
+    return () => setFloatingTabModalHide(false);
+  }, [filterOpen]);
+
+  useEffect(() => {
+    if (!filterOpen) setMemberQueryDraft('');
+  }, [filterOpen]);
 
   const loadMembers = useCallback(async (opts?: { force?: boolean }) => {
     await revalidate(
@@ -142,27 +189,59 @@ export function MediaFeedScreen({ navigation }: Props) {
           transparent
           animationType="fade"
           onRequestClose={() => setFilterOpen(false)}
+          statusBarTranslucent
+          {...(Platform.OS === 'ios'
+            ? { presentationStyle: 'overFullScreen' as const }
+            : null)}
         >
-          <Pressable
-            style={staticStyles.filterBackdrop}
-            onPress={() => setFilterOpen(false)}
-          >
+          <View style={staticStyles.filterBackdrop} pointerEvents="box-none">
             <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setFilterOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss member filter"
+            />
+            <View
               style={[
                 staticStyles.filterSheet,
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.border,
+                  maxHeight: Math.min(windowHeight * 0.72, 560),
+                  paddingBottom: Math.max(insets.bottom, 12) + 8,
                 },
               ]}
-              onPress={(e) => e.stopPropagation()}
             >
               <Text style={[styles.filterSheetTitle, { color: colors.text }]}>
                 Filter by member
               </Text>
+              <View style={staticStyles.filterSearch}>
+                <ListSearchField
+                  value={memberQueryDraft}
+                  onChangeText={setMemberQueryDraft}
+                  placeholder="Search members"
+                  accessibilityLabel="Search members"
+                />
+              </View>
               <FlatList
-                data={[{ userId: null as string | null, name: 'All members' }, ...members]}
+                data={filterRows}
                 keyExtractor={(item) => item.userId ?? 'all'}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+                style={[
+                  staticStyles.filterList,
+                  {
+                    // Title + search + padding leave the rest of the sheet
+                    // for a scrollable list (otherwise rows trap under the dock).
+                    maxHeight: Math.min(windowHeight * 0.72, 560) - 150,
+                  },
+                ]}
+                contentContainerStyle={staticStyles.filterListContent}
+                ListEmptyComponent={
+                  <Text style={[styles.empty, { marginTop: 12 }]}>
+                    No members match that search.
+                  </Text>
+                }
                 renderItem={({ item }) => {
                   const active = selectedUploaderId === item.userId;
                   return (
@@ -203,8 +282,8 @@ export function MediaFeedScreen({ navigation }: Props) {
                   );
                 }}
               />
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </Modal>
 
         <FlatList
@@ -297,14 +376,26 @@ const staticStyles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'flex-end',
+    zIndex: 1000,
+    elevation: 40,
   },
   filterSheet: {
-    maxHeight: '70%',
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     paddingTop: 14,
-    paddingBottom: 20,
+    zIndex: 1001,
+    elevation: 48,
+  },
+  filterSearch: {
+    paddingHorizontal: 12,
+    marginBottom: 4,
+  },
+  filterList: {
+    flexGrow: 0,
+  },
+  filterListContent: {
+    paddingBottom: 8,
   },
   filterRow: {
     flexDirection: 'row',

@@ -33,6 +33,8 @@ export type VoiceActivation =
       /** 1-on-1 only — same Contabo SFU pair room as hosted LiveKit used. */
       peerId?: string;
       peerName?: string;
+      /** 'game' only — which live Games room this session's voice is for. */
+      gameRoomId?: string;
     };
 
 type VoiceContextValue = {
@@ -47,6 +49,8 @@ type VoiceContextValue = {
   activationPeerId: string | null;
   /** 1-on-1 peer display name from the live activation. */
   activationPeerName: string | null;
+  /** 'game' only — which live Games room the active session's voice is for. */
+  activationGameRoomId: string | null;
   /** Whether the voice screen is currently focused (user is looking at it). */
   isScreenFocused: boolean;
   /** Activate a voice session with the given config. */
@@ -62,6 +66,7 @@ const VoiceContext = createContext<VoiceContextValue>({
   activationRoom: null,
   activationPeerId: null,
   activationPeerName: null,
+  activationGameRoomId: null,
   isScreenFocused: false,
   activate: () => {},
   deactivate: () => {},
@@ -124,18 +129,22 @@ const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
   token,
   room,
   peerId,
+  gameRoomId,
   onController,
 }: {
   token: string;
   room: VoiceRoomKind;
   peerId?: string;
+  gameRoomId?: string;
   onController: (c: VoiceChannelController) => void;
 }) {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { useSelfHostedVoiceChannel } = require('./useSelfHostedVoiceChannel') as {
     useSelfHostedVoiceChannel: typeof import('./useSelfHostedVoiceChannel').useSelfHostedVoiceChannel;
   };
-  const controller = useSelfHostedVoiceChannel(token, room === 'direct' ? 'direct' : room === 'guild' ? 'guild' : 'team', peerId);
+  const kind =
+    room === 'direct' ? 'direct' : room === 'guild' ? 'guild' : room === 'game' ? 'game' : 'team';
+  const controller = useSelfHostedVoiceChannel(token, kind, peerId, gameRoomId);
 
   useEffect(() => {
     onController(controller);
@@ -185,6 +194,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         if (
           nextRoom === 'direct' &&
           prev.peerId !== config.peerId
+        ) {
+          return config;
+        }
+        // Same "game" kind but a different room is a different call.
+        if (
+          nextRoom === 'game' &&
+          prev.mode === 'self' &&
+          config.mode === 'self' &&
+          prev.gameRoomId !== config.gameRoomId
         ) {
           return config;
         }
@@ -254,6 +272,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const activationRoom = activation ? (activation.room ?? 'team') : null;
   const activationPeerId = activation?.peerId ?? null;
   const activationPeerName = activation?.peerName ?? null;
+  const activationGameRoomId =
+    (activation?.mode === 'self' ? activation.gameRoomId : undefined) ?? null;
 
   return (
     <VoiceContext.Provider
@@ -262,6 +282,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         activationRoom,
         activationPeerId,
         activationPeerName,
+        activationGameRoomId,
         isScreenFocused,
         activate,
         deactivate,
@@ -282,10 +303,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       ) : null}
       {activation?.mode === 'self' ? (
         <SelfHostedVoiceHolder
-          key={`self:${activation.room ?? 'team'}:${activation.peerId ?? ''}:${activation.token}`}
+          key={`self:${activation.room ?? 'team'}:${activation.peerId ?? ''}:${activation.gameRoomId ?? ''}:${activation.token}`}
           token={activation.token}
           room={activation.room ?? 'team'}
           peerId={activation.peerId}
+          gameRoomId={activation.gameRoomId}
           onController={handleController}
         />
       ) : null}

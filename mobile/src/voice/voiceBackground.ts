@@ -40,7 +40,11 @@ function loadNative(): NativeVoiceService | null {
 export function startVoiceBackground(
   title: string,
   text: string,
-  state: { muted?: boolean; deafened?: boolean; room?: 'team' | 'guild' } = {},
+  state: {
+    muted?: boolean;
+    deafened?: boolean;
+    room?: 'team' | 'guild' | 'direct' | 'game';
+  } = {},
 ): void {
   try {
     loadNative()?.startVoiceService?.(

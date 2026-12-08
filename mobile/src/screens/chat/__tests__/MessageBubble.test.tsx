@@ -57,6 +57,27 @@ describe('MessageBubble', () => {
     expect(screen.getByText(/Rhea/)).toBeTruthy();
   });
 
+  it('badges the sender with their game on Organization Chat', () => {
+    render(
+      <MessageBubble
+        {...baseProps}
+        message={message({ channelKey: 'organization', senderGame: 'BGMI' })}
+      />,
+    );
+    expect(screen.getByLabelText('Game: BGMI')).toBeTruthy();
+  });
+
+  it('never badges your own messages, or outside Organization Chat', () => {
+    render(
+      <MessageBubble
+        {...baseProps}
+        message={message({ channelKey: 'organization', senderGame: 'FREE_FIRE' })}
+        isMine
+      />,
+    );
+    expect(screen.queryByLabelText(/^Game:/)).toBeNull();
+  });
+
   it('reports taps and long-presses with the message', () => {
     const onPress = jest.fn();
     const onLongPress = jest.fn();

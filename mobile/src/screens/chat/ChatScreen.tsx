@@ -1081,6 +1081,16 @@ export function ChatScreen({
     setSelectMoreOpen(false);
   }, []);
 
+  // Selection owns the chrome (top action bar + ⋮ sheet). Hide the composer
+  // so the overflow sheet never stacks under the Message / mic row.
+  useEffect(() => {
+    if (!selectMode) return;
+    Keyboard.dismiss();
+    setShowAttach(false);
+    setShowEmoji(false);
+    setVoiceNoteActive(false);
+  }, [selectMode]);
+
   const toggleSelect = useCallback(
     (msg: ChatMessage) => {
       // Soft-deleted rows are placeholders — no select actions on them.
@@ -2243,12 +2253,10 @@ export function ChatScreen({
           />
         )}
       />
-      {listReady && !isConnected && (
-        <Text style={styles.connecting}>
-          {connectError ? `Connecting… (${connectError})` : 'Connecting…'}
-        </Text>
+      {listReady && !isConnected && connectError && (
+        <Text style={styles.connecting}>Please Try Again</Text>
       )}
-      {showAttach ? (
+      {!selectMode && showAttach ? (
         <AttachMenu
           onPickMedia={(option) => {
             setShowAttach(false);
@@ -2256,7 +2264,7 @@ export function ChatScreen({
           }}
         />
       ) : null}
-      {showEmoji ? (
+      {!selectMode && showEmoji ? (
         <EmojiPanel
           onPickEmoji={(emoji) => {
             setDraft((prev) => {
@@ -2412,199 +2420,203 @@ export function ChatScreen({
         onClose={() => setForwardTarget(null)}
         onForward={onForwardSelected}
       />
-      {mentionSuggestions.length > 0 ? (
-        <View style={styles.mentionMenu}>
-          {mentionSuggestions.map((mate) => (
-            <Pressable
-              key={mate.userId}
-              style={styles.mentionOption}
-              onPress={() => pickMention(mate)}
-            >
-              <Text style={styles.mentionIgn}>@{mate.inGameName}</Text>
-              <Text style={styles.mentionName}>{mate.name}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-      {(replyTo || editingId) && (
-        <View style={styles.composeBanner}>
-          <View style={styles.composeBannerBody}>
-            <Text style={styles.composeBannerTitle}>
-              {editingId
-                ? 'Edit message'
-                : replyTo &&
-                    replyTo.channelKey &&
-                    replyTo.channelKey !== channelKey
-                  ? `Reply privately to ${replyTo.senderName}`
-                  : `Reply to ${replyTo?.senderName}`}
-            </Text>
-            <Text style={styles.composeBannerPreview} numberOfLines={1}>
-              {editingId
-                ? draft
-                : replyTo?.text?.trim() ||
-                  (replyTo?.mediaType === 'VIDEO' ? 'Video' : 'Photo')}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => {
-              setReplyTo(null);
-              if (editingId) {
-                setEditingId(null);
-                setDraft('');
-                setCaret(0);
-              }
-            }}
-            hitSlop={8}
-            accessibilityLabel="Cancel compose"
-          >
-            <Text style={styles.composeBannerClose}>✕</Text>
-          </Pressable>
-        </View>
-      )}
-      <ChatStatusLine
-        label={
-          typingLabel([...typingUsers.values()]) ??
-          (!isGroup ? presenceLabel(peerPresence) : null)
-        }
-      />
-      <View style={styles.inputRow}>
-        {voiceNoteActive && !editingId ? (
-          <VoiceRecorderButton
-            autoStart
-            onCancel={() => setVoiceNoteActive(false)}
-            onRecorded={(note) => {
-              setVoiceNoteActive(false);
-              const parent = replyTo;
-              setReplyTo(null);
-              startMediaSend(
-                { uri: note.uri, fileName: note.fileName, mimeType: note.mimeType },
-                'AUDIO',
-                { replyTo: parent },
-              );
-            }}
+      {!selectMode ? (
+        <>
+          {mentionSuggestions.length > 0 ? (
+            <View style={styles.mentionMenu}>
+              {mentionSuggestions.map((mate) => (
+                <Pressable
+                  key={mate.userId}
+                  style={styles.mentionOption}
+                  onPress={() => pickMention(mate)}
+                >
+                  <Text style={styles.mentionIgn}>@{mate.inGameName}</Text>
+                  <Text style={styles.mentionName}>{mate.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {(replyTo || editingId) && (
+            <View style={styles.composeBanner}>
+              <View style={styles.composeBannerBody}>
+                <Text style={styles.composeBannerTitle}>
+                  {editingId
+                    ? 'Edit message'
+                    : replyTo &&
+                        replyTo.channelKey &&
+                        replyTo.channelKey !== channelKey
+                      ? `Reply privately to ${replyTo.senderName}`
+                      : `Reply to ${replyTo?.senderName}`}
+                </Text>
+                <Text style={styles.composeBannerPreview} numberOfLines={1}>
+                  {editingId
+                    ? draft
+                    : replyTo?.text?.trim() ||
+                      (replyTo?.mediaType === 'VIDEO' ? 'Video' : 'Photo')}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setReplyTo(null);
+                  if (editingId) {
+                    setEditingId(null);
+                    setDraft('');
+                    setCaret(0);
+                  }
+                }}
+                hitSlop={8}
+                accessibilityLabel="Cancel compose"
+              >
+                <Text style={styles.composeBannerClose}>✕</Text>
+              </Pressable>
+            </View>
+          )}
+          <ChatStatusLine
+            label={
+              typingLabel([...typingUsers.values()]) ??
+              (!isGroup ? presenceLabel(peerPresence) : null)
+            }
           />
-        ) : (
-          <>
-            <Pressable
-              onPress={() => {
-                Keyboard.dismiss();
-                setShowAttach(false);
-                setShowEmoji((v) => !v);
-              }}
-              hitSlop={8}
-              accessibilityLabel={showEmoji ? 'Show keyboard' : 'Emoji'}
-              style={styles.attachBtn}
-              disabled={!!editingId}
-            >
-              <AppIcon
-                name={showEmoji ? 'close' : 'happy-outline'}
-                size={26}
-                color={colors.textMuted}
-                style={editingId ? { opacity: 0.35 } : undefined}
+          <View style={styles.inputRow}>
+            {voiceNoteActive && !editingId ? (
+              <VoiceRecorderButton
+                autoStart
+                onCancel={() => setVoiceNoteActive(false)}
+                onRecorded={(note) => {
+                  setVoiceNoteActive(false);
+                  const parent = replyTo;
+                  setReplyTo(null);
+                  startMediaSend(
+                    { uri: note.uri, fileName: note.fileName, mimeType: note.mimeType },
+                    'AUDIO',
+                    { replyTo: parent },
+                  );
+                }}
               />
-            </Pressable>
-            <View style={styles.composeField}>
-              <TextInput
-                style={[
-                  shared.input,
-                  styles.composeInput,
-                  styles.composeInputInField,
-                  { marginBottom: 0 },
-                ]}
-                placeholder={
-                  editingId
-                    ? 'Edit message…'
-                    : replyTo
-                      ? 'Reply…'
-                      : 'Message'
-                }
-                placeholderTextColor={colors.textDim}
-                value={draft}
-                multiline
-                onFocus={() => {
-                  setShowAttach(false);
-                  setShowEmoji(false);
-                }}
-                onChangeText={(text) => {
-                  setDraft(text);
-                  setCaret(text.length);
-                  if (text.trim()) notifyTyping();
-                  else clearTypingNow();
-                }}
-                onSelectionChange={(e) => {
-                  setCaret(e.nativeEvent.selection.end);
-                }}
-                onSubmitEditing={onSend}
-              />
-              {!editingId ? (
-                <View style={styles.composeFieldActions}>
-                  <Pressable
-                    onPress={() => {
-                      Keyboard.dismiss();
+            ) : (
+              <>
+                <Pressable
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setShowAttach(false);
+                    setShowEmoji((v) => !v);
+                  }}
+                  hitSlop={8}
+                  accessibilityLabel={showEmoji ? 'Show keyboard' : 'Emoji'}
+                  style={styles.attachBtn}
+                  disabled={!!editingId}
+                >
+                  <AppIcon
+                    name={showEmoji ? 'close' : 'happy-outline'}
+                    size={26}
+                    color={colors.textMuted}
+                    style={editingId ? { opacity: 0.35 } : undefined}
+                  />
+                </Pressable>
+                <View style={styles.composeField}>
+                  <TextInput
+                    style={[
+                      shared.input,
+                      styles.composeInput,
+                      styles.composeInputInField,
+                      { marginBottom: 0 },
+                    ]}
+                    placeholder={
+                      editingId
+                        ? 'Edit message…'
+                        : replyTo
+                          ? 'Reply…'
+                          : 'Message'
+                    }
+                    placeholderTextColor={colors.textDim}
+                    value={draft}
+                    multiline
+                    onFocus={() => {
+                      setShowAttach(false);
                       setShowEmoji(false);
-                      setShowAttach((v) => !v);
                     }}
-                    hitSlop={6}
-                    accessibilityLabel="Attach"
-                    style={styles.composeFieldBtn}
+                    onChangeText={(text) => {
+                      setDraft(text);
+                      setCaret(text.length);
+                      if (text.trim()) notifyTyping();
+                      else clearTypingNow();
+                    }}
+                    onSelectionChange={(e) => {
+                      setCaret(e.nativeEvent.selection.end);
+                    }}
+                    onSubmitEditing={onSend}
+                  />
+                  {!editingId ? (
+                    <View style={styles.composeFieldActions}>
+                      <Pressable
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setShowEmoji(false);
+                          setShowAttach((v) => !v);
+                        }}
+                        hitSlop={6}
+                        accessibilityLabel="Attach"
+                        style={styles.composeFieldBtn}
+                      >
+                        <AppIcon
+                          name={showAttach ? 'close' : 'add-circle-outline'}
+                          size={22}
+                          color={colors.textMuted}
+                        />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          setShowAttach(false);
+                          setShowEmoji(false);
+                          void onPickMedia('camera');
+                        }}
+                        hitSlop={6}
+                        accessibilityLabel="Camera"
+                        style={styles.composeFieldBtn}
+                      >
+                        <AppIcon
+                          name="camera-outline"
+                          size={22}
+                          color={colors.textMuted}
+                        />
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+                {draft.trim() || editingId ? (
+                  <Pressable
+                    style={styles.sendIconBtn}
+                    onPress={onSend}
+                    accessibilityRole="button"
+                    accessibilityLabel={editingId ? 'Save edit' : 'Send'}
+                    hitSlop={8}
                   >
                     <AppIcon
-                      name={showAttach ? 'close' : 'add-circle-outline'}
-                      size={22}
-                      color={colors.textMuted}
+                      name={editingId ? 'checkmark-circle' : 'send'}
+                      size={24}
+                      color={colors.icon}
                     />
                   </Pressable>
+                ) : (
                   <Pressable
+                    style={styles.micFab}
                     onPress={() => {
                       setShowAttach(false);
                       setShowEmoji(false);
-                      void onPickMedia('camera');
+                      setVoiceNoteActive(true);
                     }}
-                    hitSlop={6}
-                    accessibilityLabel="Camera"
-                    style={styles.composeFieldBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Voice note"
+                    hitSlop={8}
                   >
-                    <AppIcon
-                      name="camera-outline"
-                      size={22}
-                      color={colors.textMuted}
-                    />
+                    <AppIcon name="mic" size={22} color={colors.chromeInk} />
                   </Pressable>
-                </View>
-              ) : null}
-            </View>
-            {draft.trim() || editingId ? (
-              <Pressable
-                style={styles.sendIconBtn}
-                onPress={onSend}
-                accessibilityRole="button"
-                accessibilityLabel={editingId ? 'Save edit' : 'Send'}
-                hitSlop={8}
-              >
-                <AppIcon
-                  name={editingId ? 'checkmark-circle' : 'send'}
-                  size={24}
-                  color={colors.icon}
-                />
-              </Pressable>
-            ) : (
-              <Pressable
-                style={styles.micFab}
-                onPress={() => {
-                  setShowAttach(false);
-                  setShowEmoji(false);
-                  setVoiceNoteActive(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Voice note"
-                hitSlop={8}
-              >
-                <AppIcon name="mic" size={22} color={colors.chromeInk} />
-              </Pressable>
+                )}
+              </>
             )}
-          </>
-        )}
-      </View>
+          </View>
+        </>
+      ) : null}
 
       <MediaViewerModal
         visible={!!viewerMedia}
