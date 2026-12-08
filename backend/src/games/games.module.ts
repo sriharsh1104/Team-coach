@@ -21,5 +21,8 @@ import { GamesService } from './games.service';
     GamesStatsService,
     PushNotificationService,
   ],
+  // VoiceModule reads live room membership to authorise joining a game's
+  // voice channel (who's currently playing or watching that room).
+  exports: [GamesService],
 })
 export class GamesModule {}

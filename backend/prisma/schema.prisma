@@ -177,6 +177,7 @@ model User {
   stepBadges            StepBadge[]
   routineItems          RoutineItem[]
   routineCompletions    RoutineCompletion[]
+  personalLinks         PersonalLink[]
 
   @@index([profileCompletionExpiresAt])
 }
@@ -1223,4 +1224,20 @@ model RoutineCompletion {
 
   @@unique([routineItemId, day])
   @@index([userId, day])
+}
+
+/// Personal Space — a private list of links each user saves for themselves
+/// (never shared with org/guild mates). Order is user-controlled drag order.
+model PersonalLink {
+  id        String   @id @default(cuid())
+  userId    String
+  label     String
+  url       String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sortOrder])
 }

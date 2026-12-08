@@ -17,6 +17,7 @@ import { GameProfileVisibilityDto } from './dto/game-profile-visibility.dto';
 import { ConfirmAccountActionDto } from './dto/confirm-account-action.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { SetPushTokenDto } from './dto/set-push-token.dto';
+import { UpsertPersonalLinkDto } from './dto/upsert-personal-link.dto';
 import { mergePushToken, removePushToken } from '../common/push-tokens';
 import {
   GameId,
@@ -731,6 +732,58 @@ export class UsersService {
       throw new NotFoundException('Device not found');
     }
     await this.prisma.device.delete({ where: { id: deviceId } });
+  }
+
+  // Personal Space — a private list of links each user keeps for themselves.
+  // Never exposed on anyone else's profile.
+  async listPersonalLinks(userId: string) {
+    return this.prisma.personalLink.findMany({
+      where: { userId },
+      orderBy: { sortOrder: 'asc' },
+    });
+  }
+
+  async addPersonalLink(userId: string, dto: UpsertPersonalLinkDto) {
+    const last = await this.prisma.personalLink.findFirst({
+      where: { userId },
+      orderBy: { sortOrder: 'desc' },
+      select: { sortOrder: true },
+    });
+    return this.prisma.personalLink.create({
+      data: {
+        userId,
+        label: dto.label.trim(),
+        url: dto.url.trim(),
+        sortOrder: (last?.sortOrder ?? -1) + 1,
+      },
+    });
+  }
+
+  async updatePersonalLink(
+    userId: string,
+    linkId: string,
+    dto: UpsertPersonalLinkDto,
+  ) {
+    const link = await this.prisma.personalLink.findUnique({
+      where: { id: linkId },
+    });
+    if (!link || link.userId !== userId) {
+      throw new NotFoundException('Link not found');
+    }
+    return this.prisma.personalLink.update({
+      where: { id: linkId },
+      data: { label: dto.label.trim(), url: dto.url.trim() },
+    });
+  }
+
+  async removePersonalLink(userId: string, linkId: string) {
+    const link = await this.prisma.personalLink.findUnique({
+      where: { id: linkId },
+    });
+    if (!link || link.userId !== userId) {
+      throw new NotFoundException('Link not found');
+    }
+    await this.prisma.personalLink.delete({ where: { id: linkId } });
   }
 
   async setPushToken(userId: string, dto: SetPushTokenDto) {

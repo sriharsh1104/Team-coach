@@ -21,6 +21,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpsertGameProfileDto } from './dto/upsert-game-profile.dto';
 import { GameProfileVisibilityDto } from './dto/game-profile-visibility.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { UpsertPersonalLinkDto } from './dto/upsert-personal-link.dto';
 import { SetPushTokenDto } from './dto/set-push-token.dto';
 import { ConfirmAccountActionDto } from './dto/confirm-account-action.dto';
 
@@ -116,6 +117,36 @@ export class UsersController {
     @Param('id') deviceId: string,
   ) {
     return this.usersService.removeDevice(user.userId, deviceId);
+  }
+
+  @Get('me/personal-links')
+  listPersonalLinks(@CurrentUser() user: { userId: string }) {
+    return this.usersService.listPersonalLinks(user.userId);
+  }
+
+  @Post('me/personal-links')
+  addPersonalLink(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: UpsertPersonalLinkDto,
+  ) {
+    return this.usersService.addPersonalLink(user.userId, dto);
+  }
+
+  @Patch('me/personal-links/:id')
+  updatePersonalLink(
+    @CurrentUser() user: { userId: string },
+    @Param('id') linkId: string,
+    @Body() dto: UpsertPersonalLinkDto,
+  ) {
+    return this.usersService.updatePersonalLink(user.userId, linkId, dto);
+  }
+
+  @Delete('me/personal-links/:id')
+  removePersonalLink(
+    @CurrentUser() user: { userId: string },
+    @Param('id') linkId: string,
+  ) {
+    return this.usersService.removePersonalLink(user.userId, linkId);
   }
 
   @Patch('me/push-token')

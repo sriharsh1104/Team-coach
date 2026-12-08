@@ -407,18 +407,42 @@ export class ChatService {
       );
     }
 
+    // Clear-for-me cutoffs so a cleared/deleted chat hides history for
+    // *this* user without wiping anyone else's copy.
+    const clearRows = await this.prisma.chatClear.findMany({
+      where: { userId, orgId },
+      select: { channelKey: true, clearedAt: true },
+    });
+    const clearByChannel = new Map(
+      clearRows.map((r) => [r.channelKey, r.clearedAt] as const),
+    );
+
+    const laterCutoff = (a?: Date, b?: Date) => {
+      if (!a) return b;
+      if (!b) return a;
+      return a > b ? a : b;
+    };
+
+    const groupClear = clearByChannel.get(teamKey);
+    const groupFloor = laterCutoff(groupCutoff, groupClear);
     const groupUnread = roster
-      ? await this.countUnread(userId, orgId, teamKey, groupCutoff)
+      ? await this.countUnread(userId, orgId, teamKey, groupFloor)
       : 0;
     const groupLast = roster
-      ? await this.lastMessage(orgId, teamKey, groupCutoff)
+      ? await this.lastMessage(orgId, teamKey, groupFloor)
       : null;
 
     const dms = await Promise.all(
       peers.map(async (u) => {
         const channelKey = this.dmChannelKey(userId, u.id);
-        const unreadCount = await this.countUnread(userId, orgId, channelKey);
-        const last = await this.lastMessage(orgId, channelKey);
+        const clearAt = clearByChannel.get(channelKey);
+        const unreadCount = await this.countUnread(
+          userId,
+          orgId,
+          channelKey,
+          clearAt,
+        );
+        const last = await this.lastMessage(orgId, channelKey, clearAt);
         const nickname = nickByTarget.get(u.id) ?? null;
         return {
           channelKey,
@@ -464,13 +488,17 @@ export class ChatService {
     const guildCutoff = guildJoinedAt
       ? await this.historyCutoffFor(orgId, guildKey, guildJoinedAt)
       : undefined;
+    const guildFloor = laterCutoff(
+      guildCutoff,
+      clearByChannel.get(guildKey),
+    );
     const guildUnread = await this.countUnread(
       userId,
       orgId,
       guildKey,
-      guildCutoff,
+      guildFloor,
     );
-    const guildLast = await this.lastMessage(orgId, guildKey, guildCutoff);
+    const guildLast = await this.lastMessage(orgId, guildKey, guildFloor);
     const guildSeatCount = await this.prisma.guildMembership.count({
       where: { orgId, game: viewerGame },
     });
@@ -481,12 +509,18 @@ export class ChatService {
     const orgWideMemberCount = await this.prisma.guildMembership.count({
       where: { orgId },
     });
+    const orgFloor = clearByChannel.get(ORGANIZATION_CHANNEL);
     const orgUnread = await this.countUnread(
       userId,
       orgId,
       ORGANIZATION_CHANNEL,
+      orgFloor,
     );
-    const orgLast = await this.lastMessage(orgId, ORGANIZATION_CHANNEL);
+    const orgLast = await this.lastMessage(
+      orgId,
+      ORGANIZATION_CHANNEL,
+      orgFloor,
+    );
 
     const channels = [
       ...(roster
@@ -623,6 +657,11 @@ export class ChatService {
           })
         ).map((s) => s.messageId)
       : null;
+    // A message the user explicitly starred stays visible in Starred
+    // Messages even if it predates their join-date floor or a later
+    // "clear chat for me" — the cutoffs exist to hide noise the user never
+    // asked to see again, not something they deliberately bookmarked.
+    if (starredIds) lowerBound = undefined;
 
     // Delta sync wins over tip-page when `after` is set and `before` is not
     // (pagination still uses `before` exclusively).
@@ -669,6 +708,10 @@ export class ChatService {
     // storing role on the message (which would go stale on a promotion).
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
     const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const gameByUserId =
+      channelKey === ORGANIZATION_CHANNEL
+        ? await this.loadSenderGames(orgId, senderIds)
+        : null;
     const replyMap = await this.loadReplyPreviews(
       messages.map((m) => m.replyToId).filter((id): id is string => !!id),
     );
@@ -726,6 +769,7 @@ export class ChatService {
                 }
               : undefined,
             reactionsByMessage.get(m.id),
+            gameByUserId?.get(m.senderId) ?? null,
           ),
           starred: starSet.has(m.id),
           pinned: pinSet.has(m.id),
@@ -962,6 +1006,10 @@ export class ChatService {
     const senderMembership = await this.prisma.membership.findFirst({
       where: { userId, orgId },
     });
+    const senderGame =
+      channelKey === ORGANIZATION_CHANNEL
+        ? ((await this.loadSenderGames(orgId, [userId])).get(userId) ?? null)
+        : null;
 
     // Socket broadcast is one payload for every viewer — mint a fresh CDN
     // URL (or viewer-scoped proxy) so the image paints immediately instead
@@ -974,6 +1022,8 @@ export class ChatService {
       senderName,
       senderMembership ?? undefined,
       replyPreview,
+      undefined,
+      senderGame,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -2198,6 +2248,31 @@ export class ChatService {
     return new Map(memberships.map((m) => [m.userId, m]));
   }
 
+  /**
+   * Which game seat each sender currently holds (roster preferred, else
+   * guild). Used by Organization Chat to tag bubbles with F / B.
+   */
+  private async loadSenderGames(
+    orgId: string,
+    userIds: string[],
+  ): Promise<Map<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const [roster, guild] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { orgId, userId: { in: userIds } },
+        select: { userId: true, game: true },
+      }),
+      this.prisma.guildMembership.findMany({
+        where: { orgId, userId: { in: userIds } },
+        select: { userId: true, game: true },
+      }),
+    ]);
+    const map = new Map<string, string>();
+    for (const g of guild) map.set(g.userId, g.game);
+    for (const m of roster) map.set(m.userId, m.game);
+    return map;
+  }
+
   // Chat messages store a stable `/chat/files/{fileKey}?token=…` proxy
   // (or, for older rows, a Cloudinary delivery URL). On every history/media
   // list we turn that into something the viewer can load right now:
@@ -2343,6 +2418,7 @@ export class ChatService {
       deleted?: boolean;
     },
     reactions?: ReactionSummary[],
+    senderGame?: string | null,
   ) {
     const deleted = !!message.deletedAt;
     return {
@@ -2354,6 +2430,8 @@ export class ChatService {
       // to read a role from) — the name still shows, just no role badge.
       senderRole: senderMembership?.role ?? null,
       senderIsOwner: senderMembership?.isOwner ?? false,
+      /** FREE_FIRE | BGMI | … — Organization Chat uses this for F / B tags. */
+      senderGame: senderGame ?? null,
       text: deleted ? null : message.text,
       mediaUrl: deleted ? null : message.mediaUrl,
       mediaType: deleted ? null : message.mediaType,

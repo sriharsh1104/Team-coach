@@ -18,6 +18,8 @@ import { MembershipService } from '../membership/membership.service';
 import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { resolveGuildAccess } from './guild-access';
 import { resolveDirectRoomAccess } from './direct-access';
+import { resolveGameAccess, GAME_VOICE_MAX_PARTICIPANTS } from './game-access';
+import { GamesService } from '../games/games.service';
 import {
   DIRECT_VOICE_MAX_PARTICIPANTS,
   GUILD_VOICE_MAX_PARTICIPANTS,
@@ -40,8 +42,14 @@ import {
 /** Don't spam the roster on flaky reconnects from the same person. */
 const TEAM_JOIN_PUSH_COOLDOWN_MS = 3 * 60 * 1000;
 
-/** 'team' = org roster; 'guild' = guild-wide; 'direct' = 1-on-1 pair room. */
-type VoiceRoomKind = 'team' | 'guild' | 'direct';
+/** Hold near-simultaneous joins so a team stacking into voice gets one push, not a flood. */
+const TEAM_JOIN_BATCH_WINDOW_MS = 8 * 1000;
+
+/**
+ * 'team' = org roster; 'guild' = guild-wide; 'direct' = 1-on-1 pair room;
+ * 'game' = whoever's playing or watching one live Games room.
+ */
+type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
 
 /** Hard cap for Guild Voice — one extra join past this is refused. */
 export { GUILD_VOICE_MAX_PARTICIPANTS };
@@ -86,6 +94,14 @@ function parseClientPlatform(raw: unknown): VoiceClientPlatform {
   return raw === 'mobile' || raw === 'desktop' || raw === 'web' ? raw : 'web';
 }
 
+/** "Alice joined…" / "Alice and Bob joined…" / "Alice, Bob and 2 others joined…" */
+function formatTeamJoinTitle(names: string[]): string {
+  if (names.length === 1) return `${names[0]} joined Team Voice`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} joined Team Voice`;
+  const rest = names.length - 2;
+  return `${names[0]}, ${names[1]} and ${rest} other${rest > 1 ? 's' : ''} joined Team Voice`;
+}
+
 @WebSocketGateway({
   namespace: 'voice',
   cors: { origin: corsOrigin() },
@@ -108,6 +124,11 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   private readonly guildRooms = new Map<string, GuildRoomState>();
   /** userId → last team-join roster push (ms). */
   private readonly teamJoinPushAt = new Map<string, number>();
+  /** orgId → joiners waiting to be flushed as one combined push. */
+  private readonly teamJoinBatches = new Map<
+    string,
+    { names: string[]; userIds: Set<string>; timer: NodeJS.Timeout }
+  >();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -118,6 +139,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     private readonly sfu: MediasoupSfuService,
     private readonly realtime: RealtimeService,
     private readonly push: PushNotificationService,
+    private readonly games: GamesService,
   ) {}
 
   afterInit(server: Server) {
@@ -161,13 +183,24 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
             ? 'guild'
             : authRoom === 'direct'
               ? 'direct'
-              : 'team';
+              : authRoom === 'game'
+                ? 'game'
+                : 'team';
 
         let orgId: string;
         let roomKey: string;
         let canModerate = false;
         let isOwner = false;
-        if (kind === 'direct') {
+        if (kind === 'game') {
+          const gameRoomId =
+            typeof socket.handshake.auth?.gameRoomId === 'string'
+              ? socket.handshake.auth.gameRoomId.trim()
+              : undefined;
+          const access = resolveGameAccess(this.games, user.id, gameRoomId);
+          orgId = access.orgId;
+          roomKey = access.roomKey;
+          await this.assertGameCapacity(roomKey, user.id);
+        } else if (kind === 'direct') {
           const peerId =
             typeof socket.handshake.auth?.peerId === 'string'
               ? socket.handshake.auth.peerId.trim()
@@ -291,6 +324,53 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       data.userName?.trim() ||
       'A teammate';
 
+    this.queueTeamJoinPush(data.orgId, data.userId, displayName);
+  }
+
+  /**
+   * Collects joiners for a few seconds so several people joining Team Voice
+   * around the same time land as one roster push instead of one per person.
+   */
+  private queueTeamJoinPush(orgId: string, userId: string, displayName: string) {
+    let batch = this.teamJoinBatches.get(orgId);
+    if (!batch) {
+      batch = {
+        names: [],
+        userIds: new Set(),
+        timer: setTimeout(() => {
+          this.flushTeamJoinBatch(orgId).catch((err) => {
+            this.logger.warn(
+              `team voice join push flush failed: ${(err as Error).message}`,
+            );
+          });
+        }, TEAM_JOIN_BATCH_WINDOW_MS),
+      };
+      this.teamJoinBatches.set(orgId, batch);
+    }
+    if (!batch.userIds.has(userId)) {
+      batch.userIds.add(userId);
+      batch.names.push(displayName);
+    }
+  }
+
+  private async flushTeamJoinBatch(orgId: string) {
+    const batch = this.teamJoinBatches.get(orgId);
+    this.teamJoinBatches.delete(orgId);
+    if (!batch || batch.userIds.size === 0) return;
+
+    const peers = await this.server.in(this.roomFor(orgId)).fetchSockets();
+    const inCall = new Set<string>();
+    for (const s of peers) {
+      const uid = (s.data as Partial<VoiceSocketData>)?.userId;
+      if (uid) inCall.add(uid);
+    }
+
+    const roster = await this.prisma.membership.findMany({
+      where: { orgId, userId: { notIn: [...batch.userIds] } },
+      select: { user: { select: { id: true, expoPushToken: true } } },
+    });
+
+    const title = formatTeamJoinTitle(batch.names);
     const messages: PushMessage[] = [];
     for (const row of roster) {
       const u = row.user;
@@ -298,14 +378,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       for (const to of this.push.tokensFor(u.expoPushToken)) {
         messages.push({
           to,
-          title: `${displayName} joined Team Voice`,
+          title,
           body: 'Tap to join the voice channel.',
           data: {
             type: 'voice_joined',
             voiceRoom: 'team',
-            senderId: data.userId,
+            senderId: [...batch.userIds][0],
           },
-          collapseId: `voice-joined:${data.orgId}:${data.userId}`,
+          collapseId: `voice-joined:${orgId}`,
           channelId: 'voice',
           priority: 'high',
         });
@@ -1008,6 +1088,16 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (others.size >= GUILD_VOICE_MAX_PARTICIPANTS) {
       throw new Error(
         `Guild voice is full (${GUILD_VOICE_MAX_PARTICIPANTS} people max). Try again in a bit.`,
+      );
+    }
+  }
+
+  /** Players + spectators of one game room — small, but not unbounded. */
+  private async assertGameCapacity(roomKey: string, userId: string) {
+    const others = await this.replaceOwnSocketsAndCountOthers(roomKey, userId);
+    if (others.size >= GAME_VOICE_MAX_PARTICIPANTS) {
+      throw new Error(
+        `Game voice is full (${GAME_VOICE_MAX_PARTICIPANTS} people max).`,
       );
     }
   }
