@@ -7,6 +7,19 @@ import { ThemeProvider } from '../../../theme/ThemeContext';
 jest.mock('../../../games/useGameVoice');
 const mockedUseGameVoice = useGameVoice as jest.Mock;
 
+function baseVoice(overrides: Record<string, unknown> = {}) {
+  return {
+    controller: null,
+    inOtherCall: false,
+    autoJoin: true,
+    toggleAutoJoin: jest.fn(),
+    join: jest.fn(),
+    leave: jest.fn(),
+    live: true,
+    ...overrides,
+  };
+}
+
 function renderBar(status: 'lobby' | 'playing' | 'finished' = 'playing') {
   render(
     <ThemeProvider>
@@ -16,32 +29,18 @@ function renderBar(status: 'lobby' | 'playing' | 'finished' = 'playing') {
 }
 
 describe('GameVoiceBar', () => {
-  it('offers to join voice when idle', () => {
+  it('offers to join game voice when idle during a live match', () => {
     const join = jest.fn();
-    mockedUseGameVoice.mockReturnValue({
-      controller: null,
-      inOtherCall: false,
-      autoJoin: true,
-      toggleAutoJoin: jest.fn(),
-      join,
-      leave: jest.fn(),
-    });
+    mockedUseGameVoice.mockReturnValue(baseVoice({ join }));
     renderBar();
-    expect(screen.getByText('Join voice')).toBeTruthy();
+    expect(screen.getByText('Join game voice')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Join game voice'));
     expect(join).toHaveBeenCalled();
   });
 
   it("disables the join button and explains why when busy in another call", () => {
     const join = jest.fn();
-    mockedUseGameVoice.mockReturnValue({
-      controller: null,
-      inOtherCall: true,
-      autoJoin: true,
-      toggleAutoJoin: jest.fn(),
-      join,
-      leave: jest.fn(),
-    });
+    mockedUseGameVoice.mockReturnValue(baseVoice({ inOtherCall: true, join }));
     renderBar();
     expect(screen.getByText('Busy in another call')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Busy in another voice call'));
@@ -50,39 +49,34 @@ describe('GameVoiceBar', () => {
 
   it('shows the auto-join toggle state and flips it on tap', () => {
     const toggleAutoJoin = jest.fn();
-    mockedUseGameVoice.mockReturnValue({
-      controller: null,
-      inOtherCall: false,
-      autoJoin: false,
-      toggleAutoJoin,
-      join: jest.fn(),
-      leave: jest.fn(),
-    });
+    mockedUseGameVoice.mockReturnValue(
+      baseVoice({ autoJoin: false, toggleAutoJoin }),
+    );
     renderBar();
     expect(screen.getByText('Auto-join off')).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('Auto-join voice when a game starts'));
+    fireEvent.press(
+      screen.getByLabelText('Auto-join game voice when a match starts'),
+    );
     expect(toggleAutoJoin).toHaveBeenCalled();
   });
 
   it('lists participants and lets you mute or leave once connected', () => {
     const toggleMute = jest.fn();
     const leave = jest.fn();
-    mockedUseGameVoice.mockReturnValue({
-      controller: {
-        status: 'connected',
-        participants: [
-          { id: 'me', name: 'Rhea', avatarUrl: null, isSpeaking: true },
-          { id: 'them', name: 'Vik', avatarUrl: null, isSpeaking: false },
-        ],
-        isMuted: false,
-        toggleMute,
-      },
-      inOtherCall: false,
-      autoJoin: true,
-      toggleAutoJoin: jest.fn(),
-      join: jest.fn(),
-      leave,
-    });
+    mockedUseGameVoice.mockReturnValue(
+      baseVoice({
+        controller: {
+          status: 'connected',
+          participants: [
+            { id: 'me', name: 'Rhea', avatarUrl: null, isSpeaking: true },
+            { id: 'them', name: 'Vik', avatarUrl: null, isSpeaking: false },
+          ],
+          isMuted: false,
+          toggleMute,
+        },
+        leave,
+      }),
+    );
     renderBar();
     expect(screen.getByText('2 in voice')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Mute microphone'));
@@ -92,28 +86,25 @@ describe('GameVoiceBar', () => {
   });
 
   it('shows connecting state', () => {
-    mockedUseGameVoice.mockReturnValue({
-      controller: { status: 'connecting', participants: [], isMuted: false, toggleMute: jest.fn() },
-      inOtherCall: false,
-      autoJoin: true,
-      toggleAutoJoin: jest.fn(),
-      join: jest.fn(),
-      leave: jest.fn(),
-    });
+    mockedUseGameVoice.mockReturnValue(
+      baseVoice({
+        controller: {
+          status: 'connecting',
+          participants: [],
+          isMuted: false,
+          toggleMute: jest.fn(),
+        },
+      }),
+    );
     renderBar();
     expect(screen.getByText('Connecting…')).toBeTruthy();
   });
 
-  it('renders nothing once the game is finished and voice was never joined', () => {
-    mockedUseGameVoice.mockReturnValue({
-      controller: null,
-      inOtherCall: false,
-      autoJoin: true,
-      toggleAutoJoin: jest.fn(),
-      join: jest.fn(),
-      leave: jest.fn(),
-    });
+  it('renders nothing in the lobby or after the match ends', () => {
+    mockedUseGameVoice.mockReturnValue(baseVoice({ live: false }));
+    renderBar('lobby');
+    expect(screen.queryByText('Join game voice')).toBeNull();
     renderBar('finished');
-    expect(screen.queryByText('Join voice')).toBeNull();
+    expect(screen.queryByText('Join game voice')).toBeNull();
   });
 });

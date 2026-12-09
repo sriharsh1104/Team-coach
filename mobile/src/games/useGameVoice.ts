@@ -7,19 +7,24 @@ export type GameRoomStatus = 'lobby' | 'playing' | 'finished';
 
 /**
  * Voice for one Games room — players and spectators alike. Always the
- * self-hosted SFU, independent of whether this org's team/guild voice is
- * hosted or self-hosted; a game room's "audience" is small and short-lived,
- * so it doesn't need to follow that per-org choice.
+ * self-hosted SFU (`game:${roomId}`), never team/guild voice.
  *
- * Auto-joins on entry when the device preference allows it (default on) and
- * leaves the moment the match finishes or this screen unmounts — a stale
- * game-voice session has nothing left to talk about.
+ * Only while the match is live (`playing` — includes watchers). Lobby and
+ * finished never join. Auto-joins when the device preference allows it
+ * (default on); leaves on finish, rematch→lobby, stop-watching, or unmount.
  */
 export function useGameVoice(roomId: string | null, status: GameRoomStatus | undefined) {
-  const { activate, deactivate, controller, activationRoom, activationGameRoomId } =
-    useVoiceContext();
+  const {
+    activate,
+    deactivate,
+    controller,
+    activationRoom,
+    activationGameRoomId,
+    setScreenFocused,
+  } = useVoiceContext();
   const [autoJoin, setAutoJoin] = useState(true);
   const [autoJoinReady, setAutoJoinReady] = useState(false);
+  const live = status === 'playing';
 
   useEffect(() => {
     let alive = true;
@@ -41,37 +46,43 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
     !isThisRoom &&
     (controller.status === 'connected' || controller.status === 'connecting');
 
-  const latest = useRef({ roomId, isThisRoom, activate });
-  latest.current = { roomId, isThisRoom, activate };
+  const latest = useRef({ roomId, isThisRoom, activate, live });
+  latest.current = { roomId, isThisRoom, activate, live };
 
   const ensureActivated = useCallback(async () => {
-    const { roomId: id, isThisRoom: already, activate: act } = latest.current;
-    if (!id || already) return;
+    const { roomId: id, isThisRoom: already, activate: act, live: ok } =
+      latest.current;
+    if (!id || already || !ok) return;
     const token = await getToken();
     if (!token) return;
     act({ mode: 'self', token, room: 'game', gameRoomId: id });
   }, []);
 
-  // Auto-join: once the preference has loaded and the game hasn't finished,
-  // get this room's session activated and ask it to join. Does nothing while
-  // another call is already live — activate() itself declines to pre-empt it.
+  // Auto-join only during a live match (playing or watching) — never lobby.
   useEffect(() => {
-    if (!roomId || !autoJoinReady || !autoJoin || status === 'finished') return;
+    if (!roomId || !autoJoinReady || !autoJoin || !live) return;
     void ensureActivated();
-  }, [roomId, autoJoinReady, autoJoin, status, ensureActivated]);
+  }, [roomId, autoJoinReady, autoJoin, live, ensureActivated]);
 
   useEffect(() => {
-    if (!isThisRoom || !controller || controller.status !== 'idle') return;
+    if (!live || !isThisRoom || !controller || controller.status !== 'idle') return;
     if (!autoJoin) return;
     void controller.join();
-  }, [isThisRoom, controller, autoJoin]);
+  }, [live, isThisRoom, controller, autoJoin]);
 
-  // Leave the moment the match ends — nothing left to talk about.
+  // Hide the floating pill while this game room owns the call.
+  useEffect(() => {
+    if (!isThisRoom || !live) return;
+    setScreenFocused(true);
+    return () => setScreenFocused(false);
+  }, [isThisRoom, live, setScreenFocused]);
+
+  // Lobby rematch / finished / left watching — drop game voice immediately.
   const deactivateRef = useRef(deactivate);
   deactivateRef.current = deactivate;
   useEffect(() => {
-    if (status === 'finished' && isThisRoom) deactivateRef.current();
-  }, [status, isThisRoom]);
+    if (!live && isThisRoom) deactivateRef.current();
+  }, [live, isThisRoom]);
 
   // Leave on unmount (navigated away mid-game) — only this room's own session.
   useEffect(() => {
@@ -82,6 +93,7 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
   }, []);
 
   const join = useCallback(async () => {
+    if (!latest.current.live) return;
     await ensureActivated();
     // The effect above joins once the holder mounts and goes idle; if it's
     // already mounted and idle right now, nudge it immediately too.
@@ -109,5 +121,7 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
     toggleAutoJoin,
     join,
     leave,
+    /** True only while the match is live — bar should hide otherwise. */
+    live,
   };
 }

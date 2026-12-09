@@ -483,6 +483,8 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     this.clearDisconnectTimer(userId);
     if (!room) return;
 
+    const leaving = room.players.find((p) => p.userId === userId);
+    const leftName = leaving?.name ?? 'A player';
     const idx = room.players.findIndex((p) => p.userId === userId);
     if (idx >= 0) room.players.splice(idx, 1);
     room.players.forEach((p, i) => (p.seat = i));
@@ -510,10 +512,27 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
         room.pool?.phase === 'done' ||
         room.carrom?.phase === 'done'
       ) {
+        // Tell survivors who left before the finished snapshot lands so the
+        // client can show "X left — you win" instead of a silent forfeit.
+        this.emit(room, {
+          type: 'player_left',
+          payload: { userId, name: leftName, forfeit: true },
+        });
         this.finish(room, 'forfeit');
         return;
       }
+      this.emit(room, {
+        type: 'player_left',
+        payload: { userId, name: leftName, forfeit: false },
+      });
       if (room.ludo) this.armLudoTimer(room);
+      if (room.players.length === 0) {
+        this.destroy(room);
+        return;
+      }
+      if (room.hostId === userId) room.hostId = room.players[0].userId;
+      this.onOrg(room.orgId);
+      return;
     }
 
     if (room.players.length === 0) {
@@ -1250,7 +1269,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     this.stopRaceLoop(room.id);
     this.deadlines.delete(room.id);
     room.status = 'finished';
-    this.emit(room, { type: 'finished' });
+    this.emit(room, { type: 'finished', payload: { cause } });
     this.onOrg(room.orgId);
     // Fire-and-forget: a database hiccup must never interrupt the game that
     // just finished for the people in it. The room has already moved on by

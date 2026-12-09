@@ -198,6 +198,42 @@ describe('GamesService — several rooms at once', () => {
     expect(games.roomOf('b')?.chess?.endReason).toBe('forfeit');
   });
 
+  it('emits player_left then finished(forfeit) so the survivor can show who quit', () => {
+    const events: { type?: string; payload?: unknown; target?: string }[] = [];
+    games.setListeners(
+      (_room, event, targetUserId) => {
+        if (event)
+          events.push({
+            type: event.type,
+            payload: event.payload,
+            target: targetUserId,
+          });
+      },
+      () => {},
+    );
+
+    const room = games.createRoom('org', p('a'), 'chess');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+    events.length = 0;
+
+    games.leaveRoom('a');
+
+    const left = events.find(
+      (e) => e.type === 'player_left' && e.target === 'b',
+    );
+    expect(left?.payload).toEqual({
+      userId: 'a',
+      name: 'a',
+      forfeit: true,
+    });
+    const finished = events.find(
+      (e) => e.type === 'finished' && e.target === 'b',
+    );
+    expect(finished?.payload).toEqual({ cause: 'forfeit' });
+    expect(games.roomOf('b')?.chess?.winnerId).toBe('b');
+  });
+
   it('Cut rooms seat 2–4 and show every board to everyone', () => {
     const room = games.createRoom('org', p('a'), 'cut', 4);
     expect(room.maxPlayers).toBe(4);

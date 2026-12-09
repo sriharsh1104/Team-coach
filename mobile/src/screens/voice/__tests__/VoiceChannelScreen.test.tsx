@@ -111,22 +111,25 @@ describe('VoiceChannelScreen', () => {
     expect(mockedUseHosted).not.toHaveBeenCalled();
   });
 
-  it('uses the hosted hook with the LiveKit url/token when mode is "hosted"', async () => {
+  it('forces mediasoup even when the server still advertises LiveKit hosted mode', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-abc');
     mockedVoiceApi.getVoiceConfig.mockResolvedValue({
       mode: 'hosted',
       url: 'wss://livekit.example.com',
       token: 'lk-token',
+      room: 'team',
+      max: 5,
     });
     renderWithVoice(<VoiceChannelScreen />);
 
     await screen.findByText('Empty — join to talk with your team');
-    expect(mockedUseHosted).toHaveBeenCalledWith('wss://livekit.example.com', 'lk-token', {
-      room: 'team',
-      canModerate: undefined,
-      max: undefined,
-    });
-    expect(mockedUseSelfHosted).not.toHaveBeenCalled();
+    expect(mockedUseSelfHosted).toHaveBeenCalledWith(
+      'token-abc',
+      'team',
+      undefined,
+      undefined,
+    );
+    expect(mockedUseHosted).not.toHaveBeenCalled();
   });
 
   it('shows an empty channel with Join when idle', async () => {
@@ -310,7 +313,7 @@ describe('GuildVoiceScreen', () => {
     expect(mockedUseSelfHosted).toHaveBeenCalledWith('token-abc', 'guild', undefined, undefined);
   });
 
-  it('joins the hosted (LiveKit) guild room with the server-provided host flag and cap', async () => {
+  it('uses mediasoup for guild voice even if config still says hosted', async () => {
     await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-abc');
     mockedVoiceApi.getVoiceConfig.mockResolvedValue({
       mode: 'hosted',
@@ -320,33 +323,27 @@ describe('GuildVoiceScreen', () => {
       canModerate: true,
       max: 50,
     });
-    mockedUseHosted.mockReturnValue(
-      controller({
-        room: 'guild',
+    mockedUseSelfHosted.mockReturnValue(
+      guildController({
         status: 'connected',
-        canModerate: true,
         roomCount: 4,
         roomMax: 50,
-        muteAll: jest.fn(),
-        unmuteAll: jest.fn(),
-        setParticipantHostMuted: jest.fn(),
       }),
     );
     renderWithVoice(<GuildVoiceScreen />);
 
     await screen.findByText('4 / 50 in voice');
-    // Second arg is the 1-on-1 peer id — undefined for a guild room.
     expect(mockedVoiceApi.getVoiceConfig).toHaveBeenCalledWith(
       'guild',
       undefined,
     );
-    expect(mockedUseHosted).toHaveBeenCalledWith('wss://livekit.example.com', 'lk-guild-token', {
-      room: 'guild',
-      canModerate: true,
-      max: 50,
-    });
-    expect(mockedUseSelfHosted).not.toHaveBeenCalled();
-    expect(screen.queryByText(/needs the self-hosted voice server/)).toBeNull();
+    expect(mockedUseSelfHosted).toHaveBeenCalledWith(
+      'token-abc',
+      'guild',
+      undefined,
+      undefined,
+    );
+    expect(mockedUseHosted).not.toHaveBeenCalled();
   });
 
   it('hides host controls from regular members', async () => {

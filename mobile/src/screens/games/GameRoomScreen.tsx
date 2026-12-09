@@ -40,6 +40,7 @@ import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
 import { FullscreenBoardWrapper } from './FullscreenBoardWrapper';
 import { GameVoiceBar } from './GameVoiceBar';
+import { useVoiceContext } from '../../voice/VoiceContext';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -59,6 +60,11 @@ export function GameRoomScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(roomStyles);
+  const {
+    deactivate: deactivateVoice,
+    activationRoom,
+    activationGameRoomId,
+  } = useVoiceContext();
   const [room, setRoom] = useState<RoomView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,6 +72,8 @@ export function GameRoomScreen() {
   // userId -> when I last notified them (server enforces 1 per 5 min per pair).
   const [notifiedAt, setNotifiedAt] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());
+  /** Set when the opponent forfeited by leaving — drives the result copy. */
+  const [leftByForfeit, setLeftByForfeit] = useState<string | null>(null);
   // 2D is the default everywhere GL is expensive — Android mid-range included.
   // Forcing 3D regardless of platform contradicted prefer3DByDefault()'s
   // whole reason for existing and left boards blank or stuttering on exactly
@@ -77,6 +85,12 @@ export function GameRoomScreen() {
   const meId = user?.id ?? '';
 
   const { floaters, show: showReaction } = useGameReactions();
+
+  const dropGameVoice = useCallback(() => {
+    if (activationRoom === 'game' && activationGameRoomId === roomId) {
+      deactivateVoice();
+    }
+  }, [activationRoom, activationGameRoomId, roomId, deactivateVoice]);
 
   const games = useGamesSocket({
     onRoom: (next, event) => {
@@ -91,6 +105,28 @@ export function GameRoomScreen() {
         if (payload?.reaction) {
           showReaction(payload.reaction, payload.userId === meId);
         }
+      }
+      if (event?.type === 'player_left') {
+        const payload = event.payload as
+          | { userId?: string; name?: string; forfeit?: boolean }
+          | undefined;
+        if (!payload?.userId || payload.userId === meId) return;
+        const name = payload.name?.trim() || 'A player';
+        if (payload.forfeit) {
+          setLeftByForfeit(name);
+          emitToast(`${name} left — you win`);
+        } else {
+          emitToast(`${name} left the game`);
+        }
+      }
+      if (event?.type === 'finished') {
+        const payload = event.payload as { cause?: string } | undefined;
+        if (payload?.cause === 'forfeit') {
+          setLeftByForfeit((prev) => prev ?? 'Opponent');
+        }
+      }
+      if (event?.type === 'started' || next.status === 'lobby') {
+        setLeftByForfeit(null);
       }
     },
   });
@@ -166,14 +202,16 @@ export function GameRoomScreen() {
 
   const leave = useCallback(() => {
     if (isSpectating) {
-      // No stakes to confirm — watching carries no forfeit.
+      // Stop watching must drop game voice immediately — it is not team voice.
       void (async () => {
+        dropGameVoice();
         await tryGames(() => games.unspectateRoom());
         navigation.goBack();
       })();
       return;
     }
     const doLeave = async () => {
+      dropGameVoice();
       await tryGames(() => games.leaveRoom());
       navigation.goBack();
     };
@@ -190,7 +228,7 @@ export function GameRoomScreen() {
     } else {
       void doLeave();
     }
-  }, [games, navigation, room?.status, isSpectating]);
+  }, [games, navigation, room?.status, isSpectating, dropGameVoice]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -223,19 +261,27 @@ export function GameRoomScreen() {
   const spec = GAME_CATALOG.find((g) => g.id === room.game);
   const isHost = room.hostId === meId;
   const canStart = isHost && room.players.length >= room.minPlayers;
-  const winner = room.players.find(
-    (p) =>
-      p.userId ===
-      (room.rps?.winnerId ??
-        room.ludo?.winnerId ??
-        room.boots?.winnerId ??
-        room.cut?.winnerId ??
-        room.chess?.winnerId ??
-        room.uno?.winnerId ??
-        room.colorstack?.winnerId ??
-        room.pool?.winnerId ??
-        room.carrom?.winnerId),
-  );
+  const winnerId =
+    room.rps?.winnerId ??
+    room.ludo?.winnerId ??
+    room.boots?.winnerId ??
+    room.cut?.winnerId ??
+    room.chess?.winnerId ??
+    room.uno?.winnerId ??
+    room.colorstack?.winnerId ??
+    room.pool?.winnerId ??
+    room.carrom?.winnerId ??
+    null;
+  const winner = room.players.find((p) => p.userId === winnerId);
+  const endReason =
+    room.chess?.endReason ??
+    room.uno?.endReason ??
+    room.race?.endReason ??
+    room.colorstack?.endReason ??
+    room.pool?.endReason ??
+    room.carrom?.endReason ??
+    null;
+  const wonByLeave = !!leftByForfeit || endReason === 'forfeit';
 
   const header = (
     <View style={styles.header}>
@@ -594,12 +640,19 @@ export function GameRoomScreen() {
             <Text style={styles.resultTitle}>
               {winner
                 ? winner.userId === meId
-                  ? 'You won!'
-                  : `${winner.name} won`
+                  ? wonByLeave
+                    ? `${leftByForfeit ?? 'Opponent'} left — you win!`
+                    : 'You won!'
+                  : wonByLeave
+                    ? `${winner.name} wins (${leftByForfeit ?? 'opponent'} left)`
+                    : `${winner.name} won`
                 : room.status === 'finished'
                   ? 'Draw'
                   : 'Game over'}
             </Text>
+            {wonByLeave && winner?.userId === meId ? (
+              <Text style={styles.resultSub}>Win by forfeit</Text>
+            ) : null}
             {room.rps ? (
               <Text style={styles.resultSub}>
                 {room.rps.scores[room.rps.playerIds[0]]} – {room.rps.scores[room.rps.playerIds[1]]}

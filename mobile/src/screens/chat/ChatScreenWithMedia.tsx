@@ -11,7 +11,13 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../auth/AuthContext';
 import { MainStackParamList } from '../../navigation/types';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
-import { dmChannelKey, isGroupChannelKey } from '../../api/channelKeys';
+import {
+  ORGANIZATION_CHANNEL,
+  dmChannelKey,
+  isGroupChannelKey,
+  isGuildChannelKey,
+  isTeamChannelKey,
+} from '../../api/channelKeys';
 import { CacheKeys, cacheInvalidate } from '../../api/queryCache';
 import type { ChatMessage } from '../../api/types';
 import {
@@ -42,10 +48,15 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
     () => takePrivateReplyDraft(channelKey),
   );
   const { colors: theme } = useTheme();
-  const voiceRoom =
-    channelKey === 'guild' ? 'guild' : channelKey === 'org' ? 'team' : null;
+  // team:* / org / organization → Team Voice; guild:* / guild → Guild Voice.
+  // Exact `org`/`guild` only used to miss BGMI (`team:BGMI`) and Organization Chat.
+  const voiceRoom = isGuildChannelKey(channelKey)
+    ? 'guild'
+    : isTeamChannelKey(channelKey) || channelKey === ORGANIZATION_CHANNEL
+      ? 'team'
+      : null;
   const voiceRoute =
-    channelKey === 'guild' ? 'GuildVoice' : channelKey === 'org' ? 'Voice' : null;
+    voiceRoom === 'guild' ? 'GuildVoice' : voiceRoom === 'team' ? 'Voice' : null;
   const isGroup = isGroupChannelKey(channelKey);
 
   const onReplyPrivately = useCallback(

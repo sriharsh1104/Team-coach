@@ -19,6 +19,7 @@ jest.mock('../../api/users', () => ({
 jest.mock('../../api/chat', () => ({
   markChatRead: jest.fn().mockResolvedValue(undefined),
   sendChatMessage: jest.fn().mockResolvedValue(undefined),
+  setChannelMuted: jest.fn().mockResolvedValue(undefined),
 }));
 
 import * as Notifications from 'expo-notifications';
@@ -71,8 +72,8 @@ describe('registerPushTokenWithBackend', () => {
       ).mock.calls[0][0];
     });
 
-    it('registers both Reply and Mark as read as notification actions', () => {
-      expect(actionIds).toEqual(['REPLY', 'MARK_READ']);
+    it('registers Reply, Mark as read, and Mute as notification actions', () => {
+      expect(actionIds).toEqual(['REPLY', 'MARK_READ', 'MUTE']);
     });
 
     it('marks the chat read without sending a message when Mark as read is tapped', () => {
@@ -81,6 +82,20 @@ describe('registerPushTokenWithBackend', () => {
         notification: { request: { content: { data: { channelKey: 'org' } } } },
       });
       expect(chatApi.markChatRead).toHaveBeenCalledWith('org');
+      expect(chatApi.sendChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('mutes the channel when Mute is tapped', () => {
+      listener({
+        actionIdentifier: 'MUTE',
+        notification: {
+          request: { content: { data: { channelKey: 'organization' } } },
+        },
+      });
+      expect(chatApi.setChannelMuted).toHaveBeenCalledWith(
+        'organization',
+        true,
+      );
       expect(chatApi.sendChatMessage).not.toHaveBeenCalled();
     });
 

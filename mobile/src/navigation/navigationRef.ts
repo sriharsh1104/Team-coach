@@ -61,3 +61,13 @@ export function navigateToVoice(
     // Navigator not ready / route missing on this stack.
   }
 }
+
+/** Re-open the live Games room that owns the current game-voice session. */
+export function navigateToGameRoom(roomId: string) {
+  if (!navigationRef.isReady() || !roomId) return;
+  try {
+    navigationRef.navigate('GameRoom', { roomId });
+  } catch {
+    // Navigator not ready / route missing on this stack.
+  }
+}

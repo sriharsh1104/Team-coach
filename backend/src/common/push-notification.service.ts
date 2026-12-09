@@ -88,11 +88,19 @@ export class PushNotificationService {
       if (this.deadTokens.has(m.to)) continue;
       const key = this.projectByToken.get(m.to) ?? '';
       const list = byProject.get(key) ?? [];
+      // Mirror categoryId into data too — some Android OEMs / older Expo
+      // notification builders only wire shade actions from the data payload.
+      const data =
+        m.categoryId && m.data
+          ? { ...m.data, categoryId: m.categoryId }
+          : m.categoryId
+            ? { ...(m.data ?? {}), categoryId: m.categoryId }
+            : m.data;
       list.push({
         to: m.to,
         title: m.title,
         body: m.body,
-        data: m.data,
+        data,
         sound: 'default' as const,
         priority: m.priority ?? 'high',
         ...(m.collapseId ? { collapseId: m.collapseId } : {}),

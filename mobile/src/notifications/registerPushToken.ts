@@ -8,6 +8,7 @@ import { getToken } from '../storage/tokenStorage';
 const CHAT_REPLY_CATEGORY = 'chat_reply';
 const CHAT_REPLY_ACTION = 'REPLY';
 const CHAT_MARK_READ_ACTION = 'MARK_READ';
+const CHAT_MUTE_ACTION = 'MUTE';
 
 let replyListenerAttached = false;
 let appStateListenerAttached = false;
@@ -99,9 +100,8 @@ async function doRegister() {
       });
     }
 
-    // Inline Reply + Mark as read on the notification shade — every chat
-    // push already carries this category and a channelKey (chat.service.ts),
-    // so both actions work straight off any chat message notification.
+    // WhatsApp-style shade actions: Reply · Mark as read · Mute.
+    // categoryId on every chat push (chat.service.ts) must match this id.
     await Notifications.setNotificationCategoryAsync(CHAT_REPLY_CATEGORY, [
       {
         identifier: CHAT_REPLY_ACTION,
@@ -117,6 +117,13 @@ async function doRegister() {
       {
         identifier: CHAT_MARK_READ_ACTION,
         buttonTitle: 'Mark as read',
+        options: {
+          opensAppToForeground: false,
+        },
+      },
+      {
+        identifier: CHAT_MUTE_ACTION,
+        buttonTitle: 'Mute',
         options: {
           opensAppToForeground: false,
         },
@@ -194,6 +201,13 @@ function attachReplyListener(
       void chatApi
         .markChatRead(channelKey)
         .catch((err) => console.warn('Notification mark-as-read failed:', err));
+      return;
+    }
+
+    if (actionId === CHAT_MUTE_ACTION) {
+      void chatApi
+        .setChannelMuted(channelKey, true)
+        .catch((err) => console.warn('Notification mute failed:', err));
       return;
     }
 

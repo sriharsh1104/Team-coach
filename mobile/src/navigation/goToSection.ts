@@ -13,7 +13,10 @@ export function goToSection<RouteName extends keyof MainStackParamList>(
   target?: { screen: keyof MainStackParamList; params?: object },
 ) {
   if (!target) {
-    navigation.navigate(homeScreen);
+    // Jump the nested HomeSwipeTabs hub back to Chat, not only the stack
+    // screen — otherwise Games/GoLive/Voice stay focused when already home.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (navigation as any).navigate(homeScreen, { screen: 'Home' });
     return;
   }
   // The navigate overloads for a generic MainStackParamList don't resolve

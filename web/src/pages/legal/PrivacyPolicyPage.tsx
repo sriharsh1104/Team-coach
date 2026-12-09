@@ -9,7 +9,7 @@ const CONTACT_EMAIL = 'sacredesportsss@gmail.com';
  */
 export function PrivacyPolicyPage() {
   return (
-    <LegalDocLayout title="Privacy Policy" updated="27 November 2026">
+    <LegalDocLayout title="Privacy Policy" updated="9 December 2026">
       <p>
         This Privacy Policy describes how <strong>Sacred Esports</strong>{' '}
         (&quot;Sacred&quot;, &quot;we&quot;, &quot;us&quot;) collects, uses,
@@ -43,6 +43,12 @@ export function PrivacyPolicyPage() {
           <strong>Team &amp; chat content</strong> — messages, media you upload
           (photos, videos, screenshots), announcements, scrim / stats data, and
           other team content you create.
+        </li>
+        <li>
+          <strong>GIF search</strong> — when you search or send a GIF in chat,
+          the search text you type is sent to our GIF provider (Giphy) to find
+          matching results. We do not send your name, email, or other account
+          details to Giphy.
         </li>
         <li>
           <strong>Voice &amp; live features</strong> — microphone audio (and
@@ -93,7 +99,8 @@ export function PrivacyPolicyPage() {
         <li>
           <strong>Service providers</strong> — hosting, database, email
           delivery, and push notification infrastructure (including Google
-          Firebase for FCM on Android) process data on our behalf.
+          Firebase for FCM on Android) process data on our behalf. GIF search
+          queries are sent to Giphy to return results.
         </li>
         <li>
           <strong>Legal</strong> — if required by law or to protect users and

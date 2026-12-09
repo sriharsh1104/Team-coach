@@ -69,6 +69,7 @@ Check these (and mark **Collected**; share only where teammates / providers see 
 | Messages | Other in-app messages | Yes | Yes (teammates) | App functionality | No | No |
 | App info & performance | Crash logs / diagnostics (if any via OS / FCM) | Yes (as applicable) | With Google FCM as processor | Analytics / App functionality | — | — |
 | Device or other IDs | Device / push IDs | Yes | With FCM | App functionality, Notifications | No | No |
+| App activity | In-app search history (GIF search text) | Yes | Yes (with Giphy, to return results) | App functionality | **Yes** | Yes (not stored by us) |
 
 \* “Shared” = disclosed to third parties **outside** the service’s own encrypted processing, **or** Play’s definition of sharing with other companies. Teammate visibility is product functionality — follow Play’s latest wording; when unsure, declare and explain “shared with other users of the app”.
 
@@ -89,6 +90,7 @@ Declare data handled by SDKs you ship, including:
 - **Firebase Cloud Messaging** (push) — device IDs / tokens  
 - **Google Sign-In** — account identifiers when user chooses Google  
 - Voice / WebRTC / LiveKit (or mediasoup path) — audio/video for calls  
+- **Giphy** (in-app GIF search in chat) — search text you type is sent to Giphy's API to fetch matching GIFs; no account/profile data is sent  
 
 Check each SDK’s Data safety guidance and merge into your form.
 
@@ -139,6 +141,23 @@ Complete any **Permissions declaration** / **Photo and video permissions** forms
 - [ ] Play AAB **without** `REQUEST_INSTALL_PACKAGES` / in-app APK updater  
 - [ ] Screenshots + feature graphic uploaded  
 - [ ] Test track install works; reviewer login (if closed) documented in App access  
+
+---
+
+## 7a. Samsung Galaxy Store
+
+Galaxy Store (Samsung Seller Portal) doesn't have a Play-style "Data safety" form, but it does require these — keep them aligned with the same live Privacy Policy:
+
+| Seller Portal field | Value |
+|---|---|
+| Privacy policy URL | https://sacredesports.com/privacy |
+| Support / contact email | sacredesportsss@gmail.com |
+| Age rating / content rating questionnaire | Complete per Galaxy Store's IARC-based questionnaire (same answers as Play: no ads, account required, voice/chat between users) |
+| Permissions used | Declare the same list as §4 above (mic, camera, media, notifications, activity recognition, Bluetooth, biometric, foreground service) |
+| In-app account deletion | Same flow: Settings → Account Settings → Delete Or Deactivate, plus https://sacredesports.com/delete-account |
+| APK/AAB upload | Galaxy Store accepts signed AAB or APK; if you keep a sideload APK track with `REQUEST_INSTALL_PACKAGES` for in-app updates, that's fine here (unlike Play) — just don't ship that permission in the **Play** build |
+
+If Galaxy Store's console ever adds a dedicated data-safety section, mirror the table in §3 above rather than re-deriving it.
 
 ---
 

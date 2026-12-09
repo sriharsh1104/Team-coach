@@ -1690,8 +1690,14 @@ function VoiceChannelScreenInner({
           return;
         }
         try {
-          setHooks(loadVoiceHooks(cfg.mode));
-          setConfig(cfg);
+          // Always mediasoup — LiveKit hosted tokens are ignored even if the
+          // server still advertises mode:hosted (VOICE_SELF_HOSTED must be on).
+          const selfCfg: VoiceConfig =
+            cfg.mode === 'self'
+              ? cfg
+              : { mode: 'self', max: cfg.max, room: cfg.room ?? room };
+          setHooks(loadVoiceHooks('self'));
+          setConfig(selfCfg);
           setAuthToken(token);
         } catch (err) {
           setNativeError(

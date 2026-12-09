@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getFocusedRouteNameFromRef,
+  navigateToGameRoom,
   navigateToVoice,
   subscribeToFocusedRoute,
 } from '../navigation/navigationRef';
@@ -51,6 +52,7 @@ export function VoiceFloatingWidget() {
     activationRoom,
     activationPeerId,
     activationPeerName,
+    activationGameRoomId,
   } = useVoiceContext();
   const insets = useSafeAreaInsets();
   const [focusedRoute, setFocusedRoute] = useState<string | undefined>(() =>
@@ -62,6 +64,7 @@ export function VoiceFloatingWidget() {
   const room = activationRoom ?? controller?.room ?? 'team';
   const isGuild = room === 'guild';
   const isDirect = room === 'direct';
+  const isGameVoice = room === 'game';
   // Peer's camera takes priority; fall back to our own while waiting.
   // Mediasoup team/guild uses the same local/remoteCamera fields.
   const camTrack = isConnected
@@ -185,6 +188,11 @@ export function VoiceFloatingWidget() {
 
   const handleOpen = () => {
     if (dragged.current) return;
+    // Game voice is its own channel — never dump the user into Team Voice.
+    if (isGameVoice) {
+      if (activationGameRoomId) navigateToGameRoom(activationGameRoomId);
+      return;
+    }
     if (isDirect) {
       if (!activationPeerId) return;
       navigateToVoice('direct', {
@@ -249,11 +257,13 @@ export function VoiceFloatingWidget() {
           <Pressable style={styles.pill} onPress={handleOpen} accessibilityLabel="Open voice">
             <View style={styles.liveDot} />
             <Text style={styles.label} numberOfLines={1}>
-              {isGuild
-                ? 'Guild Voice'
-                : isDirect
-                  ? activationPeerName || '1-On-1 Voice'
-                  : 'Voice'}
+              {isGameVoice
+                ? 'Game Voice'
+                : isGuild
+                  ? 'Guild Voice'
+                  : isDirect
+                    ? activationPeerName || '1-On-1 Voice'
+                    : 'Voice'}
             </Text>
             {!isDirect ? (
               <Text style={styles.sub} numberOfLines={1}>

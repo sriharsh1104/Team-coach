@@ -20,12 +20,11 @@ type Props = {
 export function GameVoiceBar({ roomId, status }: Props) {
   const styles = useThemedStyles(voiceBarStyles);
   const { colors } = useTheme();
-  const { controller, inOtherCall, autoJoin, toggleAutoJoin, join, leave } = useGameVoice(
-    roomId,
-    status,
-  );
+  const { controller, inOtherCall, autoJoin, toggleAutoJoin, join, leave, live } =
+    useGameVoice(roomId, status);
 
-  if (status === 'finished' && !controller) return null;
+  // Game voice is its own channel — only while playing or watching.
+  if (!live) return null;
 
   if (!controller || controller.status === 'idle') {
     return (
@@ -35,11 +34,13 @@ export function GameVoiceBar({ roomId, status }: Props) {
           disabled={inOtherCall}
           style={styles.joinBtn}
           accessibilityRole="button"
-          accessibilityLabel={inOtherCall ? 'Busy in another voice call' : 'Join game voice'}
+          accessibilityLabel={
+            inOtherCall ? 'Busy in another voice call' : 'Join game voice'
+          }
         >
           <AppIcon name="headset" size={16} color={inOtherCall ? colors.textMuted : colors.link} />
           <Text style={[styles.joinText, inOtherCall && { color: colors.textMuted }]}>
-            {inOtherCall ? 'Busy in another call' : 'Join voice'}
+            {inOtherCall ? 'Busy in another call' : 'Join game voice'}
           </Text>
         </Pressable>
         <Pressable
@@ -47,7 +48,7 @@ export function GameVoiceBar({ roomId, status }: Props) {
           style={styles.autoBtn}
           accessibilityRole="switch"
           accessibilityState={{ checked: autoJoin }}
-          accessibilityLabel="Auto-join voice when a game starts"
+          accessibilityLabel="Auto-join game voice when a match starts"
         >
           <Text style={styles.autoText}>Auto-join {autoJoin ? 'on' : 'off'}</Text>
         </Pressable>

@@ -844,14 +844,17 @@ export function ChatHubScreen({ onLoadError }: Props) {
           }
           trailing={
             <>
-              {active.channelKey === 'org' || active.channelKey === 'guild' ? (
+              {isTeamChannelKey(active.channelKey) ||
+              active.channelKey === ORGANIZATION_CHANNEL ? (
                 <VoiceJoinHeaderButton
-                  room={active.channelKey === 'guild' ? 'guild' : 'team'}
-                  onPress={() =>
-                    (navigation as any)?.navigate(
-                      active.channelKey === 'guild' ? 'GuildVoice' : 'Voice',
-                    )
-                  }
+                  room="team"
+                  onPress={() => (navigation as any)?.navigate('Voice')}
+                />
+              ) : null}
+              {isGuildChannelKey(active.channelKey) ? (
+                <VoiceJoinHeaderButton
+                  room="guild"
+                  onPress={() => (navigation as any)?.navigate('GuildVoice')}
                 />
               ) : null}
               {active.type === 'DM' &&

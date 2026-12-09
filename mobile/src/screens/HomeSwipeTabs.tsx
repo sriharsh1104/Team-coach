@@ -1,5 +1,6 @@
 import React from 'react';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
+import { useFloatingTabChatOpen } from '../navigation/floatingTabVisibility';
 import { ChatHubScreen } from './chat/ChatHubScreen';
 import { GamesHubScreen } from './games/GamesHubScreen';
 import { GoLiveScreen } from './live/GoLiveScreen';
@@ -33,6 +34,8 @@ type Props = {
  */
 export function HomeSwipeTabs({ voiceKind, onChatLoadError }: Props) {
   const { colors } = useTheme();
+  // Open conversation must not swipe away to Games / Go Live / Call.
+  const chatOpen = useFloatingTabChatOpen();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -51,7 +54,7 @@ export function HomeSwipeTabs({ voiceKind, onChatLoadError }: Props) {
         tabBarIndicatorStyle: { height: 0 },
         tabBarShowLabel: false,
         tabBarShowIcon: false,
-        swipeEnabled: true,
+        swipeEnabled: !chatOpen,
       }}
     >
       <Tab.Screen name="Home">

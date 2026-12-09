@@ -34,7 +34,10 @@ const PILL_BLOCK = 64;
 function navigateTab(navigation: Nav, home: Home, key: MainTabKey) {
   switch (key) {
     case 'chat':
-      goToSection(navigation, home);
+      // Nested HomeSwipeTabs — plain navigate(home) is a no-op when already
+      // on OrgHome/GuildHome with Games/GoLive/Voice focused.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigation as any).navigate(home, { screen: 'Home' });
       return;
     case 'games':
       goToSection(navigation, home, { screen: 'Games' });

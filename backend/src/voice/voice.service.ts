@@ -255,6 +255,9 @@ export class VoiceService {
       `config start user=${userId} room=${room} selfHosted=${this.sfu.isSelfHosted()}`,
     );
 
+    // Mediasoup is the only supported path. LiveKit remains behind an explicit
+    // VOICE_SELF_HOSTED=false rollback — never auto-pick hosted just because
+    // LIVEKIT_* secrets happen to be present in the environment.
     if (this.sfu.isSelfHosted()) {
       // Re-check access (incl. direct peer permission) before advertising join.
       await this.resolveRoom(userId, room, peerId);
