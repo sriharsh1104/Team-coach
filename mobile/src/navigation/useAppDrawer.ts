@@ -112,21 +112,6 @@ export function useOrgDrawer() {
         ],
       },
       {
-        // Owner-managed, everyone-can-view — kept out of the collapsed
-        // Organization section below so it isn't missed entirely.
-        key: 'contentCreators',
-        label: 'Content Creators',
-        items: [
-          {
-            key: 'contentCreators',
-            label: 'Content Creators',
-            icon: 'star-outline' as const,
-            onPress: () =>
-              goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
-          },
-        ],
-      },
-      {
         key: 'arena',
         label: 'Esports Arena',
         split: true,
@@ -134,7 +119,8 @@ export function useOrgDrawer() {
         items: arenaItems,
       },
       {
-        // Org Links for everyone (view); Org Settings only for the owner (edit).
+        // Org Links + Content Creators (owner adds on that screen); Org
+        // Settings only for the owner.
         key: 'organization',
         label: 'Organization',
         split: true,
@@ -146,6 +132,15 @@ export function useOrgDrawer() {
             icon: 'share-social-outline' as const,
             onPress: () =>
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
+          },
+          {
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', {
+                screen: 'ContentCreators',
+              }),
           },
           ...(isOwner
             ? [
@@ -181,6 +176,13 @@ export function useOrgDrawer() {
           label: 'Guild Roster',
           icon: 'people-outline' as const,
           onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Guild' }),
+        },
+        {
+          key: 'contentCreators',
+          label: 'Content Creators',
+          icon: 'star-outline' as const,
+          onPress: () =>
+            goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
         },
         {
           key: 'games',
@@ -255,21 +257,6 @@ export function useGuildDrawer() {
         ],
       },
       {
-        // Owner-managed, everyone-can-view — kept out of the collapsed
-        // Guild section below so it isn't missed entirely.
-        key: 'contentCreators',
-        label: 'Content Creators',
-        items: [
-          {
-            key: 'contentCreators',
-            label: 'Content Creators',
-            icon: 'star-outline' as const,
-            onPress: () =>
-              goToSection(navigation, 'GuildHome', { screen: 'ContentCreators' }),
-          },
-        ],
-      },
-      {
         key: 'guild',
         label: 'Guild',
         split: true,
@@ -282,6 +269,15 @@ export function useGuildDrawer() {
             label: 'Guild Roster',
             icon: 'people-outline' as const,
             onPress: () => goToSection(navigation, 'GuildHome', { screen: 'Guild' }),
+          },
+          {
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'GuildHome', {
+                screen: 'ContentCreators',
+              }),
           },
           {
             key: 'games',

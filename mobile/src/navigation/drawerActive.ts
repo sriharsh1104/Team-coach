@@ -50,6 +50,9 @@ export function drawerItemKeyForRoute(
       return 'profile';
     case 'SocialHandles':
       return 'socialHandles';
+    case 'ContentCreators':
+    case 'ContentCreatorProfile':
+      return 'contentCreators';
     case 'Announcements':
       return 'announcements';
     case 'Achievements':

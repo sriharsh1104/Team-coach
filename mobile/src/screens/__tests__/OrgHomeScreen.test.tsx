@@ -125,6 +125,7 @@ describe('OrgHomeScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Content Creators').length).toBeGreaterThan(0);
     expect(screen.getByText('Org Settings')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.queryByText('Org Settings')).toBeNull();
@@ -134,6 +135,7 @@ describe('OrgHomeScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Guild section'));
     expect(screen.getByText('Guild Roster')).toBeTruthy();
+    expect(screen.getAllByText('Content Creators').length).toBeGreaterThan(0);
   });
 
   it('gives non-owners the Guild Roster too, but not Org Settings', async () => {
@@ -163,6 +165,7 @@ describe('OrgHomeScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Content Creators').length).toBeGreaterThan(0);
     expect(screen.queryByText('Org Settings')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('Guild section'));

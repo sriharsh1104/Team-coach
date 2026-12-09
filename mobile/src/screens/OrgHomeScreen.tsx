@@ -156,7 +156,8 @@ export function OrgHomeScreen({ navigation }: Props) {
         items: arenaItems,
       },
       {
-        // Org Links for everyone (view); Org Settings only for the owner (edit).
+        // Org Links for everyone; Content Creators (owner adds on that
+        // screen); Org Settings only for the owner.
         key: 'organization',
         label: 'Organization',
         split: true,
@@ -168,6 +169,15 @@ export function OrgHomeScreen({ navigation }: Props) {
             icon: 'share-social-outline' as const,
             onPress: () =>
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
+          },
+          {
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', {
+                screen: 'ContentCreators',
+              }),
           },
           ...(isOwner
             ? [
@@ -203,6 +213,14 @@ export function OrgHomeScreen({ navigation }: Props) {
           label: `${guildLabel} Roster`,
           icon: 'people-outline' as const,
           onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Guild' }),
+        },
+        {
+          // Same CC list — guild / game members browse who creates content.
+          key: 'contentCreators',
+          label: 'Content Creators',
+          icon: 'star-outline' as const,
+          onPress: () =>
+            goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
         },
         {
           key: 'games',

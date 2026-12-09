@@ -11,6 +11,9 @@ jest.mock('../../../api/chat');
 jest.mock('../../../api/org');
 jest.mock('../../../api/users');
 jest.mock('../../../api/voice');
+jest.mock('../../../storage/tokenStorage', () => ({
+  getToken: jest.fn().mockResolvedValue('test-token'),
+}));
 jest.mock('../../../auth/AuthContext', () => ({
   useAuth: () => mockAuth,
 }));
@@ -115,6 +118,32 @@ beforeEach(() => {
       inboxListener = null;
     };
   });
+  // Presence socket — Online strip + inbox green dots.
+  mockedChatApi.connectChatSocket.mockReturnValue({
+    connected: true,
+    emit: jest.fn(
+      (
+        event: string,
+        _body: unknown,
+        cb?: (ack: {
+          ok: boolean;
+          presence: Record<string, { online: boolean; lastSeenAt: null }>;
+        }) => void,
+      ) => {
+        if (event === 'presence:get' && typeof cb === 'function') {
+          cb({
+            ok: true,
+            presence: {
+              'user-2': { online: true, lastSeenAt: null },
+            },
+          });
+        }
+      },
+    ),
+    on: jest.fn(),
+    once: jest.fn(),
+    off: jest.fn(),
+  } as any);
   mockedOrgApi.getMyOrg.mockResolvedValue(orgDetail as any);
   mockedOrgApi.getMyGuild.mockResolvedValue({
     id: 'org-1',
@@ -194,12 +223,12 @@ describe('ChatHubScreen', () => {
     expect(mockedChatApi.getChatChannels).toHaveBeenCalledTimes(2);
   });
 
-  it('lists every teammate under Direct Messages', async () => {
+  it('shows online teammates in the Online strip (even without a prior DM)', async () => {
     render(<ChatHubScreen />);
 
-    await screen.findByText('Direct Messages');
-    await screen.findByText('Teammate');
-    expect(screen.queryByText('No teammates yet.')).toBeNull();
+    await screen.findByText('Online');
+    await screen.findByLabelText('Teammate, online');
+    expect(screen.getByLabelText('New chat')).toBeTruthy();
   });
 
   it('keeps Team Chat separate from DM names and shows member count', async () => {
@@ -251,11 +280,11 @@ describe('ChatHubScreen', () => {
     expect(screen.getByLabelText('Back')).toBeTruthy();
   });
 
-  it('opens a DM conversation when a teammate row is pressed', async () => {
+  it('opens a DM conversation when an online teammate is pressed', async () => {
     render(<ChatHubScreen />);
-    await screen.findByText('Teammate');
+    await screen.findByLabelText('Teammate, online');
 
-    fireEvent.press(screen.getByText('Teammate'));
+    fireEvent.press(screen.getByLabelText('Teammate, online'));
 
     await screen.findByText('Conversation: dm:user-1:user-2');
   });
@@ -347,6 +376,24 @@ describe('ChatHubScreen', () => {
       needsGuild: false,
       peers: [{ id: 'user-2', name: 'Teammate', avatarUrl: null }],
     });
+    // Offline presence so the Online strip does not duplicate the DM title.
+    mockedChatApi.connectChatSocket.mockReturnValue({
+      connected: true,
+      emit: jest.fn(
+        (
+          event: string,
+          _body: unknown,
+          cb?: (ack: { ok: boolean; presence: Record<string, never> }) => void,
+        ) => {
+          if (event === 'presence:get' && typeof cb === 'function') {
+            cb({ ok: true, presence: {} });
+          }
+        },
+      ),
+      on: jest.fn(),
+      once: jest.fn(),
+      off: jest.fn(),
+    } as any);
     mockedChatApi.getChatChannels.mockResolvedValue({
       ...channelsResponse,
       channels: [
@@ -381,8 +428,8 @@ describe('ChatHubScreen', () => {
     });
 
     render(<ChatHubScreen />);
-    await screen.findByText('Teammate');
-    fireEvent.press(screen.getByText('Teammate'));
+    await screen.findByLabelText('Teammate, online');
+    fireEvent.press(screen.getByLabelText('Teammate, online'));
     await screen.findByLabelText('Back');
 
     expect(screen.queryByLabelText('1-on-1 voice call')).toBeNull();
@@ -525,6 +572,23 @@ describe('ChatHubScreen', () => {
   });
 
   it('opens the peer profile when a DM title is pressed', async () => {
+    mockedChatApi.connectChatSocket.mockReturnValue({
+      connected: true,
+      emit: jest.fn(
+        (
+          event: string,
+          _body: unknown,
+          cb?: (ack: { ok: boolean; presence: Record<string, never> }) => void,
+        ) => {
+          if (event === 'presence:get' && typeof cb === 'function') {
+            cb({ ok: true, presence: {} });
+          }
+        },
+      ),
+      on: jest.fn(),
+      once: jest.fn(),
+      off: jest.fn(),
+    } as any);
     mockedChatApi.getChatChannels.mockResolvedValue({
       ...channelsResponse,
       channels: [

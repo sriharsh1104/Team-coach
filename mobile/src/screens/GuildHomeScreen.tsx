@@ -101,6 +101,15 @@ export function GuildHomeScreen({ navigation }: Props) {
                 goToSection(navigation, 'GuildHome', { screen: 'Guild' }),
             },
             {
+              key: 'contentCreators',
+              label: 'Content Creators',
+              icon: 'star-outline' as const,
+              onPress: () =>
+                goToSection(navigation, 'GuildHome', {
+                  screen: 'ContentCreators',
+                }),
+            },
+            {
               key: 'games',
               label: 'Games',
               icon: 'game-controller-outline' as const,

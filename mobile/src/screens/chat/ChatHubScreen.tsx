@@ -52,6 +52,7 @@ import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
+import { OnlineNowStrip } from './OnlineNowStrip';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
 import { emitToast } from '../../ui/toastBus';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
@@ -277,15 +278,14 @@ export function ChatHubScreen({ onLoadError }: Props) {
     total: peopleTotal,
   } = usePagedSearch({ items: peopleRows, match: matchPerson });
 
-  // Batch-fetch online status for everyone visible in the inbox, and keep
-  // the green dots live via presence:update.
+  // Presence for every teammate (inbox rows + Online strip), live via
+  // presence:update — includes people you've never DM'd yet.
   useEffect(() => {
     const ids = [
       ...new Set(
-        [
-          ...visibleDmChannels.map((c) => c.peerUserId),
-          ...startDmTeammates.map((t) => t.userId),
-        ].filter((id): id is string => !!id),
+        teammates
+          .map((t) => t.userId)
+          .filter((id) => !!id && id !== user?.id),
       ),
     ];
     if (ids.length === 0) return;
@@ -340,7 +340,16 @@ export function ChatHubScreen({ onLoadError }: Props) {
       detachConnect?.();
       detachUpdate?.();
     };
-  }, [visibleDmChannels, startDmTeammates]);
+  }, [teammates, user?.id]);
+
+  const onlineNow = useMemo(() => {
+    return teammates
+      .filter(
+        (t) => t.userId !== user?.id && !!onlineByUserId[t.userId],
+      )
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [teammates, onlineByUserId, user?.id]);
 
   const pushOverlay = (overlay: ChatOverlay) => {
     setOverlayStack((prev) => [...prev, overlay]);
@@ -998,6 +1007,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
           accessibilityLabel="Search chats"
         />
       </View>
+      <OnlineNowStrip
+        users={onlineNow}
+        onPressUser={startDirectFromContact}
+      />
       <FlatList
         data={inboxRows}
         keyExtractor={(item) => item.key}
