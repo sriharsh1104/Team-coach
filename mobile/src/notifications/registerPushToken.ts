@@ -7,6 +7,7 @@ import { getToken } from '../storage/tokenStorage';
 
 const CHAT_REPLY_CATEGORY = 'chat_reply';
 const CHAT_REPLY_ACTION = 'REPLY';
+const CHAT_MARK_READ_ACTION = 'MARK_READ';
 
 let replyListenerAttached = false;
 let appStateListenerAttached = false;
@@ -98,7 +99,9 @@ async function doRegister() {
       });
     }
 
-    // Inline Reply on the notification shade (DM pushes set categoryId).
+    // Inline Reply + Mark as read on the notification shade — every chat
+    // push already carries this category and a channelKey (chat.service.ts),
+    // so both actions work straight off any chat message notification.
     await Notifications.setNotificationCategoryAsync(CHAT_REPLY_CATEGORY, [
       {
         identifier: CHAT_REPLY_ACTION,
@@ -107,6 +110,13 @@ async function doRegister() {
           submitButtonTitle: 'Send',
           placeholder: 'Message…',
         },
+        options: {
+          opensAppToForeground: false,
+        },
+      },
+      {
+        identifier: CHAT_MARK_READ_ACTION,
+        buttonTitle: 'Mark as read',
         options: {
           opensAppToForeground: false,
         },
@@ -173,16 +183,25 @@ function attachReplyListener(
   replyListenerAttached = true;
   Notifications.addNotificationResponseReceivedListener((response) => {
     const actionId = response.actionIdentifier;
-    if (actionId !== CHAT_REPLY_ACTION) return;
     const data = response.notification.request.content.data as
       | { channelKey?: string; type?: string }
       | undefined;
     const channelKey =
       typeof data?.channelKey === 'string' ? data.channelKey : null;
+    if (!channelKey) return;
+
+    if (actionId === CHAT_MARK_READ_ACTION) {
+      void chatApi
+        .markChatRead(channelKey)
+        .catch((err) => console.warn('Notification mark-as-read failed:', err));
+      return;
+    }
+
+    if (actionId !== CHAT_REPLY_ACTION) return;
     const userText =
       // expo-notifications types this as `userText` on the response.
       (response as { userText?: string }).userText?.trim() || '';
-    if (!channelKey || !userText) return;
+    if (!userText) return;
     void chatApi
       .sendChatMessage({ channelKey, text: userText })
       .catch((err) => console.warn('Notification reply failed:', err));

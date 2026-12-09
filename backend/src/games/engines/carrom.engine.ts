@@ -30,6 +30,10 @@ export const BASELINE_INSET = 22;
 const DT = 1 / 120;
 const FRICTION = 55; // units/s^2 — a felt board is slicker than baize
 const MAX_SHOT_SPEED = 170;
+// A real wooden rail is never a perfect mirror — it eats a little energy on
+// every bounce. Without this, a piece could ping-pong wall to wall at full
+// speed for far longer than friction alone would ever let it.
+const RAIL_RESTITUTION = 0.92;
 const MAX_STEPS = 120 * 5;
 const SAMPLE_EVERY = 4;
 const MAX_FRAMES = 160;
@@ -177,6 +181,14 @@ export function createCarromState(playerIds: string[]): CarromState {
   return state;
 }
 
+/** Trims a float to 2dp before it goes into a frame — a shot's worth of
+ * frames (up to MAX_FRAMES, one per piece) is the single biggest payload
+ * this app sends over a socket, and 0.01-unit precision on a 200-unit board
+ * is invisible while cutting that payload roughly in half. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 function simulateShot(
   initial: CarromPiece[],
   angle: number,
@@ -244,17 +256,17 @@ function simulateShot(
       }
       if (p.x < r) {
         p.x = r;
-        p.vx = -p.vx;
+        p.vx = -p.vx * RAIL_RESTITUTION;
       } else if (p.x > BOARD_SIZE - r) {
         p.x = BOARD_SIZE - r;
-        p.vx = -p.vx;
+        p.vx = -p.vx * RAIL_RESTITUTION;
       }
       if (p.y < r) {
         p.y = r;
-        p.vy = -p.vy;
+        p.vy = -p.vy * RAIL_RESTITUTION;
       } else if (p.y > BOARD_SIZE - r) {
         p.y = BOARD_SIZE - r;
-        p.vy = -p.vy;
+        p.vy = -p.vy * RAIL_RESTITUTION;
       }
       const speed = Math.hypot(p.vx, p.vy);
       if (speed > 0) {
@@ -267,12 +279,12 @@ function simulateShot(
     }
 
     if (step % SAMPLE_EVERY === 0 && frames.length < MAX_FRAMES) {
-      frames.push(pieces.map((p) => ({ x: p.x, y: p.y })));
+      frames.push(pieces.map((p) => ({ x: round2(p.x), y: round2(p.y) })));
     }
     if (!moving) break;
   }
 
-  frames.push(pieces.map((p) => ({ x: p.x, y: p.y })));
+  frames.push(pieces.map((p) => ({ x: round2(p.x), y: round2(p.y) })));
   return { frames, potted };
 }
 

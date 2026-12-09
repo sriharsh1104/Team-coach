@@ -36,6 +36,10 @@ export const POCKETS: { x: number; y: number }[] = [
 const DT = 1 / 120;
 const FRICTION = 70; // units/s^2
 const MAX_SHOT_SPEED = 150; // units/s at power = 1
+// A real cushion is never a perfect mirror — it eats a little energy on
+// every bounce. Without this, a ball could ping-pong rail to rail at full
+// speed for far longer than friction alone would ever let it.
+const RAIL_RESTITUTION = 0.92;
 const MAX_STEPS = 120 * 5; // 5 simulated seconds, worst case
 const SAMPLE_EVERY = 4; // ~30 snapshots/sec
 const MAX_FRAMES = 160;
@@ -139,6 +143,14 @@ export function createPoolState(playerIds: [string, string]): PoolState {
   };
 }
 
+/** Trims a float to 2dp before it goes into a frame — a shot's worth of
+ * frames (up to MAX_FRAMES, one per ball) is the single biggest payload this
+ * app sends over a socket, and 0.01-unit precision on a 200-unit table is
+ * invisible while cutting that payload roughly in half. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 /** Pure physics: no rules, no turns — just where everything ends up. */
 function simulateShot(
   initial: PoolBall[],
@@ -196,17 +208,17 @@ function simulateShot(
       b.y += b.vy * DT;
       if (b.x < BALL_RADIUS) {
         b.x = BALL_RADIUS;
-        b.vx = -b.vx;
+        b.vx = -b.vx * RAIL_RESTITUTION;
       } else if (b.x > TABLE_WIDTH - BALL_RADIUS) {
         b.x = TABLE_WIDTH - BALL_RADIUS;
-        b.vx = -b.vx;
+        b.vx = -b.vx * RAIL_RESTITUTION;
       }
       if (b.y < BALL_RADIUS) {
         b.y = BALL_RADIUS;
-        b.vy = -b.vy;
+        b.vy = -b.vy * RAIL_RESTITUTION;
       } else if (b.y > TABLE_HEIGHT - BALL_RADIUS) {
         b.y = TABLE_HEIGHT - BALL_RADIUS;
-        b.vy = -b.vy;
+        b.vy = -b.vy * RAIL_RESTITUTION;
       }
       const speed = Math.hypot(b.vx, b.vy);
       if (speed > 0) {
@@ -219,13 +231,13 @@ function simulateShot(
     }
 
     if (step % SAMPLE_EVERY === 0 && frames.length < MAX_FRAMES) {
-      frames.push(balls.map((b) => ({ x: b.x, y: b.y })));
+      frames.push(balls.map((b) => ({ x: round2(b.x), y: round2(b.y) })));
     }
     if (!moving) break;
   }
 
   // The true resting position, whatever the sampling cadence landed on.
-  frames.push(balls.map((b) => ({ x: b.x, y: b.y })));
+  frames.push(balls.map((b) => ({ x: round2(b.x), y: round2(b.y) })));
   return { frames, potted, firstContact };
 }
 

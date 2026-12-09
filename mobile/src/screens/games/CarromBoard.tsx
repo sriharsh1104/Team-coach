@@ -7,7 +7,17 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, { Circle, Defs, G, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Line,
+  Polygon,
+  RadialGradient,
+  Rect,
+  Stop,
+  Text as SvgText,
+} from 'react-native-svg';
 import {
   CarromPublicState,
   CarromSide,
@@ -24,6 +34,8 @@ import {
 import { PieceAnim, playPhysicsFrames } from '../../games/playPhysicsFrames';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { emitToast } from '../../ui/toastBus';
+import { haptic } from '../../ui/haptics';
 
 type Props = {
   room: RoomView;
@@ -48,6 +60,13 @@ const CORNERS = [
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
+/** Green → amber → red as the pull-back nears full power, like a real power meter. */
+function powerColor(power: number): string {
+  if (power < 0.5) return '#22c55e';
+  if (power < 0.8) return '#eab308';
+  return '#ef4444';
+}
+
 function Piece({ id, anim }: { id: number; anim: PieceAnim }) {
   const kind = carromPieceKind(id);
   const r = kind === 'striker' ? CARROM_STRIKER_RADIUS : CARROM_COIN_RADIUS;
@@ -61,14 +80,22 @@ function Piece({ id, anim }: { id: number; anim: PieceAnim }) {
           : 'url(#coinBlackFill)';
   const stroke = kind === 'queen' ? '#7f1d1d' : carromCoinHex(id) === '#f8fafc' ? 'rgba(0,0,0,0.35)' : '#000';
   return (
-    <AnimatedCircle
-      cx={anim.x}
-      cy={anim.y}
-      r={r}
-      fill={fill}
-      stroke={stroke}
-      strokeWidth={0.35}
-    />
+    <>
+      <AnimatedCircle
+        cx={Animated.add(anim.x, r * 0.22)}
+        cy={Animated.add(anim.y, r * 0.22)}
+        r={r * 0.96}
+        fill="rgba(0,0,0,0.28)"
+      />
+      <AnimatedCircle
+        cx={anim.x}
+        cy={anim.y}
+        r={r}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={0.35}
+      />
+    </>
   );
 }
 
@@ -104,6 +131,59 @@ function BaselineMarks({ side }: { side: CarromSide }) {
         strokeWidth={0.4}
       />
     </G>
+  );
+}
+
+/**
+ * Aim line + arrowhead showing exactly which way the striker will fly, and
+ * a power % label — colour (and now shape) make the shot's direction and
+ * strength legible at a glance instead of a faint dashed hint.
+ */
+function AimMarker({
+  myStriker,
+  aim,
+  power,
+}: {
+  myStriker: { x: number; y: number };
+  aim: { x: number; y: number };
+  power: number;
+}) {
+  const color = powerColor(power);
+  const trajEnd = {
+    x: myStriker.x - (aim.x - myStriker.x) * 1.6,
+    y: myStriker.y - (aim.y - myStriker.y) * 1.6,
+  };
+  const tdx = trajEnd.x - myStriker.x;
+  const tdy = trajEnd.y - myStriker.y;
+  const tlen = Math.hypot(tdx, tdy) || 1;
+  const tux = tdx / tlen;
+  const tuy = tdy / tlen;
+  const tpx = -tuy;
+  const tpy = tux;
+  const arrowLen = 3.5;
+  const arrowWidth = 1.8;
+  const apex = { x: trajEnd.x + tux * arrowLen, y: trajEnd.y + tuy * arrowLen };
+  const baseL = { x: trajEnd.x + tpx * arrowWidth, y: trajEnd.y + tpy * arrowWidth };
+  const baseR = { x: trajEnd.x - tpx * arrowWidth, y: trajEnd.y - tpy * arrowWidth };
+
+  return (
+    <>
+      {/* Pull-back guide, finger to striker. */}
+      <Line x1={aim.x} y1={aim.y} x2={myStriker.x} y2={myStriker.y} stroke="#f8fafc" strokeWidth={0.8} />
+      {/* Shot trajectory, coloured by power, with an arrowhead at the end. */}
+      <Line x1={myStriker.x} y1={myStriker.y} x2={trajEnd.x} y2={trajEnd.y} stroke={color} strokeWidth={1} />
+      <Polygon points={`${apex.x},${apex.y} ${baseL.x},${baseL.y} ${baseR.x},${baseR.y}`} fill={color} />
+      <SvgText
+        x={aim.x}
+        y={aim.y - 4}
+        fontSize={5}
+        fontWeight="bold"
+        fill={color}
+        textAnchor="middle"
+      >
+        {Math.round(power * 100)}%
+      </SvgText>
+    </>
   );
 }
 
@@ -259,7 +339,21 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
         ))}
       </View>
 
-      <View style={styles.boardWrap} onLayout={onLayout} accessibilityLabel="Carrom board" {...(canPlay ? boardHandlers : {})}>
+      <View
+        style={styles.boardWrap}
+        onLayout={onLayout}
+        accessibilityLabel="Carrom board"
+        // A blocked drag used to do nothing at all — onStartShouldSetResponder
+        // just returns false and the Responder system never calls back here.
+        // onTouchStart fires regardless, so a touch while it's not your turn
+        // gets a clear nudge instead of silently going nowhere.
+        onTouchStart={() => {
+          if (canPlay) return;
+          haptic('warning');
+          emitToast(myTurn ? 'Hold on — your last move is still sending' : 'Wait for your turn');
+        }}
+        {...(canPlay ? boardHandlers : {})}
+      >
         <Svg
           width={boardWidth}
           height={boardWidth}
@@ -296,6 +390,11 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
               <Stop offset="60%" stopColor="#dc2626" />
               <Stop offset="100%" stopColor="#7f1d1d" />
             </RadialGradient>
+            <RadialGradient id="carromPocketFill" cx="45%" cy="40%" r="70%">
+              <Stop offset="0%" stopColor="#1a1a1a" />
+              <Stop offset="70%" stopColor="#060606" />
+              <Stop offset="100%" stopColor="#000000" />
+            </RadialGradient>
           </Defs>
 
           <Rect
@@ -328,8 +427,42 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
           {Object.values(carrom.sides).map((side, i) => (
             <BaselineMarks key={i} side={side} />
           ))}
+          {CORNERS.map((c, i) => {
+            // Guide lines angled into the pocket, like the printed arrows on
+            // a real carrom board that show a banked shot's line.
+            const dx = c.x === 0 ? 1 : -1;
+            const dy = c.y === 0 ? 1 : -1;
+            return (
+              <G key={`arrow-${i}`} opacity={0.5}>
+                <Line
+                  x1={c.x + dx * CARROM_POCKET_RADIUS * 1.6}
+                  y1={c.y + dy * 2.5}
+                  x2={c.x + dx * CARROM_POCKET_RADIUS * 4}
+                  y2={c.y + dy * 2.5}
+                  stroke="#6b4423"
+                  strokeWidth={0.5}
+                />
+                <Line
+                  x1={c.x + dx * 2.5}
+                  y1={c.y + dy * CARROM_POCKET_RADIUS * 1.6}
+                  x2={c.x + dx * 2.5}
+                  y2={c.y + dy * CARROM_POCKET_RADIUS * 4}
+                  stroke="#6b4423"
+                  strokeWidth={0.5}
+                />
+              </G>
+            );
+          })}
           {CORNERS.map((c, i) => (
-            <Circle key={i} cx={c.x} cy={c.y} r={CARROM_POCKET_RADIUS} fill="#050505" stroke="#000" strokeWidth={0.5} />
+            <Circle
+              key={i}
+              cx={c.x}
+              cy={c.y}
+              r={CARROM_POCKET_RADIUS}
+              fill="url(#carromPocketFill)"
+              stroke="rgba(255,255,255,0.1)"
+              strokeWidth={0.4}
+            />
           ))}
           {visiblePieces.map((p) => (
             <Piece key={p.id} id={p.id} anim={animFor(p.id, p.x, p.y)} />
@@ -346,20 +479,12 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
             />
           ) : null}
           {aim ? (
-            <>
-              <Line x1={aim.x} y1={aim.y} x2={myStriker.x} y2={myStriker.y} stroke="#f8fafc" strokeWidth={0.8} />
-              <Line
-                x1={myStriker.x}
-                y1={myStriker.y}
-                x2={myStriker.x - (aim.x - myStriker.x) * 1.6}
-                y2={myStriker.y - (aim.y - myStriker.y) * 1.6}
-                stroke="rgba(248,250,252,0.5)"
-                strokeWidth={0.5}
-                strokeDasharray="2,2"
-              />
-            </>
+            <AimMarker myStriker={myStriker} aim={aim} power={power} />
           ) : null}
         </Svg>
+        {!canPlay && carrom.phase !== 'done' ? (
+          <View style={styles.dimOverlay} pointerEvents="none" />
+        ) : null}
       </View>
 
       <View style={styles.powerTrack}>
@@ -430,6 +555,14 @@ function boardStyles(c: ThemeColors) {
       borderWidth: 6,
       borderColor: '#5c3a21',
       backgroundColor: '#d2a679',
+    },
+    dimOverlay: {
+      position: 'absolute' as const,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0,0,0,0.3)',
     },
 
     powerTrack: {

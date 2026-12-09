@@ -1174,6 +1174,10 @@ export function useSelfHostedVoiceChannel(
 
       // Media AudioSession after the socket/media path is up — avoids OEM
       // dialer overlay mid-Join. Speaker forced so media mode isn't earpiece.
+      // A failure here used to just be swallowed — the call showed
+      // "connected" with the mic/speaker route never actually engaged, which
+      // looks exactly like "everyone's joined but nobody can hear anyone".
+      // One retry, then surface it instead of staying silent about it.
       try {
         await AudioSession.configureAudio({
           android: androidVoiceAudioConfig(),
@@ -1181,7 +1185,17 @@ export function useSelfHostedVoiceChannel(
         await AudioSession.startAudioSession();
         await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
       } catch (err) {
-        console.warn('AudioSession setup failed (continuing):', err);
+        console.warn('AudioSession setup failed, retrying once:', err);
+        try {
+          await AudioSession.configureAudio({
+            android: androidVoiceAudioConfig(),
+          });
+          await AudioSession.startAudioSession();
+          await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+        } catch (retryErr) {
+          console.warn('AudioSession setup failed again (continuing):', retryErr);
+          emitToast("Audio didn't start — try leaving and rejoining voice if you can't hear others");
+        }
       }
       setTimeout(() => {
         if (socketRef.current === socket) attachVoiceChanger();

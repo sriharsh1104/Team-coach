@@ -38,6 +38,7 @@ import { CutBoard } from './CutBoard';
 import { ColorStackBoard } from './ColorStackBoard';
 import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
+import { FullscreenBoardWrapper } from './FullscreenBoardWrapper';
 import { GameVoiceBar } from './GameVoiceBar';
 
 const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000;
@@ -339,20 +340,22 @@ export function GameRoomScreen() {
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <BootsBoard
-            room={room}
-            meId={meId}
-            busy={busy}
-            onPlace={(col, row, orientation) =>
-              void act(() => games.bootsPlace(room.id, { col, row }, orientation))
-            }
-            onPlaceRandom={() => void act(() => games.bootsPlaceRandom(room.id))}
-            onClear={() => void act(() => games.bootsClear(room.id))}
-            onReady={() => void act(() => games.bootsReady(room.id))}
-            onFire={(col, row, targetId) =>
-              void act(() => games.bootsFire(room.id, { col, row }, targetId))
-            }
-          />
+          <FullscreenBoardWrapper>
+            <BootsBoard
+              room={room}
+              meId={meId}
+              busy={busy}
+              onPlace={(col, row, orientation) =>
+                void act(() => games.bootsPlace(room.id, { col, row }, orientation))
+              }
+              onPlaceRandom={() => void act(() => games.bootsPlaceRandom(room.id))}
+              onClear={() => void act(() => games.bootsClear(room.id))}
+              onReady={() => void act(() => games.bootsReady(room.id))}
+              onFire={(col, row, targetId) =>
+                void act(() => games.bootsFire(room.id, { col, row }, targetId))
+              }
+            />
+          </FullscreenBoardWrapper>
           <ReactionBar
             onSend={(reaction) =>
               // Fire-and-forget: a taunt that fails to send is not worth an
@@ -459,12 +462,14 @@ export function GameRoomScreen() {
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <CutBoard
-            room={room}
-            meId={meId}
-            busy={busy || isSpectating}
-            onDraw={() => void act(() => games.cutDraw(room.id))}
-          />
+          <FullscreenBoardWrapper>
+            <CutBoard
+              room={room}
+              meId={meId}
+              busy={busy || isSpectating}
+              onDraw={() => void act(() => games.cutDraw(room.id))}
+            />
+          </FullscreenBoardWrapper>
           <ReactionBar
             onSend={(reaction) =>
               void games.react(room.id, reaction).catch(() => undefined)
@@ -481,14 +486,16 @@ export function GameRoomScreen() {
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <ColorStackBoard
-            room={room}
-            meId={meId}
-            busy={busy || isSpectating}
-            onMove={(from, to) =>
-              void act(() => games.colorStackMove(room.id, from, to))
-            }
-          />
+          <FullscreenBoardWrapper>
+            <ColorStackBoard
+              room={room}
+              meId={meId}
+              busy={busy || isSpectating}
+              onMove={(from, to) =>
+                void act(() => games.colorStackMove(room.id, from, to))
+              }
+            />
+          </FullscreenBoardWrapper>
           <ReactionBar
             onSend={(reaction) =>
               void games.react(room.id, reaction).catch(() => undefined)
@@ -507,14 +514,16 @@ export function GameRoomScreen() {
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <PoolBoard
-            room={room}
-            meId={meId}
-            busy={busy || isSpectating}
-            onShoot={(angle, power, cueBallPos) =>
-              void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
-            }
-          />
+          <FullscreenBoardWrapper>
+            <PoolBoard
+              room={room}
+              meId={meId}
+              busy={busy || isSpectating}
+              onShoot={(angle, power, cueBallPos) =>
+                void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
+              }
+            />
+          </FullscreenBoardWrapper>
           <ReactionBar
             onSend={(reaction) =>
               void games.react(room.id, reaction).catch(() => undefined)
@@ -531,14 +540,16 @@ export function GameRoomScreen() {
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <CarromBoard
-            room={room}
-            meId={meId}
-            busy={busy || isSpectating}
-            onStrike={(angle, power) =>
-              void act(() => games.carromStrike(room.id, angle, power))
-            }
-          />
+          <FullscreenBoardWrapper>
+            <CarromBoard
+              room={room}
+              meId={meId}
+              busy={busy || isSpectating}
+              onStrike={(angle, power) =>
+                void act(() => games.carromStrike(room.id, angle, power))
+              }
+            />
+          </FullscreenBoardWrapper>
           <ReactionBar
             onSend={(reaction) =>
               void games.react(room.id, reaction).catch(() => undefined)

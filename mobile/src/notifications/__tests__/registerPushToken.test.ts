@@ -16,8 +16,15 @@ jest.mock('../../api/users', () => ({
   setPushToken: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../api/chat', () => ({
+  markChatRead: jest.fn().mockResolvedValue(undefined),
+  sendChatMessage: jest.fn().mockResolvedValue(undefined),
+}));
+
+import * as Notifications from 'expo-notifications';
 import { getToken } from '../../storage/tokenStorage';
 import * as usersApi from '../../api/users';
+import * as chatApi from '../../api/chat';
 import { registerPushTokenWithBackend } from '../registerPushToken';
 
 describe('registerPushTokenWithBackend', () => {
@@ -39,5 +46,62 @@ describe('registerPushTokenWithBackend', () => {
     (getToken as jest.Mock).mockResolvedValue('real-token');
     await registerPushTokenWithBackend();
     expect(usersApi.setPushToken).toHaveBeenCalledWith('fake-token');
+  });
+
+  // The listener is attached once (module-level guard) the first time
+  // registerPushTokenWithBackend() actually completes, so it's captured
+  // here in beforeAll rather than re-derived per test — a later
+  // registerPushTokenWithBackend() call in this same test file never calls
+  // addNotificationResponseReceivedListener again, and the outer
+  // beforeEach's clearAllMocks() would otherwise wipe the call record this
+  // relies on before each `it` runs.
+  describe('notification category + action handling', () => {
+    let actionIds: string[];
+    let listener: (response: unknown) => void;
+
+    beforeAll(async () => {
+      (getToken as jest.Mock).mockResolvedValue('real-token');
+      await registerPushTokenWithBackend();
+      const [, actions] = (
+        Notifications.setNotificationCategoryAsync as jest.Mock
+      ).mock.calls[0];
+      actionIds = actions.map((a: { identifier: string }) => a.identifier);
+      listener = (
+        Notifications.addNotificationResponseReceivedListener as jest.Mock
+      ).mock.calls[0][0];
+    });
+
+    it('registers both Reply and Mark as read as notification actions', () => {
+      expect(actionIds).toEqual(['REPLY', 'MARK_READ']);
+    });
+
+    it('marks the chat read without sending a message when Mark as read is tapped', () => {
+      listener({
+        actionIdentifier: 'MARK_READ',
+        notification: { request: { content: { data: { channelKey: 'org' } } } },
+      });
+      expect(chatApi.markChatRead).toHaveBeenCalledWith('org');
+      expect(chatApi.sendChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('sends the typed reply when Reply is submitted', () => {
+      listener({
+        actionIdentifier: 'REPLY',
+        userText: 'On my way',
+        notification: { request: { content: { data: { channelKey: 'dm:a:b' } } } },
+      });
+      expect(chatApi.sendChatMessage).toHaveBeenCalledWith({
+        channelKey: 'dm:a:b',
+        text: 'On my way',
+      });
+    });
+
+    it('does nothing when the channelKey is missing', () => {
+      listener({
+        actionIdentifier: 'MARK_READ',
+        notification: { request: { content: { data: {} } } },
+      });
+      expect(chatApi.markChatRead).not.toHaveBeenCalled();
+    });
   });
 });

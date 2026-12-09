@@ -51,9 +51,15 @@ function renderBoard(over: Partial<PoolPublicState> = {}, busy = false) {
   return onShoot;
 }
 
-/** The board maps 1:1 to table units once the table measures 200×100. */
+/**
+ * The Svg's viewBox is inset by a 14×7-unit rail on every side (so a corner
+ * pocket draws as a full circle), covering `POOL_TABLE_WIDTH + 2*14` = 228
+ * by `POOL_TABLE_HEIGHT + 2*7` = 114 table units. Laying it out at exactly
+ * that many pixels makes screen pixels map 1:1 to that padded view, so a
+ * table point `(tx, ty)` is just `(tx + 14, ty + 7)` in locationX/Y.
+ */
 function layOutTable(el: unknown) {
-  fireEvent(el, 'layout', { nativeEvent: { layout: { width: 200, height: 100 } } });
+  fireEvent(el, 'layout', { nativeEvent: { layout: { width: 228, height: 114 } } });
 }
 
 function grant(el: unknown, x: number, y: number) {
@@ -81,9 +87,10 @@ describe('PoolBoard', () => {
     const onShoot = renderBoard();
     const table = screen.getByLabelText('Pool table');
     layOutTable(table);
-    grant(table, 70, 50);
-    move(table, 75, 50); // past the tap threshold — this is a drag now
-    release(table, 70, 50); // cue sits at (50,50): a +20 pull on x
+    // Cue ball sits at table (50, 50) → locationX/Y (64, 57).
+    grant(table, 84, 57); // table (70, 50)
+    move(table, 89, 57); // table (75, 50) — past the tap threshold, a drag now
+    release(table, 84, 57); // table (70, 50): a +20 pull on x
 
     expect(onShoot).toHaveBeenCalledTimes(1);
     const [angle, power, spot] = onShoot.mock.calls[0];
@@ -98,8 +105,8 @@ describe('PoolBoard', () => {
     const onShoot = renderBoard();
     const table = screen.getByLabelText('Pool table');
     layOutTable(table);
-    grant(table, 70, 50);
-    release(table, 70, 50); // no movement at all
+    grant(table, 84, 57);
+    release(table, 84, 57); // no movement at all
     expect(onShoot).not.toHaveBeenCalled();
   });
 
@@ -107,9 +114,9 @@ describe('PoolBoard', () => {
     const onShoot = renderBoard({ turnIndex: 1 });
     const table = screen.getByLabelText('Pool table');
     layOutTable(table);
-    grant(table, 70, 50);
-    move(table, 75, 50);
-    release(table, 70, 50);
+    grant(table, 84, 57);
+    move(table, 89, 57);
+    release(table, 84, 57);
     expect(onShoot).not.toHaveBeenCalled();
   });
 
@@ -118,15 +125,15 @@ describe('PoolBoard', () => {
     const table = screen.getByLabelText('Pool table');
     layOutTable(table);
 
-    // A tap just places the cue ball — no shot yet.
-    grant(table, 30, 40);
-    release(table, 30, 40);
+    // A tap just places the cue ball — no shot yet. Table (30, 40) → (44, 47).
+    grant(table, 44, 47);
+    release(table, 44, 47);
     expect(onShoot).not.toHaveBeenCalled();
 
     // Now pull back from that new spot and shoot.
-    grant(table, 30, 40);
-    move(table, 35, 40);
-    release(table, 20, 40); // a -10 pull on x from the spotted (30,40)
+    grant(table, 44, 47); // table (30, 40)
+    move(table, 49, 47); // table (35, 40)
+    release(table, 34, 47); // table (20, 40): a -10 pull on x from the spotted (30,40)
 
     expect(onShoot).toHaveBeenCalledTimes(1);
     const [angle, power, spot] = onShoot.mock.calls[0];
