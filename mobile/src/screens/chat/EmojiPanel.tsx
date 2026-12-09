@@ -9,7 +9,9 @@ import {
 } from 'react-native';
 import { AppIcon } from '../../ui/AppIcon';
 import { StickerPicker } from './StickerPicker';
+import { GifPicker } from './GifPicker';
 import { CustomSticker } from './stickerStorage';
+import { GifResult } from '../../api/types';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
@@ -24,23 +26,25 @@ const EMOJIS = [
   '😢', '😡', '🤩', '😏', '🙈', '🍕', '☕', '🎵',
 ];
 
-type Tab = 'emoji' | 'stickers';
+type Tab = 'emoji' | 'stickers' | 'gifs';
 
 type Props = {
   onPickEmoji: (emoji: string) => void;
   onPickStickerEmoji: (emoji: string) => void;
   onPickCustomSticker: (sticker: CustomSticker) => void;
+  onPickGif: (gif: GifResult) => void;
   onBackspace?: () => void;
 };
 
 /**
- * Keyboard-replacement panel (WhatsApp pattern): tabs for Emoji / Stickers,
- * search, grid, backspace — not nested inside the attach sheet.
+ * Keyboard-replacement panel (WhatsApp pattern): tabs for Emoji / Stickers /
+ * GIFs, search, grid, backspace — not nested inside the attach sheet.
  */
 export function EmojiPanel({
   onPickEmoji,
   onPickStickerEmoji,
   onPickCustomSticker,
+  onPickGif,
   onBackspace,
 }: Props) {
   const { colors } = useTheme();
@@ -61,13 +65,13 @@ export function EmojiPanel({
       <View style={styles.tabs}>
         <Pressable
           style={styles.searchWrap}
-          accessibilityLabel="Search emoji"
+          accessibilityLabel={tab === 'gifs' ? 'Search GIFs' : 'Search emoji'}
         >
           <AppIcon name="search" size={16} color={colors.textMuted} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search"
+            placeholder={tab === 'gifs' ? 'Search GIFs' : 'Search'}
             placeholderTextColor={colors.textDim}
             style={styles.searchInput}
             autoCorrect={false}
@@ -97,6 +101,19 @@ export function EmojiPanel({
             name="sparkles-outline"
             size={20}
             color={tab === 'stickers' ? colors.link : colors.textMuted}
+          />
+        </Pressable>
+        <Pressable
+          onPress={() => setTab('gifs')}
+          style={[styles.tab, tab === 'gifs' && styles.tabOn]}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: tab === 'gifs' }}
+          accessibilityLabel="GIFs"
+        >
+          <AppIcon
+            name="images-outline"
+            size={20}
+            color={tab === 'gifs' ? colors.link : colors.textMuted}
           />
         </Pressable>
         {onBackspace ? (
@@ -130,11 +147,13 @@ export function EmojiPanel({
             ))}
           </View>
         </ScrollView>
-      ) : (
+      ) : tab === 'stickers' ? (
         <StickerPicker
           onPickBuiltin={onPickStickerEmoji}
           onPickCustom={onPickCustomSticker}
         />
+      ) : (
+        <GifPicker query={query} onPick={onPickGif} />
       )}
     </View>
   );

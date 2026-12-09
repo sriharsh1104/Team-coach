@@ -1,10 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../prisma/prisma.service';
 import { parseYoutubeVideoId } from './youtube-chat.util';
 
 export type YoutubeLiveComment = {
@@ -28,7 +31,58 @@ export class LiveService {
   /** Cache videoId → liveChatId for the active stream. */
   private readonly chatIdByVideo = new Map<string, string>();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * Record keeping for the Content Creator profile's stats — entirely
+   * separate from the RTMP broadcast itself (GoLiveScreen / liveStreamer),
+   * which keeps working even if this call fails.
+   */
+  async startLiveSession(userId: string): Promise<{ id: string }> {
+    const [roster, guild] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId },
+        select: { orgId: true },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId },
+        select: { orgId: true },
+      }),
+    ]);
+    const orgId = roster?.orgId ?? guild?.orgId;
+    if (!orgId) throw new NotFoundException('You are not part of an org yet');
+    const session = await this.prisma.liveSession.create({
+      data: { orgId, userId },
+      select: { id: true },
+    });
+    return session;
+  }
+
+  /** Idempotent — ending an already-ended or unknown session is a no-op. */
+  async endLiveSession(userId: string, sessionId: string): Promise<{ ok: true }> {
+    const session = await this.prisma.liveSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true, userId: true, startedAt: true, endedAt: true },
+    });
+    if (!session) return { ok: true };
+    if (session.userId !== userId) {
+      throw new ForbiddenException('Not your live session');
+    }
+    if (session.endedAt) return { ok: true };
+    const endedAt = new Date();
+    const durationSec = Math.max(
+      0,
+      Math.round((endedAt.getTime() - session.startedAt.getTime()) / 1000),
+    );
+    await this.prisma.liveSession.update({
+      where: { id: sessionId },
+      data: { endedAt, durationSec },
+    });
+    return { ok: true };
+  }
 
   private apiKey(): string {
     return (

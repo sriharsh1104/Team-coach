@@ -32,6 +32,7 @@ describe('OrgService guild join requests', () => {
       orgId: string;
       status: GuildJoinRequestStatus;
       org: { name: string };
+      invitedByUserId?: string | null;
     } | null;
     existingRequest?: { id: string; status: GuildJoinRequestStatus } | null;
   }) {
@@ -72,12 +73,16 @@ describe('OrgService guild join requests', () => {
       },
       org: {
         findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Sacred' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'o1', name: 'Sacred' }),
       },
       user: {
         findUnique: jest.fn().mockResolvedValue({ expoPushToken: 'tok' }),
         findUniqueOrThrow: jest
           .fn()
           .mockResolvedValue({ name: 'Bob', inGameName: 'Bobby' }),
+      },
+      orgCreationRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       $transaction: jest.fn().mockResolvedValue([]),
     } as unknown as PrismaService;
@@ -177,6 +182,20 @@ describe('OrgService guild join requests', () => {
       expect(send).toHaveBeenCalled();
     });
 
+    it('carries the referrer from a code/link request onto the seat it accepts', async () => {
+      const { service, create } = build({
+        request: { ...pending, invitedByUserId: 'ref1' },
+        callerRoster: { orgId: 'o1', isOwner: true },
+        targetGuild: null,
+      });
+      await service.decideGuildJoinRequest('owner', 'r1', true);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ invitedByUserId: 'ref1' }),
+        }),
+      );
+    });
+
     it('rejecting tells the requester and seats nobody', async () => {
       const { service, prisma, update, send } = build({
         request: pending,
@@ -219,6 +238,29 @@ describe('OrgService guild join requests', () => {
       await expect(service.joinGuild('u1', { orgId: 'o1' })).rejects.toThrow(
         /needs the owner/,
       );
+    });
+
+    it('only files a pending request — it never seats the org code/link holder directly', async () => {
+      const { service, upsert, create } = build({});
+      const res = await service.joinGuild('u1', { orgCode: 'ABCD1234' });
+
+      expect(res).toMatchObject({ status: 'PENDING', id: 'o1', name: 'Sacred' });
+      expect(upsert).toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('reports ALREADY_MEMBER without filing a new request for someone already seated here', async () => {
+      const { service, upsert } = build({
+        callerGuild: { orgId: 'o1', role: GuildRole.MEMBER },
+      });
+      const res = await service.joinGuild('u1', { orgCode: 'ABCD1234' });
+
+      expect(res).toMatchObject({
+        status: 'ALREADY_MEMBER',
+        id: 'o1',
+        role: GuildRole.MEMBER,
+      });
+      expect(upsert).not.toHaveBeenCalled();
     });
   });
 });

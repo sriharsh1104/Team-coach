@@ -52,6 +52,7 @@ export function InviteJoinPage() {
   const { isLoading, user, org, guild, setOrg, setGuild } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const [requestedOrgName, setRequestedOrgName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // On Android, offer the app first (it joins in one tap). "Continue in
   // browser" or ?web=1 falls back to the normal web flow below.
@@ -122,9 +123,15 @@ export function InviteJoinPage() {
             invitedByUserId,
           });
           if (cancelled) return;
-          setGuild({ id: joined.id, name: joined.name, role: joined.role });
           clearPendingInvite();
-          navigate('/guild', { replace: true });
+          if (joined.status === 'ALREADY_MEMBER') {
+            setGuild({ id: joined.id, name: joined.name, role: joined.role });
+            navigate('/guild', { replace: true });
+          } else {
+            // The link only found the guild — the owner still has to accept
+            // the request it just filed, same as a browse-list ask.
+            setRequestedOrgName(joined.name);
+          }
         }
       } catch (err) {
         if (cancelled) return;
@@ -175,6 +182,23 @@ export function InviteJoinPage() {
           >
             Continue in browser
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (requestedOrgName) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1 className="brand">Request sent</h1>
+          <p>
+            Your request to join {requestedOrgName} is waiting on the owner to
+            accept it. You&apos;ll be let in as soon as they do.
+          </p>
+          <p className="auth-footer">
+            <Link to="/">Back home</Link>
+          </p>
         </div>
       </div>
     );

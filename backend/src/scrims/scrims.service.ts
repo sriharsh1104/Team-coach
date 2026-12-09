@@ -19,6 +19,15 @@ export class ScrimsService {
 
   async create(userId: string, dto: CreateScrimEventDto) {
     const membership = await this.requireMembership(userId);
+    const canAdd = await this.membershipService.canManageMatchData(
+      userId,
+      membership.orgId,
+    );
+    if (!canAdd) {
+      throw new ForbiddenException(
+        'Only the IGL, a coach, or the org owner can add schedule entries',
+      );
+    }
     const rounds = this.normalizeRounds(dto);
 
     const event = await this.prisma.scrimEvent.create({

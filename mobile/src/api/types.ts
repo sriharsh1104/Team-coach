@@ -159,6 +159,17 @@ export interface LinkPreview {
   siteName: string | null;
 }
 
+/** A trending/searched GIF from the chat attachment picker's GIF tab. */
+export interface GifResult {
+  id: string;
+  /** Full-size GIF to actually send in the message. */
+  url: string;
+  /** Smaller rendition for the picker grid. */
+  previewUrl: string;
+  width: number;
+  height: number;
+}
+
 export interface UserPresence {
   online: boolean;
   lastSeenAt: string | null;
@@ -412,11 +423,14 @@ export interface GuildDetail {
   members: GuildMemberRow[];
 }
 
-export interface GuildJoinResponse {
-  id: string;
-  name: string;
-  role: GuildRole;
-}
+/**
+ * A code/invite link only finds the org directly and files a join request —
+ * the owner still has to accept it (same as a browse-list request). Only
+ * someone already seated here gets ALREADY_MEMBER back immediately.
+ */
+export type GuildJoinResponse =
+  | { status: 'ALREADY_MEMBER'; id: string; name: string; role: GuildRole }
+  | { status: 'PENDING'; id: string; name: string };
 
 export type ScrimEventType = 'SCRIM' | 'TOURNAMENT';
 export type ScrimRoundResult = 'PENDING' | 'QUALIFIED' | 'ELIMINATED';

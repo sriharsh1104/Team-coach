@@ -28,13 +28,13 @@ describe('GamesStatsService', () => {
   });
 
   describe('leaderboard', () => {
-    it('ranks by wins then games played, and fills in losses and win rate', async () => {
+    it('ranks by win rate then wins then games played, and fills in losses', async () => {
       prisma.gameMatchPlayer.groupBy
         .mockResolvedValueOnce([
           { userId: 'a', _count: { _all: 5 } },
           { userId: 'b', _count: { _all: 4 } },
-          // c has played more than b but won nothing — still ranked below a
-          // tied-or-better win count, never just by games played.
+          // c has played more than a but won nothing — still ranked below a
+          // better win rate, never just by games played.
           { userId: 'c', _count: { _all: 6 } },
         ])
         .mockResolvedValueOnce([
@@ -49,24 +49,48 @@ describe('GamesStatsService', () => {
 
       const board = await service.leaderboard('me');
 
-      expect(board.map((r) => r.userId)).toEqual(['a', 'b', 'c']);
-      expect(board[0]).toMatchObject({
-        rank: 1,
+      // b (3/4 = 0.75) outranks a (3/5 = 0.6) despite fewer wins — rate
+      // comes first, raw win/played counts only break a tie.
+      expect(board.map((r) => r.userId)).toEqual(['b', 'a', 'c']);
+      expect(board[0]).toMatchObject({ rank: 1, userId: 'b', winRate: 0.75 });
+      expect(board[1]).toMatchObject({
+        rank: 2,
         userId: 'a',
         played: 5,
         wins: 3,
         losses: 2,
         winRate: 0.6,
       });
-      // b and a tie on wins (3), so games played breaks the tie — more
-      // played for the same wins ranks lower, not higher.
-      expect(board[1]).toMatchObject({ rank: 2, userId: 'b', winRate: 0.75 });
       expect(board[2]).toMatchObject({
         rank: 3,
         userId: 'c',
         wins: 0,
         winRate: 0,
       });
+    });
+
+    it('never lets a player under 20 matches outrank one who qualifies', async () => {
+      prisma.gameMatchPlayer.groupBy
+        .mockResolvedValueOnce([
+          // d has only played 5 but a perfect record — would top a pure
+          // win-rate sort; the 20-match floor must still put them last.
+          { userId: 'd', _count: { _all: 5 } },
+          { userId: 'e', _count: { _all: 20 } },
+        ])
+        .mockResolvedValueOnce([
+          { userId: 'd', _count: { _all: 5 } },
+          { userId: 'e', _count: { _all: 10 } },
+        ]);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'd', name: 'Dev', avatarUrl: null },
+        { id: 'e', name: 'Eve', avatarUrl: null },
+      ]);
+
+      const board = await service.leaderboard('me');
+
+      expect(board.map((r) => r.userId)).toEqual(['e', 'd']);
+      expect(board[0]).toMatchObject({ rank: 1, userId: 'e', played: 20 });
+      expect(board[1]).toMatchObject({ rank: 2, userId: 'd', winRate: 1 });
     });
 
     it('scopes the query to the caller’s own org, and to one game when asked', async () => {

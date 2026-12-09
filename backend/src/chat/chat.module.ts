@@ -9,6 +9,8 @@ import { ChatPresenceTracker } from './chat-presence.tracker';
 import { ChatDisappearService } from './chat-disappear.service';
 import { ChatReminderService } from './chat-reminder.service';
 import { LinkPreviewService } from './link-preview.service';
+import { GifService } from './gif.service';
+import { GifController } from './gif.controller';
 
 @Module({
   imports: [AuthModule, MediaModule],
@@ -20,8 +22,9 @@ import { LinkPreviewService } from './link-preview.service';
     ChatDisappearService,
     ChatReminderService,
     LinkPreviewService,
+    GifService,
   ],
-  controllers: [ChatController],
+  controllers: [ChatController, GifController],
   exports: [ChatService, ChatGateway, ChatPresenceTracker],
 })
 export class ChatModule {}

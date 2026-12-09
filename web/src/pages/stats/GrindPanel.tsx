@@ -39,9 +39,12 @@ function pendingLabel(
 export function GrindPanel({
   mode,
   isReviewer,
+  canUpload = true,
 }: {
   mode: 'BR' | 'CS';
   isReviewer: boolean;
+  /** IGL / coach / owner — everyone else can still view the board. */
+  canUpload?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const cacheKey = CacheKeys.statsBundle(mode);
@@ -183,47 +186,49 @@ export function GrindPanel({
 
   return (
     <div className="stats-grind">
-      <div
-        className={`stats-dropzone${dragOver ? ' drag' : ''}${uploading ? ' busy' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          if (e.dataTransfer.files?.length) processFiles(e.dataTransfer.files);
-        }}
-      >
-        <div>
-          <strong>Upload {label} scoreboard</strong>
-          <p>
-            Drop screenshots or browse — Gemini Flash reads K / A / DMG and
-            queues teammate review
-          </p>
+      {canUpload ? (
+        <div
+          className={`stats-dropzone${dragOver ? ' drag' : ''}${uploading ? ' busy' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (e.dataTransfer.files?.length) processFiles(e.dataTransfer.files);
+          }}
+        >
+          <div>
+            <strong>Upload {label} scoreboard</strong>
+            <p>
+              Drop screenshots or browse — Gemini Flash reads K / A / DMG and
+              queues teammate review
+            </p>
+          </div>
+          <div className="stats-dropzone-actions">
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files?.length) processFiles(e.target.files);
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={uploading}
+              onClick={() => inputRef.current?.click()}
+            >
+              Choose screenshots
+            </button>
+          </div>
         </div>
-        <div className="stats-dropzone-actions">
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files?.length) processFiles(e.target.files);
-            }}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={uploading}
-            onClick={() => inputRef.current?.click()}
-          >
-            Choose screenshots
-          </button>
-        </div>
-      </div>
+      ) : null}
       {uploading ? <SesLoader label="Uploading screenshots" /> : null}
 
       {error ? <p className="error">{error}</p> : null}

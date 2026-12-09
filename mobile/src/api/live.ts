@@ -27,3 +27,28 @@ export function fetchYoutubeLiveChat(videoIdOrUrl: string, pageToken?: string | 
     } as Record<string, unknown>)
     .then((res) => res.data);
 }
+
+/**
+ * Usage record for the Content Creator profile's stats — not part of the
+ * RTMP broadcast itself, so a failure here must never block/interrupt going
+ * live. Callers should swallow rejections.
+ */
+export function startLiveSession() {
+  return apiClient
+    .post<{ id: string }>(
+      '/live/sessions/start',
+      {},
+      { skipErrorToast: true, skipLoader: true } as Record<string, unknown>,
+    )
+    .then((res) => res.data);
+}
+
+export function endLiveSession(sessionId: string) {
+  return apiClient
+    .post<{ ok: true }>(
+      `/live/sessions/${encodeURIComponent(sessionId)}/end`,
+      {},
+      { skipErrorToast: true, skipLoader: true } as Record<string, unknown>,
+    )
+    .then((res) => res.data);
+}

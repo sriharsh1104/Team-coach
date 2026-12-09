@@ -178,6 +178,7 @@ export function JoinOrgPage() {
   const navigate = useNavigate();
   const [orgCode, setOrgCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [requestedOrgName, setRequestedOrgName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: FormEvent) {
@@ -210,8 +211,12 @@ export function JoinOrgPage() {
           const joined = await orgApi.joinGuild({
             orgCode: trimmed.toUpperCase(),
           });
-          setGuild({ id: joined.id, name: joined.name, role: joined.role });
-          navigate('/guild');
+          if (joined.status === 'ALREADY_MEMBER') {
+            setGuild({ id: joined.id, name: joined.name, role: joined.role });
+            navigate('/guild');
+          } else {
+            setRequestedOrgName(joined.name);
+          }
         } catch (err: unknown) {
           const status = (err as { response?: { status?: number } })?.response
             ?.status;
@@ -232,8 +237,12 @@ export function JoinOrgPage() {
         const joined = await orgApi.joinGuild({
           referralToken: token || trimmed,
         });
-        setGuild({ id: joined.id, name: joined.name, role: joined.role });
-        navigate('/guild');
+        if (joined.status === 'ALREADY_MEMBER') {
+          setGuild({ id: joined.id, name: joined.name, role: joined.role });
+          navigate('/guild');
+        } else {
+          setRequestedOrgName(joined.name);
+        }
       }
     } catch (err: unknown) {
       const msg =
@@ -245,6 +254,23 @@ export function JoinOrgPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (requestedOrgName) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1 className="brand">Request sent</h1>
+          <p>
+            Your request to join {requestedOrgName} is waiting on the owner to
+            accept it. You&apos;ll be let in as soon as they do.
+          </p>
+          <p className="auth-footer">
+            <Link to="/org">Back</Link>
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (

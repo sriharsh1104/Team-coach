@@ -32,7 +32,7 @@ import {
   cacheGet,
   cacheSet,
 } from '../../api/queryCache';
-import { ChatMessage, ChatReaction, ChatTeammate, UserPresence } from '../../api/types';
+import { ChatMessage, ChatReaction, ChatTeammate, GifResult, UserPresence } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles } from '../shared';
@@ -1811,6 +1811,40 @@ export function ChatScreen({
     [startMediaSend],
   );
 
+  // A Giphy GIF is already hosted — send its URL straight away instead of
+  // going through the local-file upload pipeline startMediaSend/
+  // runPendingUpload drive for a device asset.
+  const onPickGif = useCallback(
+    (gif: GifResult) => {
+      setShowAttach(false);
+      if (!user) return;
+      const clientId = `pending:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+      const optimistic: ChatMessage = {
+        id: clientId,
+        channelKey,
+        senderId: user.id,
+        senderName: user.name ?? 'You',
+        senderRole: null,
+        senderIsOwner: false,
+        text: null,
+        mediaUrl: gif.url,
+        mediaType: 'IMAGE',
+        createdAt: new Date().toISOString(),
+        clientId,
+      };
+      stickToBottomRef.current = true;
+      setMessages((prev) =>
+        prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic],
+      );
+      void emitMessage({ mediaUrl: gif.url, mediaType: 'IMAGE', clientId }).then((ok) => {
+        if (!ok) {
+          setMessages((prev) => prev.filter((m) => m.id !== clientId));
+        }
+      });
+    },
+    [channelKey, emitMessage, user],
+  );
+
   const [cameraShot, setCameraShot] = useState<{
     asset: ImagePicker.ImagePickerAsset;
     option: AttachOption;
@@ -2226,7 +2260,6 @@ export function ChatScreen({
             colors={colors}
             isMine={item.senderId === user?.id}
             isSelected={selectedIds.has(item.id)}
-            isHighlighted={highlightId === item.id}
             selectMode={selectMode}
             pending={uploads[item.id]}
             onCancelPending={onCancelPendingMedia}
@@ -2277,6 +2310,7 @@ export function ChatScreen({
           onPickCustomSticker={(stk) => {
             void onPickCustomSticker(stk);
           }}
+          onPickGif={onPickGif}
           onBackspace={() => {
             setDraft((prev) => {
               const next = prev.slice(0, -1);

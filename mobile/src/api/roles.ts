@@ -21,3 +21,12 @@ export const ROLE_LABELS: Record<RoleOption, string> = {
 export function roleLabel(role: string): string {
   return (ROLE_LABELS as Record<string, string>)[role] ?? role;
 }
+
+/** True when the user tagged IGL on legacy `roles` or any per-game profile. */
+export function profileHasIgl(profile: {
+  roles?: string[] | null;
+  gameProfiles?: Array<{ role?: string | null }> | null;
+}): boolean {
+  if (profile.roles?.includes('IGL')) return true;
+  return (profile.gameProfiles ?? []).some((g) => g.role === 'IGL');
+}

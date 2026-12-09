@@ -51,9 +51,15 @@ function renderBoard(over: Partial<CarromPublicState> = {}, busy = false) {
   return onStrike;
 }
 
-/** The board maps 1:1 to board units once it measures 200×200. */
+/**
+ * The Svg's viewBox is inset by a 16-unit rail on every side (so a corner
+ * pocket draws as a full circle), covering `CARROM_BOARD_SIZE + 2*16` = 232
+ * board units. Laying it out at exactly that many pixels makes screen
+ * pixels map 1:1 to that padded view, so a board point `(bx, by)` is just
+ * `(bx + 16, by + 16)` in locationX/Y.
+ */
 function layOutBoard(el: unknown) {
-  fireEvent(el, 'layout', { nativeEvent: { layout: { width: 200, height: 200 } } });
+  fireEvent(el, 'layout', { nativeEvent: { layout: { width: 232, height: 232 } } });
 }
 function grant(el: unknown, x: number, y: number) {
   fireEvent(el, 'responderGrant', { nativeEvent: { locationX: x, locationY: y } });
@@ -80,10 +86,11 @@ describe('CarromBoard', () => {
     const onStrike = renderBoard();
     const board = screen.getByLabelText('Carrom board');
     layOutBoard(board);
-    // Seat "bottom" spots the striker at (100, 178) — pull back +20 on x.
-    grant(board, 120, 178);
-    move(board, 125, 178); // past the tap threshold — a drag now
-    release(board, 120, 178);
+    // Seat "bottom" spots the striker at board point (100, 178), i.e.
+    // locationX/Y (116, 194) once the 16-unit rail inset is added back.
+    grant(board, 116, 194);
+    move(board, 121, 194); // board (105, 178) — past the tap threshold, a drag now
+    release(board, 136, 194); // board (120, 178) — pulled back +20 on x
 
     expect(onStrike).toHaveBeenCalledTimes(1);
     const [angle, power] = onStrike.mock.calls[0];

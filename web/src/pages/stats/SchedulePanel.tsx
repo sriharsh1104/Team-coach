@@ -105,7 +105,14 @@ function resultClass(result: ScrimRoundResult) {
   }
 }
 
-export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
+export function SchedulePanel({
+  eventType,
+  canManage = true,
+}: {
+  eventType: ScrimEventType;
+  /** IGL / coach / owner — everyone else can still view the schedule. */
+  canManage?: boolean;
+}) {
   const { org } = useAuth();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -441,18 +448,21 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
               ({items.length})
             </span>
           </h3>
-          <button
-            type="button"
-            className="btn btn-primary topbar-add-btn"
-            onClick={openCreate}
-          >
-            + Add {typeLabel}
-          </button>
+          {canManage ? (
+            <button
+              type="button"
+              className="btn btn-primary topbar-add-btn"
+              onClick={openCreate}
+            >
+              + Add {typeLabel}
+            </button>
+          ) : null}
         </div>
 
         <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
-          Add {typeLabel.toLowerCase()} date/time, then upload that match&apos;s
-          scoreboard — same flow as mobile.
+          {canManage
+            ? `Add ${typeLabel.toLowerCase()} date/time, then upload that match's scoreboard — same flow as mobile.`
+            : `${typeLabel} schedule is visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`}
         </p>
 
         <nav className="stats-subtabs" aria-label="Schedule view" role="tablist">
@@ -587,16 +597,18 @@ export function SchedulePanel({ eventType }: { eventType: ScrimEventType }) {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <IconButton
-                            icon="upload"
-                            label="Upload result"
-                            disabled={uploadForId === event.id}
-                            onClick={() => {
-                              pendingUploadId.current = event.id;
-                              setUploadForId(event.id);
-                              fileRef.current?.click();
-                            }}
-                          />
+                          {canManage ? (
+                            <IconButton
+                              icon="upload"
+                              label="Upload result"
+                              disabled={uploadForId === event.id}
+                              onClick={() => {
+                                pendingUploadId.current = event.id;
+                                setUploadForId(event.id);
+                                fileRef.current?.click();
+                              }}
+                            />
+                          ) : null}
                           <IconButton
                             icon="edit"
                             label="Edit"

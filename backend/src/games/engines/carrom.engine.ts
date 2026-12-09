@@ -102,6 +102,21 @@ export function currentShooter(state: CarromState): string {
   return state.playerIds[state.turnIndex];
 }
 
+/**
+ * Parks the striker, visible and ready, at the current shooter's baseline.
+ * Real carrom always re-places the striker at the start of every turn rather
+ * than leaving it wherever the last stroke ended — this keeps the board's
+ * idle state (between strokes, and before the very first one) matching that,
+ * instead of showing the striker potted/invisible or sitting on someone
+ * else's side.
+ */
+function respotStriker(state: CarromState): void {
+  const spot = baselineSpot(state.sides[currentShooter(state)]);
+  state.pieces[0].x = spot.x;
+  state.pieces[0].y = spot.y;
+  state.pieces[0].potted = false;
+}
+
 /** Evenly spaced points on a ring whose neighbours just touch — radius follows from coin count. */
 function ringRadius(count: number): number {
   return COIN_RADIUS / Math.sin(Math.PI / count);
@@ -118,7 +133,7 @@ const RING2_IDS = [5, 14, 6, 15, 7, 16, 8, 17, 9, 18, 10, 19];
 function rosette(): CarromPiece[] {
   const c = BOARD_SIZE / 2;
   const pieces: CarromPiece[] = [];
-  pieces[0] = { id: 0, x: 0, y: 0, potted: true }; // the striker — spotted fresh every turn
+  pieces[0] = { id: 0, x: 0, y: 0, potted: true }; // placeholder — respotStriker places it once sides are assigned
   pieces[1] = { id: 1, x: c, y: c, potted: false };
   const r1 = ringRadius(RING1_IDS.length);
   RING1_IDS.forEach((id, i) => {
@@ -144,7 +159,7 @@ export function createCarromState(playerIds: string[]): CarromState {
     sides[id] = sideList[i];
     scores[id] = 0;
   });
-  return {
+  const state: CarromState = {
     playerIds: [...playerIds],
     sides,
     pieces: rosette(),
@@ -158,6 +173,8 @@ export function createCarromState(playerIds: string[]): CarromState {
     lastEvent: `${playerIds[0]} breaks`,
     version: 1,
   };
+  respotStriker(state);
+  return state;
 }
 
 function simulateShot(
@@ -372,6 +389,7 @@ export function carromStrike(
       ? 'Covered the queen — shoot again'
       : 'Potted — shoot again';
   }
+  respotStriker(state);
 
   state.lastShot = { frames, potted, foul, queenCovered };
   state.version++;
@@ -398,6 +416,7 @@ export function carromForfeit(state: CarromState, userId: string): void {
   if (wasTheirTurn) state.turnIndex = state.turnIndex % state.playerIds.length;
   state.turnIndex = state.turnIndex % state.playerIds.length;
   state.lastEvent = 'A player left the game';
+  respotStriker(state);
 }
 
 export function carromPublicState(state: CarromState): CarromPublicState {

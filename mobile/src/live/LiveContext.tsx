@@ -29,6 +29,7 @@ import {
 import { isVoiceCallActive } from '../voice/voiceAudioProfile';
 import { isVoiceScreenSharing } from '../voice/voiceScreenShareGate';
 import { emitToast } from '../ui/toastBus';
+import { endLiveSession, startLiveSession } from '../api/live';
 
 export type LiveStartOpts = {
   /** One to three RTMP destinations — same screen goes to all of them. */
@@ -93,6 +94,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const startEpochRef = useRef(0);
   const pausedAccumRef = useRef(0);
   const pauseStartedRef = useRef<number | null>(null);
+  /** Backend LiveSession id for the Content Creator stats record — separate
+   * from the RTMP broadcast; null until startLiveSession resolves. */
+  const liveSessionIdRef = useRef<string | null>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -128,6 +132,13 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setFaceCam(false);
       setStarting(false);
       beginTimer();
+      // Fire-and-forget: a Content Creator usage record, never a gate on
+      // actually streaming.
+      startLiveSession()
+        .then((res) => {
+          liveSessionIdRef.current = res.id;
+        })
+        .catch(() => {});
     });
     const unsubStop = addLiveStoppedListener((error) => {
       setLive(false);
@@ -141,6 +152,11 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setBannerUri(null);
       setYoutubeLiveUrl(null);
       if (error) emitToast(error);
+      if (liveSessionIdRef.current) {
+        const id = liveSessionIdRef.current;
+        liveSessionIdRef.current = null;
+        void endLiveSession(id).catch(() => {});
+      }
     });
     const unsubErr = addLiveErrorListener((message) => {
       setStarting(false);
@@ -189,6 +205,13 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         setTitle('');
         setBannerUri(null);
         setYoutubeLiveUrl(null);
+        // The native stop/error event can be missed while backgrounded —
+        // close out the usage record here too so it never sits "live" forever.
+        if (liveSessionIdRef.current) {
+          const id = liveSessionIdRef.current;
+          liveSessionIdRef.current = null;
+          void endLiveSession(id).catch(() => {});
+        }
       }
     });
     return () => sub.remove();

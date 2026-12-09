@@ -105,12 +105,13 @@ function GuildSetup({
   setPendingOrgCreation: ReturnType<typeof useAuth>['setPendingOrgCreation'];
   refreshUser: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<'choice' | 'create' | 'join'>(
+  const [mode, setMode] = useState<'choice' | 'create' | 'join' | 'requested'>(
     pendingOrgCreation ? 'create' : 'choice',
   );
   const [name, setName] = useState('');
   const [freeFireGuildId, setFreeFireGuildId] = useState('');
   const [orgCode, setOrgCode] = useState('');
+  const [requestedOrgName, setRequestedOrgName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -153,7 +154,12 @@ function GuildSetup({
     setError(null);
     try {
       const joined = await orgApi.joinGuild({ orgCode: orgCode.trim() });
-      setGuild({ id: joined.id, name: joined.name, role: joined.role });
+      if (joined.status === 'ALREADY_MEMBER') {
+        setGuild({ id: joined.id, name: joined.name, role: joined.role });
+      } else {
+        setRequestedOrgName(joined.name);
+        setMode('requested');
+      }
     } catch (err: unknown) {
       setError(errorMessage(err, 'Could not join that guild'));
     } finally {
@@ -207,6 +213,19 @@ function GuildSetup({
               </button>
             </p>
           </form>
+        ) : null}
+
+        {mode === 'requested' ? (
+          <>
+            <h1 className="brand">Request sent</h1>
+            <p className="auth-sub">
+              Your request to join “{requestedOrgName}” is waiting on the
+              owner to accept it. You&apos;ll be let in as soon as they do.
+            </p>
+            <button type="button" className="btn btn-ghost" onClick={() => setMode('choice')}>
+              Back
+            </button>
+          </>
         ) : null}
 
         {mode === 'create' && pendingOrgCreation ? (

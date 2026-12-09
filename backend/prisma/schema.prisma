@@ -148,6 +148,7 @@ model User {
   guildInvites          GuildMembership[]   @relation("GuildInvites")
   guildJoinRequests     GuildJoinRequest[]  @relation("GuildJoinRequests")
   guildJoinDecisions    GuildJoinRequest[]  @relation("GuildJoinDecisions")
+  guildJoinRequestInvites GuildJoinRequest[] @relation("GuildJoinRequestInvites")
   orgCreationRequests   OrgCreationRequest[] @relation("OrgCreationRequests")
   orgCreationDecisions  OrgCreationRequest[] @relation("OrgCreationDecisions")
   devices               Device[]
@@ -178,6 +179,9 @@ model User {
   routineItems          RoutineItem[]
   routineCompletions    RoutineCompletion[]
   personalLinks         PersonalLink[]
+  contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
+  contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
+  liveSessions          LiveSession[]
 
   @@index([profileCompletionExpiresAt])
 }
@@ -387,6 +391,47 @@ model Org {
   announcements      Announcement[]
   achievements       OrgAchievement[]
   gameMatches        GameMatch[]
+  contentCreators    ContentCreator[]
+  liveSessions       LiveSession[]
+}
+
+// Content creator roster — everyone in the org can read; only the org owner
+// can add/remove. `games` tags which esports title(s) (see Membership.game)
+// this person creates content for; empty means "all games" in the UI.
+model ContentCreator {
+  id        String   @id @default(cuid())
+  orgId     String
+  userId    String
+  games     String[] @default([])
+  addedById String
+  createdAt DateTime @default(now())
+
+  org     Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user    User @relation("ContentCreatorUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User @relation("ContentCreatorAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  // One content-creator entry per person per org.
+  @@unique([orgId, userId])
+  @@index([orgId])
+}
+
+// One row per Go Live broadcast (see GoLiveScreen / LiveContext) — purely a
+// usage record for the Content Creator profile's stats (times live, total
+// and average minutes); never read by the live stream itself.
+model LiveSession {
+  id          String    @id @default(cuid())
+  orgId       String
+  userId      String
+  startedAt   DateTime  @default(now())
+  // Null while still live; set together with durationSec on end.
+  endedAt     DateTime?
+  durationSec Int?
+
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, userId])
+  @@index([userId, startedAt])
 }
 
 // Guild trophy shelf — tournaments where the org reached grand finals.
@@ -937,9 +982,10 @@ model OrgCreationRequest {
   @@index([userId, status])
 }
 
-// Joining a guild from the public browse list is a request the owner has to
-// accept. Joining with the org code or a personal invite link stays direct —
-// having the code is itself the owner's permission.
+// Every guild join — the public browse list, an org code, or a personal
+// invite link — is a request the owner has to accept. A code or invite link
+// only proves the org is the right one (it still finds it directly); it is
+// no longer itself the owner's permission to seat someone.
 model GuildJoinRequest {
   id          String                 @id @default(cuid())
   userId      String
@@ -953,9 +999,15 @@ model GuildJoinRequest {
   // Which game chapter of the org this request is for — see Membership.game.
   game String @default("FREE_FIRE")
 
-  user      User  @relation("GuildJoinRequests", fields: [userId], references: [id], onDelete: Cascade)
-  org       Org   @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  decidedBy User? @relation("GuildJoinDecisions", fields: [decidedById], references: [id], onDelete: SetNull)
+  // Who shared the code/invite link this request came in on, if any — carried
+  // over to GuildMembership.invitedByUserId once accepted (see
+  // OrgService.decideGuildJoinRequest). Null for a plain browse-list request.
+  invitedByUserId String?
+
+  user        User  @relation("GuildJoinRequests", fields: [userId], references: [id], onDelete: Cascade)
+  org         Org   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  decidedBy   User? @relation("GuildJoinDecisions", fields: [decidedById], references: [id], onDelete: SetNull)
+  invitedBy   User? @relation("GuildJoinRequestInvites", fields: [invitedByUserId], references: [id], onDelete: SetNull)
 
   // Asking the same guild again reuses the row rather than stacking rows in
   // the owner's inbox.

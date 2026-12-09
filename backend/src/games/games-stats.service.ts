@@ -56,6 +56,9 @@ function winRate(wins: number, played: number): number {
 /** Road Rash is retired — keep historical rows in DB but out of boards/stats. */
 const HIDDEN_STATS_GAMES: MiniGameKind[] = [MiniGameKind.RACE];
 
+/** Below this many matches, a player's win rate is too noisy to rank on. */
+const LEADERBOARD_MIN_MATCHES = 20;
+
 /**
  * Leaderboard and per-player stats for the seven in-app mini-games
  * (GamesService writes one GameMatch + GameMatchPlayer row per finished
@@ -137,7 +140,12 @@ export class GamesStatsService {
           winRate: winRate(w, p),
         };
       })
-      .sort((a, b) => b.wins - a.wins || b.played - a.played)
+      .sort((a, b) => {
+        const aQualifies = a.played >= LEADERBOARD_MIN_MATCHES;
+        const bQualifies = b.played >= LEADERBOARD_MIN_MATCHES;
+        if (aQualifies !== bQualifies) return aQualifies ? -1 : 1;
+        return b.winRate - a.winRate || b.wins - a.wins || b.played - a.played;
+      })
       .map((row, i) => ({ rank: i + 1, ...row }));
   }
 

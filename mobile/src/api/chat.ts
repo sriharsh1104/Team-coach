@@ -2,7 +2,7 @@ import axios from 'axios';
 import { AppState, AppStateStatus } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import { apiClient, apiBaseUrl, resolveMediaUrl } from './client';
-import { ChatChannelsResponse, ChatMessage, LinkPreview } from './types';
+import { ChatChannelsResponse, ChatMessage, GifResult, LinkPreview } from './types';
 import { appendFileToFormData } from './uploadFile';
 import { compressForUpload } from '../media/compressForUpload';
 
@@ -635,4 +635,21 @@ export function clearLinkPreviewCache() {
 
 export function resolveChatMediaUrl(mediaUrl: string | null | undefined) {
   return resolveMediaUrl(mediaUrl);
+}
+
+/** Trending GIFs for the attachment picker's GIF tab (Giphy, proxied by the backend). */
+export function getTrendingGifs() {
+  return apiClient
+    .get<GifResult[]>('/chat/gifs/trending', { skipErrorToast: true } as Record<string, unknown>)
+    .then((res) => res.data);
+}
+
+/** Search GIFs by keyword — empty/blank query falls back to trending. */
+export function searchGifs(query: string) {
+  return apiClient
+    .get<GifResult[]>('/chat/gifs/search', {
+      params: { q: query },
+      skipErrorToast: true,
+    } as Record<string, unknown>)
+    .then((res) => res.data);
 }

@@ -61,7 +61,8 @@ export function MessageSelectMoreSheet({ visible, actions, onClose }: Props) {
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.surface,
+              // Opaque bg — translucent `surface` lets chat/watermark bleed through.
+              backgroundColor: colors.bg,
               paddingBottom: Math.max(insets.bottom, 16) + 8,
             },
           ]}
@@ -107,7 +108,7 @@ function sheetStyles(c: ThemeColors) {
   return {
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      backgroundColor: 'rgba(0,0,0,0.55)',
       justifyContent: 'flex-end' as const,
     },
     sheet: {

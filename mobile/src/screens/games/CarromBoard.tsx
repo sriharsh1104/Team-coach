@@ -7,9 +7,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, { Circle, Line, Rect } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Line, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
   CarromPublicState,
+  CarromSide,
   CARROM_BOARD_SIZE,
   CARROM_COIN_RADIUS,
   CARROM_POCKET_RADIUS,
@@ -50,16 +51,59 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 function Piece({ id, anim }: { id: number; anim: PieceAnim }) {
   const kind = carromPieceKind(id);
   const r = kind === 'striker' ? CARROM_STRIKER_RADIUS : CARROM_COIN_RADIUS;
-  const fill = kind === 'striker' ? '#fde68a' : kind === 'queen' ? '#dc2626' : carromCoinHex(id);
+  const fill =
+    kind === 'striker'
+      ? 'url(#strikerFill)'
+      : kind === 'queen'
+        ? 'url(#queenFill)'
+        : carromCoinHex(id) === '#f8fafc'
+          ? 'url(#coinWhiteFill)'
+          : 'url(#coinBlackFill)';
+  const stroke = kind === 'queen' ? '#7f1d1d' : carromCoinHex(id) === '#f8fafc' ? 'rgba(0,0,0,0.35)' : '#000';
   return (
     <AnimatedCircle
       cx={anim.x}
       cy={anim.y}
       r={r}
       fill={fill}
-      stroke="rgba(0,0,0,0.4)"
-      strokeWidth={0.3}
+      stroke={stroke}
+      strokeWidth={0.35}
     />
+  );
+}
+
+/** Classic carrom baseline marking: a line with two open circles either side
+ * of the spot the striker is placed on — purely decorative, like the real
+ * board's printed "charging line". */
+function BaselineMarks({ side }: { side: CarromSide }) {
+  const spot = carromBaselineSpot(side);
+  const horizontal = side === 'bottom' || side === 'top';
+  const half = CARROM_BOARD_SIZE * 0.22;
+  const dotOffset = CARROM_BOARD_SIZE * 0.1;
+  const x1 = horizontal ? spot.x - half : spot.x;
+  const y1 = horizontal ? spot.y : spot.y - half;
+  const x2 = horizontal ? spot.x + half : spot.x;
+  const y2 = horizontal ? spot.y : spot.y + half;
+  return (
+    <G opacity={0.55}>
+      <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#6b4423" strokeWidth={0.5} />
+      <Circle
+        cx={horizontal ? spot.x - dotOffset : spot.x}
+        cy={horizontal ? spot.y : spot.y - dotOffset}
+        r={1.4}
+        fill="none"
+        stroke="#6b4423"
+        strokeWidth={0.4}
+      />
+      <Circle
+        cx={horizontal ? spot.x + dotOffset : spot.x}
+        cy={horizontal ? spot.y : spot.y + dotOffset}
+        r={1.4}
+        fill="none"
+        stroke="#6b4423"
+        strokeWidth={0.4}
+      />
+    </G>
   );
 }
 
@@ -127,7 +171,16 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
 
   function toBoardUnits(locationX: number, locationY: number) {
     const w = boardWidth || 1;
-    return { x: (locationX / w) * CARROM_BOARD_SIZE, y: (locationY / w) * CARROM_BOARD_SIZE };
+    // The Svg's viewBox is inset by RAIL on every side (so a corner pocket
+    // draws as a full circle), so a touch's fraction of the view has to be
+    // scaled against the padded size and then shifted back by -RAIL — mapping
+    // straight to 0..CARROM_BOARD_SIZE here left every touch off-scale and
+    // off-origin from where the board itself was actually drawn.
+    const padded = CARROM_BOARD_SIZE + 2 * RAIL;
+    return {
+      x: (locationX / w) * padded - RAIL,
+      y: (locationY / w) * padded - RAIL,
+    };
   }
 
   const dragStart = useRef<{ x: number; y: number } | null>(null);
@@ -212,7 +265,48 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
           height={boardWidth}
           viewBox={`${-RAIL} ${-RAIL} ${CARROM_BOARD_SIZE + 2 * RAIL} ${CARROM_BOARD_SIZE + 2 * RAIL}`}
         >
-          <Rect x={0} y={0} width={CARROM_BOARD_SIZE} height={CARROM_BOARD_SIZE} fill="#d2a679" />
+          <Defs>
+            <RadialGradient id="feltFill" cx="50%" cy="45%" r="75%">
+              <Stop offset="0%" stopColor="#e7bd86" />
+              <Stop offset="65%" stopColor="#cf9f68" />
+              <Stop offset="100%" stopColor="#a8773f" />
+            </RadialGradient>
+            <RadialGradient id="woodFill" cx="50%" cy="25%" r="85%">
+              <Stop offset="0%" stopColor="#8a5a2f" />
+              <Stop offset="55%" stopColor="#5c3a21" />
+              <Stop offset="100%" stopColor="#2e1c10" />
+            </RadialGradient>
+            <RadialGradient id="strikerFill" cx="35%" cy="30%" r="75%">
+              <Stop offset="0%" stopColor="#fffdf2" />
+              <Stop offset="55%" stopColor="#fde68a" />
+              <Stop offset="100%" stopColor="#ca8a04" />
+            </RadialGradient>
+            <RadialGradient id="coinWhiteFill" cx="35%" cy="30%" r="75%">
+              <Stop offset="0%" stopColor="#ffffff" />
+              <Stop offset="70%" stopColor="#e8ecf1" />
+              <Stop offset="100%" stopColor="#aab2bf" />
+            </RadialGradient>
+            <RadialGradient id="coinBlackFill" cx="35%" cy="30%" r="75%">
+              <Stop offset="0%" stopColor="#4b5563" />
+              <Stop offset="65%" stopColor="#1f2937" />
+              <Stop offset="100%" stopColor="#030712" />
+            </RadialGradient>
+            <RadialGradient id="queenFill" cx="35%" cy="30%" r="75%">
+              <Stop offset="0%" stopColor="#fca5a5" />
+              <Stop offset="60%" stopColor="#dc2626" />
+              <Stop offset="100%" stopColor="#7f1d1d" />
+            </RadialGradient>
+          </Defs>
+
+          <Rect
+            x={-RAIL}
+            y={-RAIL}
+            width={CARROM_BOARD_SIZE + 2 * RAIL}
+            height={CARROM_BOARD_SIZE + 2 * RAIL}
+            rx={6}
+            fill="url(#woodFill)"
+          />
+          <Rect x={0} y={0} width={CARROM_BOARD_SIZE} height={CARROM_BOARD_SIZE} fill="url(#feltFill)" />
           <Rect
             x={CARROM_BOARD_SIZE * 0.08}
             y={CARROM_BOARD_SIZE * 0.08}
@@ -222,8 +316,20 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
             stroke="#5c3a21"
             strokeWidth={0.6}
           />
+          <Circle
+            cx={CARROM_BOARD_SIZE / 2}
+            cy={CARROM_BOARD_SIZE / 2}
+            r={CARROM_BOARD_SIZE * 0.14}
+            fill="none"
+            stroke="#5c3a21"
+            strokeWidth={0.5}
+            opacity={0.7}
+          />
+          {Object.values(carrom.sides).map((side, i) => (
+            <BaselineMarks key={i} side={side} />
+          ))}
           {CORNERS.map((c, i) => (
-            <Circle key={i} cx={c.x} cy={c.y} r={CARROM_POCKET_RADIUS} fill="#0a0a0a" />
+            <Circle key={i} cx={c.x} cy={c.y} r={CARROM_POCKET_RADIUS} fill="#050505" stroke="#000" strokeWidth={0.5} />
           ))}
           {visiblePieces.map((p) => (
             <Piece key={p.id} id={p.id} anim={animFor(p.id, p.x, p.y)} />

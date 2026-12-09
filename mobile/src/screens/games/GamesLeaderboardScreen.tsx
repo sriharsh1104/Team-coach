@@ -24,8 +24,13 @@ import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { AppIcon } from '../../ui/AppIcon';
 import { SkeletonList } from '../../ui/Skeleton';
 import { emitToast } from '../../ui/toastBus';
+
+/** Below this many matches a rank-1/2/3 finish doesn't earn a crown yet — mirrors the backend's leaderboard floor. */
+const CROWN_MIN_MATCHES = 20;
+const CROWN_COLOR: Record<number, string> = { 1: '#eab308', 2: '#94a3b8', 3: '#c2703d' };
 
 /** Short chip labels — GAME_CATALOG titles are too long for a chip. */
 const SHORT_LABEL: Record<GameKind, string> = {
@@ -207,16 +212,25 @@ export function GamesLeaderboardScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`${row.name}'s stats`}
               >
-                <Text
-                  style={[
-                    styles.rank,
-                    row.rank === 1 && styles.rankGold,
-                    row.rank === 2 && styles.rankSilver,
-                    row.rank === 3 && styles.rankBronze,
-                  ]}
-                >
-                  {row.rank}
-                </Text>
+                <View style={styles.rankWrap}>
+                  {row.rank <= 3 && row.played >= CROWN_MIN_MATCHES ? (
+                    <AppIcon
+                      name="crown-outline"
+                      size={15}
+                      color={CROWN_COLOR[row.rank]}
+                    />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.rank,
+                      row.rank === 1 && styles.rankGold,
+                      row.rank === 2 && styles.rankSilver,
+                      row.rank === 3 && styles.rankBronze,
+                    ]}
+                  >
+                    {row.rank}
+                  </Text>
+                </View>
                 <ChannelAvatar
                   uri={row.avatarUrl}
                   size={32}
@@ -424,6 +438,11 @@ function leaderboardStyles(c: ThemeColors) {
       paddingVertical: 10,
       borderBottomWidth: 1,
       borderBottomColor: c.border,
+    },
+    rankWrap: {
+      width: 26,
+      alignItems: 'center' as const,
+      gap: 1,
     },
     rank: {
       width: 22,

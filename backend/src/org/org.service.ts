@@ -1064,6 +1064,165 @@ export class OrgService {
     return { deleted: true };
   }
 
+  /** Resolves the caller's org from whichever seat they hold — roster or guild. */
+  private async resolveCallerOrgId(userId: string): Promise<string> {
+    const [roster, guild] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId },
+        select: { orgId: true },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId },
+        select: { orgId: true },
+      }),
+    ]);
+    const orgId = roster?.orgId ?? guild?.orgId;
+    if (!orgId) throw new NotFoundException('You are not part of an org yet');
+    return orgId;
+  }
+
+  /** Total times live, minutes streamed, and an average-per-active-day figure. */
+  private async liveStatsFor(userId: string) {
+    const sessions = await this.prisma.liveSession.findMany({
+      where: { userId },
+      orderBy: { startedAt: 'desc' },
+    });
+    const ended = sessions.filter((s) => s.durationSec != null);
+    const totalSeconds = ended.reduce((sum, s) => sum + (s.durationSec ?? 0), 0);
+    // "Per day" means per day they actually went live — dividing by every
+    // calendar day since their first stream would make an active creator's
+    // average shrink the longer they've been inactive, which tells you
+    // nothing about how long their streams actually run.
+    const distinctDays = new Set(
+      ended.map((s) => s.startedAt.toISOString().slice(0, 10)),
+    ).size;
+    const totalMinutes = Math.round(totalSeconds / 60);
+    return {
+      totalSessions: sessions.length,
+      totalMinutes,
+      avgMinutesPerDay: distinctDays > 0 ? Math.round(totalMinutes / distinctDays) : 0,
+      history: sessions.map((s) => ({
+        id: s.id,
+        startedAt: s.startedAt.toISOString(),
+        endedAt: s.endedAt?.toISOString() ?? null,
+        durationSec: s.durationSec,
+      })),
+    };
+  }
+
+  /** Content creator roster — visible to anyone in the org, optionally narrowed to one game. */
+  async listContentCreators(currentUserId: string, game?: string) {
+    const orgId = await this.resolveCallerOrgId(currentUserId);
+    const rows = await this.prisma.contentCreator.findMany({
+      where: {
+        orgId,
+        ...(game ? { games: { has: game } } : {}),
+      },
+      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return Promise.all(
+      rows.map(async (row) => {
+        const { history: _history, ...stats } = await this.liveStatsFor(row.userId);
+        return {
+          id: row.id,
+          userId: row.userId,
+          name: row.user.name,
+          avatarUrl: row.user.avatarUrl,
+          games: row.games,
+          addedAt: row.createdAt.toISOString(),
+          stats,
+        };
+      }),
+    );
+  }
+
+  /** One content creator's full profile — stats and the complete live-session history. */
+  async getContentCreatorProfile(currentUserId: string, targetUserId: string) {
+    const orgId = await this.resolveCallerOrgId(currentUserId);
+    const row = await this.prisma.contentCreator.findUnique({
+      where: { orgId_userId: { orgId, userId: targetUserId } },
+      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+    });
+    if (!row) throw new NotFoundException('Not a content creator here');
+    const { totalSessions, totalMinutes, avgMinutesPerDay, history } =
+      await this.liveStatsFor(targetUserId);
+    return {
+      userId: row.userId,
+      name: row.user.name,
+      avatarUrl: row.user.avatarUrl,
+      games: row.games,
+      addedAt: row.createdAt.toISOString(),
+      stats: { totalSessions, totalMinutes, avgMinutesPerDay },
+      history,
+    };
+  }
+
+  /** Owner-only: add (or update the game tags on) a content creator. */
+  async addContentCreator(
+    currentUserId: string,
+    targetUserId: string,
+    games: string[] = [],
+  ) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) throw new NotFoundException('You are not part of an org yet');
+    if (!current.isOwner) {
+      throw new ForbiddenException('Only the org owner can add content creators');
+    }
+    const [targetRoster, targetGuild] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId: targetUserId, orgId: current.orgId },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId: targetUserId, orgId: current.orgId },
+      }),
+    ]);
+    if (!targetRoster && !targetGuild) {
+      throw new BadRequestException('That person is not part of your org');
+    }
+    const cleanGames = [...new Set(games.map((g) => g.trim()).filter(Boolean))];
+    const row = await this.prisma.contentCreator.upsert({
+      where: { orgId_userId: { orgId: current.orgId, userId: targetUserId } },
+      create: {
+        orgId: current.orgId,
+        userId: targetUserId,
+        games: cleanGames,
+        addedById: currentUserId,
+      },
+      update: { games: cleanGames },
+      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+    });
+    this.realtime.publish(current.orgId, 'members.changed');
+    return {
+      id: row.id,
+      userId: row.userId,
+      name: row.user.name,
+      avatarUrl: row.user.avatarUrl,
+      games: row.games,
+      addedAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /** Owner-only: remove a content creator. */
+  async removeContentCreator(currentUserId: string, targetUserId: string) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) throw new NotFoundException('You are not part of an org yet');
+    if (!current.isOwner) {
+      throw new ForbiddenException('Only the org owner can remove content creators');
+    }
+    const row = await this.prisma.contentCreator.findUnique({
+      where: { orgId_userId: { orgId: current.orgId, userId: targetUserId } },
+    });
+    if (!row) throw new NotFoundException('Content creator not found');
+    await this.prisma.contentCreator.delete({ where: { id: row.id } });
+    this.realtime.publish(current.orgId, 'members.changed');
+    return { removed: true };
+  }
+
   private async serializeAchievement(
     row: {
       id: string;
@@ -1518,6 +1677,60 @@ export class OrgService {
     await this.pushNotifications.send(messages);
   }
 
+  /**
+   * Creates (or reopens) one pending GuildJoinRequest row and notifies the
+   * org. Shared by the browse-list ask (requestGuildJoin) and a code/invite
+   * link (joinGuild) — the only difference between them is whether a
+   * referrer gets attributed.
+   */
+  private async upsertGuildJoinRequest(
+    userId: string,
+    org: { id: string; name: string },
+    game: string,
+    invitedByUserId: string | undefined,
+    user: { name: string; inGameName: string | null },
+  ) {
+    const existing = await this.prisma.guildJoinRequest.findUnique({
+      where: { userId_orgId: { userId, orgId: org.id } },
+      select: { id: true, status: true },
+    });
+    if (existing?.status === GuildJoinRequestStatus.PENDING) {
+      // Re-tapping is not an error — just report where it stands.
+      return { status: existing.status, orgId: org.id, orgName: org.name };
+    }
+
+    // A previous rejection is reopened rather than stacking a second row, so
+    // the inbox never shows the same person twice.
+    await this.prisma.guildJoinRequest.upsert({
+      where: { userId_orgId: { userId, orgId: org.id } },
+      create: {
+        userId,
+        orgId: org.id,
+        status: GuildJoinRequestStatus.PENDING,
+        game,
+        invitedByUserId,
+      },
+      update: {
+        status: GuildJoinRequestStatus.PENDING,
+        decidedAt: null,
+        decidedById: null,
+        game,
+        invitedByUserId,
+      },
+    });
+    this.realtime.publish(org.id, 'members.changed');
+    await this.notifyJoinRequestReceived(
+      org.id,
+      org.name,
+      user.inGameName ?? user.name,
+    );
+    return {
+      status: GuildJoinRequestStatus.PENDING,
+      orgId: org.id,
+      orgName: org.name,
+    };
+  }
+
   /** Ask an org's leadership to let you into their guild. */
   async requestGuildJoin(userId: string, orgId: string, game = 'FREE_FIRE') {
     const [guild, roster, org, user] = await Promise.all([
@@ -1538,39 +1751,7 @@ export class OrgService {
         'Leave your current guild before requesting another',
       );
     }
-
-    const existing = await this.prisma.guildJoinRequest.findUnique({
-      where: { userId_orgId: { userId, orgId } },
-      select: { id: true, status: true },
-    });
-    if (existing?.status === GuildJoinRequestStatus.PENDING) {
-      // Re-tapping is not an error — just report where it stands.
-      return { status: existing.status, orgId, orgName: org.name };
-    }
-
-    // A previous rejection is reopened rather than stacking a second row, so
-    // the inbox never shows the same person twice.
-    await this.prisma.guildJoinRequest.upsert({
-      where: { userId_orgId: { userId, orgId } },
-      create: { userId, orgId, status: GuildJoinRequestStatus.PENDING, game },
-      update: {
-        status: GuildJoinRequestStatus.PENDING,
-        decidedAt: null,
-        decidedById: null,
-        game,
-      },
-    });
-    this.realtime.publish(orgId, 'members.changed');
-    await this.notifyJoinRequestReceived(
-      orgId,
-      org.name,
-      user.inGameName ?? user.name,
-    );
-    return {
-      status: GuildJoinRequestStatus.PENDING,
-      orgId,
-      orgName: org.name,
-    };
+    return this.upsertGuildJoinRequest(userId, org, game, undefined, user);
   }
 
   /** The requester's own view — drives the browse list's "Requested" chips. */
@@ -1664,6 +1845,7 @@ export class OrgService {
         orgId: true,
         status: true,
         game: true,
+        invitedByUserId: true,
         org: { select: { name: true } },
       },
     });
@@ -1692,8 +1874,8 @@ export class OrgService {
       return { status: GuildJoinRequestStatus.REJECTED };
     }
 
-    // Someone else may have let them in (code, invite link, another guild)
-    // between the request and this tap.
+    // They may have been accepted into another guild between the request
+    // and this tap.
     const alreadySeated = await this.prisma.guildMembership.findFirst({
       where: { userId: request.userId },
       select: { orgId: true },
@@ -1728,6 +1910,7 @@ export class OrgService {
           orgId: request.orgId,
           role: GuildRole.MEMBER,
           game: request.game,
+          invitedByUserId: request.invitedByUserId,
         },
       }),
       this.prisma.guildJoinRequest.update({
@@ -1759,15 +1942,18 @@ export class OrgService {
   }
 
   /**
-   * Guild code / invite-link / browse-list join. Creates a guild seat only — the
-   * esports roster stays unchanged until an owner or coach adds this person.
-   * Optional invitedByUserId attributes the seat to a referrer.
+   * Guild code / invite-link "find". A code or invite link only locates the
+   * right org directly — it is no longer itself the owner's permission to
+   * seat someone. It submits the same pending GuildJoinRequest a browse-list
+   * ask does, which the owner still has to accept (see
+   * decideGuildJoinRequest). The esports roster is untouched either way,
+   * until an owner or coach adds this person. Optional invitedByUserId
+   * attributes the eventual seat to a referrer once accepted.
    */
   async joinGuild(userId: string, dto: JoinOrgDto) {
     if (!dto.orgCode && !dto.referralToken) {
-      // An orgId alone is just "I saw you in the public list" — that is a
-      // request for the owner to approve (requestGuildJoin), not a join.
-      // A code or invite link is the owner's permission, so those go through.
+      // An orgId alone is just "I saw you in the public list" — that already
+      // goes through requestGuildJoin, same as this does.
       throw new BadRequestException(
         dto.orgId
           ? 'Joining from the guild list needs the owner’s approval — send a request, or use the guild code / invite link.'
@@ -1797,7 +1983,12 @@ export class OrgService {
       throw new ConflictException('You already belong to another org roster');
     }
     if (guild) {
-      return { id: org.id, name: org.name, role: guild.role };
+      return {
+        status: 'ALREADY_MEMBER' as const,
+        id: org.id,
+        name: org.name,
+        role: guild.role,
+      };
     }
 
     const invitedByUserId = await this.resolveInviter(
@@ -1807,7 +1998,7 @@ export class OrgService {
     );
 
     // An existing roster seat (same org, confirmed above) pins the game —
-    // the new guild seat must match it, never a separately chosen
+    // the eventual guild seat must match it, never a separately chosen
     // dto.game, or the two seats end up on different games for one person.
     // Otherwise the locked profile primaryGame wins over the client picker.
     const profile = roster
@@ -1820,33 +2011,12 @@ export class OrgService {
       ? roster.game
       : (profile?.primaryGame ?? dto.game ?? 'FREE_FIRE');
 
-    try {
-      const created = await this.prisma.guildMembership.create({
-        data: {
-          userId,
-          orgId: org.id,
-          role: GuildRole.MEMBER,
-          invitedByUserId,
-          game,
-        },
-      });
-      // They got in with a code while other owners still had their request
-      // sitting in an inbox — drop those so nobody accepts a seat that is
-      // already taken.
-      await this.prisma.guildJoinRequest.updateMany({
-        where: { userId, status: GuildJoinRequestStatus.PENDING },
-        data: {
-          status: GuildJoinRequestStatus.SUPERSEDED,
-          decidedAt: new Date(),
-        },
-      });
-      await this.cancelPendingOrgCreation(userId);
-      this.notifyMembersChanged(org.id);
-      this.notifyMembershipChanged(userId, org.id);
-      return { id: org.id, name: org.name, role: created.role };
-    } catch (err) {
-      this.rethrowAsConflictOnDuplicateMembership(err);
-    }
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { name: true, inGameName: true },
+    });
+    await this.upsertGuildJoinRequest(userId, org, game, invitedByUserId, user);
+    return { status: 'PENDING' as const, id: org.id, name: org.name };
   }
 
   /** Inviter must already belong to this org (guild and/or roster). */

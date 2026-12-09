@@ -48,7 +48,8 @@ export function ConfirmModalHost() {
               onPress={() => close(false)}
               style={({ pressed }) => [
                 styles.btn,
-                { borderColor: colors.border, backgroundColor: colors.surface },
+                // Opaque fill — translucent `surface` reads washed against the card.
+                { borderColor: colors.border, backgroundColor: colors.bubbleTheirs },
                 pressed && styles.btnPressed,
               ]}
               accessibilityLabel={req?.cancelLabel ?? 'Cancel'}

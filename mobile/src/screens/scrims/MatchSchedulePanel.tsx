@@ -22,6 +22,7 @@ import * as scrimsApi from '../../api/scrims';
 import * as statsApi from '../../api/stats';
 import { confirmAsync } from '../../ui/confirmAsync';
 import { useAuth } from '../../auth/AuthContext';
+import { useCanManageMatchData } from '../../hooks/useCanManageMatchData';
 import {
   ModeHistoryEntry,
   ScrimEvent,
@@ -73,6 +74,7 @@ export function MatchSchedulePanel({
   const styles = useThemedStyles(matchScheduleStyles);
   const insets = useSafeAreaInsets();
   const { user, org } = useAuth();
+  const canManageMatchData = useCanManageMatchData();
   const realtime = useOrgRealtimeOptional();
   const [events, setEvents] = useState<ScrimEvent[]>([]);
   const [resultHistory, setResultHistory] = useState<ModeHistoryEntry[]>([]);
@@ -252,13 +254,15 @@ export function MatchSchedulePanel({
         {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
 
         <View style={staticStyles.actionsRow}>
-          <IconActionButton
-            icon="cloud-upload-outline"
-            label="Upload Result"
-            color={colors.link}
-            loading={uploadingEventId === item.id}
-            onPress={() => uploadResultForEvent(item)}
-          />
+          {canManageMatchData ? (
+            <IconActionButton
+              icon="cloud-upload-outline"
+              label="Upload Result"
+              color={colors.link}
+              loading={uploadingEventId === item.id}
+              onPress={() => uploadResultForEvent(item)}
+            />
+          ) : null}
           {viewUrl ? (
             <IconActionButton
               icon="eye-outline"
@@ -302,8 +306,9 @@ export function MatchSchedulePanel({
   return (
     <View style={staticStyles.root}>
       <Text style={styles.hint}>
-        Add {typeLabel.toLowerCase()} date/time, then upload that match&apos;s
-        scoreboard to update each player&apos;s {typeLabel.toLowerCase()} stats.
+        {canManageMatchData
+          ? `Add ${typeLabel.toLowerCase()} date/time, then upload that match's scoreboard to update each player's ${typeLabel.toLowerCase()} stats.`
+          : `${typeLabel} schedule and results are visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`}
       </Text>
 
       <View style={staticStyles.tabPad}>
@@ -332,7 +337,9 @@ export function MatchSchedulePanel({
           ListEmptyComponent={
             <Text style={styles.empty}>
               {scheduleTab === 'upcoming'
-                ? `No upcoming ${typeLabel.toLowerCase()}s. Add one below.`
+                ? canManageMatchData
+                  ? `No upcoming ${typeLabel.toLowerCase()}s. Add one below.`
+                  : `No upcoming ${typeLabel.toLowerCase()}s yet.`
                 : `No past ${typeLabel.toLowerCase()}s yet.`}
             </Text>
           }
@@ -386,19 +393,21 @@ export function MatchSchedulePanel({
         />
       )}
 
-      <View style={staticStyles.bottomBar}>
-        <SoftPressable
-          style={styles.addBtn}
-          onPress={() =>
-            navigation.navigate('AddEditScrim', { defaultType: eventType })
-          }
-          accessibilityRole="button"
-          accessibilityLabel={`Add ${typeLabel}`}
-          pressScale={0.97}
-        >
-          <Text style={styles.addBtnText}>+ Add {typeLabel}</Text>
-        </SoftPressable>
-      </View>
+      {canManageMatchData ? (
+        <View style={staticStyles.bottomBar}>
+          <SoftPressable
+            style={styles.addBtn}
+            onPress={() =>
+              navigation.navigate('AddEditScrim', { defaultType: eventType })
+            }
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${typeLabel}`}
+            pressScale={0.97}
+          >
+            <Text style={styles.addBtnText}>+ Add {typeLabel}</Text>
+          </SoftPressable>
+        </View>
+      ) : null}
 
       <Modal
         visible={!!viewingUrl}

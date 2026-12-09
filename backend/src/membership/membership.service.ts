@@ -47,4 +47,27 @@ export class MembershipService {
     if (!membership) return false;
     return membership.isOwner || membership.role === MembershipRole.COACH;
   }
+
+  /** In-game IGL tag on User.roles or any UserGameProfile.role. */
+  async hasIglRole(userId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        roles: true,
+        gameProfiles: { select: { role: true } },
+      },
+    });
+    if (!user) return false;
+    if (user.roles.includes('IGL')) return true;
+    return user.gameProfiles.some((g) => g.role === 'IGL');
+  }
+
+  /**
+   * Upload scoreboards / add schedule — IGL, or coach/owner.
+   * Everyone else can still view stats and the schedule.
+   */
+  async canManageMatchData(userId: string, orgId: string): Promise<boolean> {
+    if (await this.hasEditAccess(userId, orgId)) return true;
+    return this.hasIglRole(userId);
+  }
 }

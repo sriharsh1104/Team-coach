@@ -109,6 +109,12 @@ export function useOrgDrawer() {
             icon: 'chatbubble-outline' as const,
             onPress: () => goToSection(navigation, 'OrgHome'),
           },
+          {
+            key: 'voice',
+            label: 'Voice',
+            icon: 'mic-outline' as const,
+            onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Voice' }),
+          },
         ],
       },
       {
@@ -133,10 +139,11 @@ export function useOrgDrawer() {
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
           },
           {
-            key: 'voice',
-            label: 'Voice',
-            icon: 'mic-outline' as const,
-            onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Voice' }),
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
           },
           ...(isOwner
             ? [
@@ -243,6 +250,12 @@ export function useGuildDrawer() {
             icon: 'chatbubble-outline' as const,
             onPress: () => goToSection(navigation, 'GuildHome'),
           },
+          {
+            key: 'guildVoice',
+            label: 'Voice',
+            icon: 'mic-outline' as const,
+            onPress: () => goToSection(navigation, 'GuildHome', { screen: 'GuildVoice' }),
+          },
         ],
       },
       {
@@ -266,10 +279,11 @@ export function useGuildDrawer() {
             onPress: () => goToSection(navigation, 'GuildHome', { screen: 'Games' }),
           },
           {
-            key: 'guildVoice',
-            label: 'Voice',
-            icon: 'mic-outline' as const,
-            onPress: () => goToSection(navigation, 'GuildHome', { screen: 'GuildVoice' }),
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'GuildHome', { screen: 'ContentCreators' }),
           },
         ],
       },

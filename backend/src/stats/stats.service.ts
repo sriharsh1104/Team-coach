@@ -70,6 +70,16 @@ export class StatsService {
   ) {
     const membership = await this.requireMembership(userId);
 
+    const canUpload = await this.membershipService.canManageMatchData(
+      userId,
+      membership.orgId,
+    );
+    if (!canUpload) {
+      throw new ForbiddenException(
+        'Only the IGL, a coach, or the org owner can upload scoreboards',
+      );
+    }
+
     // Every extraction is a paid Gemini call — cap how many an org can queue
     // per day so one member can't drain the API key by uploading in a loop.
     const dailyLimit = Number(process.env.STATS_DAILY_EXTRACTION_LIMIT) || 100;

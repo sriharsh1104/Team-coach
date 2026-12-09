@@ -122,11 +122,14 @@ export interface OrgDetail {
   members: OrgMember[];
 }
 
-export interface GuildJoinResponse {
-  id: string;
-  name: string;
-  role: GuildRole;
-}
+/**
+ * A code/invite link only finds the org directly and files a join request —
+ * the owner still has to accept it (same as a browse-list request). Only
+ * someone already seated here gets ALREADY_MEMBER back immediately.
+ */
+export type GuildJoinResponse =
+  | { status: 'ALREADY_MEMBER'; id: string; name: string; role: GuildRole }
+  | { status: 'PENDING'; id: string; name: string };
 
 export interface GuildRosterMember {
   userId: string;

@@ -25,3 +25,12 @@ export function knownRolesOnly(roles: string[] | null | undefined): string[] {
   const allowed = new Set<string>(ROLE_OPTIONS);
   return (roles ?? []).filter((r) => allowed.has(r));
 }
+
+/** True when the user tagged IGL on legacy `roles` or any per-game profile. */
+export function profileHasIgl(profile: {
+  roles?: string[] | null;
+  gameProfiles?: Array<{ role?: string | null }> | null;
+}): boolean {
+  if (profile.roles?.includes('IGL')) return true;
+  return (profile.gameProfiles ?? []).some((g) => g.role === 'IGL');
+}

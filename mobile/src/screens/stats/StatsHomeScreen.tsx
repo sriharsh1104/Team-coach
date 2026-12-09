@@ -41,6 +41,7 @@ import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
 import { groupEntriesByDay } from './dayGroups';
 import { MatchSchedulePanel } from '../scrims/MatchSchedulePanel';
 import { useAuth } from '../../auth/AuthContext';
+import { useCanManageMatchData } from '../../hooks/useCanManageMatchData';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Stats'>;
 type ViewTab = 'board' | 'days';
@@ -87,6 +88,7 @@ export function StatsHomeScreen({ navigation, route }: Props) {
   const { org } = useAuth();
   const realtime = useOrgRealtimeOptional();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
+  const canUpload = useCanManageMatchData();
   const [mode, setMode] = useState<StatMode>(route.params?.mode ?? 'BR');
   const [viewTab, setViewTab] = useState<ViewTab>('board');
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
@@ -481,22 +483,24 @@ export function StatsHomeScreen({ navigation, route }: Props) {
           />
         )}
 
-        <View style={styles.bottomBar}>
-          <SoftPressable
-            style={[styles.uploadBtn, uploading && staticStyles.uploadDisabled]}
-            onPress={onUploadScoreboards}
-            disabled={uploading}
-            accessibilityRole="button"
-            accessibilityLabel="Upload Scoreboard"
-            pressScale={0.97}
-          >
-            {uploading ? (
-              <ActivityIndicator color={colors.chromeInk} />
-            ) : (
-              <Text style={styles.uploadText}>Upload {modeLabel}</Text>
-            )}
-          </SoftPressable>
-        </View>
+        {canUpload ? (
+          <View style={styles.bottomBar}>
+            <SoftPressable
+              style={[styles.uploadBtn, uploading && staticStyles.uploadDisabled]}
+              onPress={onUploadScoreboards}
+              disabled={uploading}
+              accessibilityRole="button"
+              accessibilityLabel="Upload Scoreboard"
+              pressScale={0.97}
+            >
+              {uploading ? (
+                <ActivityIndicator color={colors.chromeInk} />
+              ) : (
+                <Text style={styles.uploadText}>Upload {modeLabel}</Text>
+              )}
+            </SoftPressable>
+          </View>
+        ) : null}
       </View>
     </Screen>
   );

@@ -77,6 +77,12 @@ describe('carrom engine — setup', () => {
     expect(state.phase).toBe('play');
     expect(state.pendingQueen).toBeNull();
   });
+
+  it('spots the striker on the breaker\'s baseline, visible, before anyone has struck', () => {
+    const state = fresh();
+    expect(state.pieces[0].potted).toBe(false);
+    expect(state.pieces[0]).toMatchObject(baselineSpot(state.sides[A]));
+  });
 });
 
 describe('carrom engine — striking', () => {
@@ -112,6 +118,25 @@ describe('carrom engine — striking', () => {
     expect(currentShooter(state)).toBe(B);
   });
 
+  it('re-spots the striker, visible, on the next shooter\'s own baseline — not wherever the last stroke left it', () => {
+    const state = fresh();
+    clearBoard(state);
+    carromStrike(state, A, 0, 0.05); // weak, aimed at nothing — turn passes to B
+    expect(state.pieces[0].potted).toBe(false);
+    expect(state.pieces[0]).toMatchObject(baselineSpot(state.sides[B]));
+  });
+
+  it('re-spots the striker on the same shooter\'s baseline when they pot and shoot again', () => {
+    const state = fresh();
+    clearBoard(state);
+    const { base, angle, ux, uy } = lineToCorner(state, A, CORNER);
+    place(state, 5, base.x + ux * 40, base.y + uy * 40);
+    carromStrike(state, A, angle, 1); // pots coin 5 — A shoots again
+    expect(currentShooter(state)).toBe(A);
+    expect(state.pieces[0].potted).toBe(false);
+    expect(state.pieces[0]).toMatchObject(baselineSpot(state.sides[A]));
+  });
+
   it('a scratch is a foul and passes the turn', () => {
     const state = fresh();
     clearBoard(state);
@@ -122,6 +147,11 @@ describe('carrom engine — striking', () => {
     expect(result.potted).toEqual([0]);
     expect(result.foul).toBe('scratch');
     expect(currentShooter(state)).toBe(B);
+    // Scratching leaves the physics engine's own potted:true on the striker
+    // — it must still come back visible for whoever shoots next, not stay
+    // hidden off the board.
+    expect(state.pieces[0].potted).toBe(false);
+    expect(state.pieces[0]).toMatchObject(baselineSpot(state.sides[B]));
   });
 
   it("a scratch voids anything else that stroke potted, uncredited", () => {

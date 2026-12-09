@@ -21,6 +21,7 @@ import { MediaStorageService } from '../media/media-storage.service';
 import { OrgService } from './org.service';
 import { CreateOrgDto } from './dto/create-org.dto';
 import { CreateAchievementDto } from './dto/create-achievement.dto';
+import { AddContentCreatorDto } from './dto/add-content-creator.dto';
 import { JoinOrgDto } from './dto/join-org.dto';
 import {
   CancelGuildJoinDto,
@@ -137,8 +138,9 @@ export class OrgController {
   }
 
   /**
-   * Browse-list join is a request the owner approves — only a guild code or
-   * invite link joins outright (see OrgService.joinGuild).
+   * Same pending-request flow as joinGuild (a code/invite link just finds
+   * the org directly instead of asking which one) — the owner still has to
+   * approve either way (see OrgService.joinGuild).
    */
   @Throttle({ default: { limit: joinThrottleLimit, ttl: 60000 } })
   @Post('guild/request')
@@ -296,5 +298,40 @@ export class OrgController {
     @Param('id') id: string,
   ) {
     return this.orgService.deleteAchievement(user.userId, id);
+  }
+
+  /** Visible to anyone in the org; optional ?game= narrows to one title. */
+  @Get('content-creators')
+  listContentCreators(
+    @CurrentUser() user: { userId: string },
+    @Query('game') game?: string,
+  ) {
+    return this.orgService.listContentCreators(user.userId, game);
+  }
+
+  @Get('content-creators/:userId')
+  getContentCreatorProfile(
+    @CurrentUser() user: { userId: string },
+    @Param('userId') userId: string,
+  ) {
+    return this.orgService.getContentCreatorProfile(user.userId, userId);
+  }
+
+  /** Owner-only. */
+  @Post('content-creators')
+  addContentCreator(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: AddContentCreatorDto,
+  ) {
+    return this.orgService.addContentCreator(user.userId, dto.userId, dto.games);
+  }
+
+  /** Owner-only. */
+  @Delete('content-creators/:userId')
+  removeContentCreator(
+    @CurrentUser() user: { userId: string },
+    @Param('userId') userId: string,
+  ) {
+    return this.orgService.removeContentCreator(user.userId, userId);
   }
 }

@@ -461,6 +461,25 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="ContentCreators"
+              getComponent={() =>
+                require('../screens/ContentCreatorsScreen').ContentCreatorsScreen
+              }
+              options={sectionOptions(guildDrawer.openWith, () => ({
+                title: 'Content Creators',
+              }))}
+            />
+            <MainStack.Screen
+              name="ContentCreatorProfile"
+              getComponent={() =>
+                require('../screens/ContentCreatorProfileScreen')
+                  .ContentCreatorProfileScreen
+              }
+              options={detailOptions(({ route }) => ({
+                title: titleCase(route.params.name),
+              }))}
+            />
+            <MainStack.Screen
               name="Games"
               getComponent={() =>
                 require('../screens/games/GamesHubScreen').GamesHubScreen
@@ -782,6 +801,25 @@ export function RootNavigator() {
               }
               options={sectionOptions(orgDrawer.openWith, () => ({
                 title: 'Guild Voice',
+              }))}
+            />
+            <MainStack.Screen
+              name="ContentCreators"
+              getComponent={() =>
+                require('../screens/ContentCreatorsScreen').ContentCreatorsScreen
+              }
+              options={sectionOptions(orgDrawer.openWith, () => ({
+                title: 'Content Creators',
+              }))}
+            />
+            <MainStack.Screen
+              name="ContentCreatorProfile"
+              getComponent={() =>
+                require('../screens/ContentCreatorProfileScreen')
+                  .ContentCreatorProfileScreen
+              }
+              options={detailOptions(({ route }) => ({
+                title: titleCase(route.params.name),
               }))}
             />
             <MainStack.Screen

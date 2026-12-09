@@ -1,6 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { LiveService } from './live.service';
 
 @Controller('live')
@@ -19,5 +20,20 @@ export class LiveController {
     @Query('pageToken') pageToken?: string,
   ) {
     return this.liveService.fetchYoutubeLiveChat(videoId ?? '', pageToken);
+  }
+
+  /** Called by GoLiveScreen right as the RTMP broadcast starts. */
+  @Post('sessions/start')
+  startSession(@CurrentUser() user: { userId: string }) {
+    return this.liveService.startLiveSession(user.userId);
+  }
+
+  /** Called by GoLiveScreen right as the RTMP broadcast stops. */
+  @Post('sessions/:id/end')
+  endSession(
+    @CurrentUser() user: { userId: string },
+    @Param('id') id: string,
+  ) {
+    return this.liveService.endLiveSession(user.userId, id);
   }
 }

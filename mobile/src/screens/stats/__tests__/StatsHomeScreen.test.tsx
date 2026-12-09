@@ -4,11 +4,13 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-
 import { StatsHomeScreen } from '../StatsHomeScreen';
 import * as statsApi from '../../../api/stats';
 import * as mediaApi from '../../../api/media';
+import * as usersApi from '../../../api/users';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../../auth/AuthContext';
 
 jest.mock('../../../api/stats');
 jest.mock('../../../api/media');
+jest.mock('../../../api/users');
 jest.mock('../../../auth/AuthContext');
 jest.mock('../../scrims/MatchSchedulePanel', () => {
   const React = require('react');
@@ -29,6 +31,7 @@ jest.mock('@react-navigation/native', () => ({
 
 const mockedStatsApi = statsApi as jest.Mocked<typeof statsApi>;
 const mockedMediaApi = mediaApi as jest.Mocked<typeof mediaApi>;
+const mockedUsersApi = usersApi as jest.Mocked<typeof usersApi>;
 const mockedImagePicker = ImagePicker as jest.Mocked<typeof ImagePicker>;
 const mockedUseAuth = useAuth as jest.Mock;
 const navigation = { navigate: jest.fn() } as any;
@@ -39,6 +42,15 @@ beforeEach(() => {
   mockedStatsApi.getLeaderboard.mockResolvedValue([]);
   mockedStatsApi.listExtractions.mockResolvedValue([]);
   mockedStatsApi.getModeHistory.mockResolvedValue({ mode: 'BR', entries: [], nextCursor: null });
+  mockedStatsApi.getStatsBundle.mockResolvedValue({
+    leaderboard: [],
+    extractions: [],
+    history: { mode: 'BR', entries: [], nextCursor: null },
+  } as any);
+  mockedUsersApi.getMyProfile.mockResolvedValue({
+    roles: [],
+    gameProfiles: [],
+  } as any);
   // Coach/owner by default — matches most existing tests' assumption that
   // the viewer can act on pending extractions; non-reviewer behavior gets
   // its own dedicated tests below.
@@ -73,9 +85,21 @@ describe('StatsHomeScreen', () => {
   });
 
   it('navigates to PlayerStats from BR leaderboard, showing kills/assists/damage', async () => {
-    mockedStatsApi.getLeaderboard.mockResolvedValue([
-      { userId: 'user-1', name: 'Top Frag', kills: 20, deaths: 10, assists: 5, damage: 3000, matches: 4 },
-    ]);
+    const row = {
+      userId: 'user-1',
+      name: 'Top Frag',
+      kills: 20,
+      deaths: 10,
+      assists: 5,
+      damage: 3000,
+      matches: 4,
+    };
+    mockedStatsApi.getLeaderboard.mockResolvedValue([row]);
+    mockedStatsApi.getStatsBundle.mockResolvedValue({
+      leaderboard: [row],
+      extractions: [],
+      history: { mode: 'BR', entries: [], nextCursor: null },
+    } as any);
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
 
     await screen.findByText('20K / 5A / 3000 DMG');
@@ -124,10 +148,16 @@ describe('StatsHomeScreen', () => {
   });
 
   it('shows "Processing…" for a QUEUED extraction and "Review →" for a PENDING one', async () => {
-    mockedStatsApi.listExtractions.mockResolvedValue([
+    const extractions = [
       { id: 'ext-1', status: 'QUEUED', rows: [], createdAt: new Date().toISOString() } as any,
       { id: 'ext-2', status: 'PENDING', rows: [{}], createdAt: new Date().toISOString() } as any,
-    ]);
+    ];
+    mockedStatsApi.listExtractions.mockResolvedValue(extractions);
+    mockedStatsApi.getStatsBundle.mockResolvedValue({
+      leaderboard: [],
+      extractions,
+      history: { mode: 'BR', entries: [], nextCursor: null },
+    } as any);
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
 
     await screen.findByText('Processing…');
@@ -135,7 +165,7 @@ describe('StatsHomeScreen', () => {
   });
 
   it('offers Retry/Discard for a FAILED extraction', async () => {
-    mockedStatsApi.listExtractions.mockResolvedValue([
+    const extractions = [
       {
         id: 'ext-1',
         status: 'FAILED',
@@ -143,7 +173,13 @@ describe('StatsHomeScreen', () => {
         rows: [],
         createdAt: new Date().toISOString(),
       } as any,
-    ]);
+    ];
+    mockedStatsApi.listExtractions.mockResolvedValue(extractions);
+    mockedStatsApi.getStatsBundle.mockResolvedValue({
+      leaderboard: [],
+      extractions,
+      history: { mode: 'BR', entries: [], nextCursor: null },
+    } as any);
     mockedStatsApi.retryExtraction.mockResolvedValue({} as any);
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
 
@@ -156,9 +192,15 @@ describe('StatsHomeScreen', () => {
 
   it('tells a plain player a PENDING upload is awaiting the coach, instead of inviting them to review it', async () => {
     mockedUseAuth.mockReturnValue({ org: { role: 'PLAYER', isOwner: false } });
-    mockedStatsApi.listExtractions.mockResolvedValue([
+    const extractions = [
       { id: 'ext-1', status: 'PENDING', rows: [{}], createdAt: new Date().toISOString() } as any,
-    ]);
+    ];
+    mockedStatsApi.listExtractions.mockResolvedValue(extractions);
+    mockedStatsApi.getStatsBundle.mockResolvedValue({
+      leaderboard: [],
+      extractions,
+      history: { mode: 'BR', entries: [], nextCursor: null },
+    } as any);
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
 
     await screen.findByText('Pending review from coach');
@@ -169,5 +211,27 @@ describe('StatsHomeScreen', () => {
       'ExtractionReview',
       expect.anything(),
     );
+  });
+
+  it('hides Upload for a plain player without IGL, but shows it when they are IGL', async () => {
+    mockedUseAuth.mockReturnValue({ org: { role: 'PLAYER', isOwner: false } });
+    mockedUsersApi.getMyProfile.mockResolvedValue({
+      roles: [],
+      gameProfiles: [],
+    } as any);
+
+    const { unmount } = render(
+      <StatsHomeScreen navigation={navigation} route={{} as any} />,
+    );
+    await screen.findByText(/No BR grind stats yet/);
+    expect(screen.queryByLabelText('Upload Scoreboard')).toBeNull();
+    unmount();
+
+    mockedUsersApi.getMyProfile.mockResolvedValue({
+      roles: ['IGL'],
+      gameProfiles: [],
+    } as any);
+    render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
+    await screen.findByLabelText('Upload Scoreboard');
   });
 });

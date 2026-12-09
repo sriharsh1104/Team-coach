@@ -3,6 +3,7 @@ import { Text, TextInput, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import * as usersApi from '../api/users';
+import { GuildJoinResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { OrgSetupStackParamList } from '../navigation/types';
@@ -39,6 +40,7 @@ export function JoinOrgScreen({ navigation }: Props) {
   const [game, setGame] = useState<ProfileGameId>('FREE_FIRE');
   const [gameLocked, setGameLocked] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [requestedOrgName, setRequestedOrgName] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +66,18 @@ export function JoinOrgScreen({ navigation }: Props) {
       cancelled = true;
     };
   }, []);
+
+  // A code/invite link only finds the guild and files a join request — the
+  // owner still has to accept it. Only someone already seated jumps straight
+  // in; everyone else sees a "request sent" confirmation instead.
+  const handleGuildJoined = async (joined: GuildJoinResponse) => {
+    if (joined.status === 'ALREADY_MEMBER') {
+      setGuild({ id: joined.id, name: joined.name, role: joined.role });
+      await refreshOrg();
+    } else {
+      setRequestedOrgName(joined.name);
+    }
+  };
 
   const onSubmit = async (override?: string) => {
     setIsSubmitting(true);
@@ -98,8 +112,7 @@ export function JoinOrgScreen({ navigation }: Props) {
             orgCode: trimmed.toUpperCase(),
             game,
           });
-          setGuild({ id: joined.id, name: joined.name, role: joined.role });
-          await refreshOrg();
+          await handleGuildJoined(joined);
           return;
         } catch (err: unknown) {
           const status = (err as { response?: { status?: number } })?.response
@@ -126,9 +139,9 @@ export function JoinOrgScreen({ navigation }: Props) {
         invitedByUserId,
         game,
       });
-      setGuild({ id: joined.id, name: joined.name, role: joined.role });
-      // Confirm /me so RootNavigator leaves OrgChoice for GuildHome.
-      await refreshOrg();
+      // handleGuildJoined confirms /me itself so RootNavigator leaves
+      // OrgChoice for GuildHome once actually seated.
+      await handleGuildJoined(joined);
     } catch {
       // API message is shown by the global axios → toaster interceptor.
     } finally {
@@ -156,6 +169,19 @@ export function JoinOrgScreen({ navigation }: Props) {
     // onSubmit closes over setters only; run once per arriving invite.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingInvite]);
+
+  if (requestedOrgName) {
+    return (
+      <FormScreen>
+        <AuthBackButton onPress={() => navigation.navigate('OrgChoice')} />
+        <Text style={shared.title}>Request sent</Text>
+        <Text style={{ textAlign: 'center', color: '#9aa0a6', marginBottom: 16 }}>
+          Your request to join {requestedOrgName} is waiting on the owner to
+          accept it. You&apos;ll be let in as soon as they do.
+        </Text>
+      </FormScreen>
+    );
+  }
 
   return (
     <FormScreen>

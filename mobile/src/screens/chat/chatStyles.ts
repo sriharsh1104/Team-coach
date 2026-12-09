@@ -239,10 +239,6 @@ export const chatStyles = (c: ThemeColors) => ({
   },
   bubbleRowMine: { justifyContent: 'flex-end' as const },
   bubbleRowTheirs: { justifyContent: 'flex-start' as const, alignItems: 'flex-end' as const },
-  bubbleRowSelected: {
-    backgroundColor: 'rgba(139, 156, 255, 0.12)',
-    borderRadius: 8,
-  },
   bubbleAvatar: { marginRight: 8, marginBottom: 2 },
   selectCheck: {
     width: 22,
@@ -276,16 +272,6 @@ export const chatStyles = (c: ThemeColors) => ({
     paddingHorizontal: 0,
     paddingVertical: 0,
     overflow: 'hidden' as const,
-  },
-  bubbleHit: {
-    borderWidth: 0,
-    borderRadius: 6,
-    backgroundColor: 'rgba(139, 156, 255, 0.14)',
-  },
-  bubbleSelected: {
-    borderWidth: 0,
-    borderRadius: 6,
-    backgroundColor: 'rgba(139, 156, 255, 0.1)',
   },
   sender: { fontSize: 11, color: c.textMuted, marginBottom: 2, fontWeight: '600' as const },
   senderRow: {

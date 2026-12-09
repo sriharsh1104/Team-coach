@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe('JoinOrgScreen', () => {
-  it('joins guild with a guild code', async () => {
+  it('jumps straight in when the guild code holder is already a member', async () => {
     const setGuild = jest.fn();
     mockedUseAuth.mockReturnValue({
       setGuild,
@@ -35,6 +35,7 @@ describe('JoinOrgScreen', () => {
       refreshOrg: jest.fn().mockResolvedValue(undefined),
     });
     mockedOrgApi.joinGuild.mockResolvedValue({
+      status: 'ALREADY_MEMBER',
       id: 'org-1',
       name: 'Alpha Squad',
       role: 'MEMBER',
@@ -52,6 +53,31 @@ describe('JoinOrgScreen', () => {
       game: 'FREE_FIRE',
     });
     expect(setGuild).toHaveBeenCalled();
+  });
+
+  it('shows a request-sent confirmation instead of joining outright with a guild code', async () => {
+    const setGuild = jest.fn();
+    mockedUseAuth.mockReturnValue({
+      setGuild,
+      setOrg: jest.fn(),
+      refreshOrg: jest.fn().mockResolvedValue(undefined),
+    });
+    mockedOrgApi.joinGuild.mockResolvedValue({
+      status: 'PENDING',
+      id: 'org-1',
+      name: 'Alpha Squad',
+    });
+    render(<JoinOrgScreen navigation={navigation} route={{} as any} />);
+
+    fireEvent.changeText(
+      screen.getByPlaceholderText('Code or invite link'),
+      'GUILDCOD',
+    );
+    await pressJoinButton();
+
+    expect(setGuild).not.toHaveBeenCalled();
+    expect(screen.getByText(/Request sent/i)).toBeTruthy();
+    expect(screen.getByText(/waiting on the owner to accept it/i)).toBeTruthy();
   });
 
   it('falls back to rosterCode when guild code is not found', async () => {

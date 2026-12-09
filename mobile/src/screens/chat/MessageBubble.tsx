@@ -25,7 +25,6 @@ type Props = {
   colors: ThemeColors;
   isMine: boolean;
   isSelected: boolean;
-  isHighlighted: boolean;
   selectMode: boolean;
   /** Set while this bubble's media is still uploading. */
   pending?: PendingUpload;
@@ -62,7 +61,6 @@ function MessageBubbleInner({
   colors,
   isMine,
   isSelected,
-  isHighlighted,
   selectMode,
   pending,
   onCancelPending,
@@ -108,7 +106,6 @@ function MessageBubbleInner({
         style={[
           styles.bubbleRow,
           isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs,
-          isSelected && styles.bubbleRowSelected,
         ]}
         accessibilityRole="button"
         accessibilityState={{ selected: isSelected }}
@@ -161,8 +158,6 @@ function MessageBubbleInner({
               styles.bubble,
               isMine && styles.bubbleMine,
               mediaOnly && styles.bubbleMediaOnly,
-              isHighlighted && styles.bubbleHit,
-              isSelected && styles.bubbleSelected,
             ]}
           >
             {!mediaOnly && senderLabel ? (

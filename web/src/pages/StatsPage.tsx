@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
+import { useCanManageMatchData } from '../hooks/useCanManageMatchData';
 import { STAT_MODES, StatMode } from '../api/types';
 import { GrindPanel } from './stats/GrindPanel';
 import { SchedulePanel } from './stats/SchedulePanel';
@@ -11,13 +12,18 @@ function isGrind(mode: string) {
 export function StatsPage() {
   const { org } = useAuth();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
+  const canManageMatchData = useCanManageMatchData();
   const [mode, setMode] = useState<StatMode>('BR');
 
   const hint = isGrind(mode)
-    ? `${mode} grind — upload Free Fire scoreboards. Gemini Flash OCR matches teammates for the leaderboard.`
-    : mode === 'SCRIM'
-      ? 'Schedule scrims, then upload each match result for OCR.'
-      : 'Schedule tournament rounds, then upload results for OCR.';
+    ? canManageMatchData
+      ? `${mode} grind — upload Free Fire scoreboards. Gemini Flash OCR matches teammates for the leaderboard.`
+      : `${mode} grind leaderboard — visible to everyone. Only the IGL (or coach/owner) can upload scoreboards.`
+    : canManageMatchData
+      ? mode === 'SCRIM'
+        ? 'Schedule scrims, then upload each match result for OCR.'
+        : 'Schedule tournament rounds, then upload results for OCR.'
+      : `${mode === 'SCRIM' ? 'Scrim' : 'Tournament'} schedule — visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`;
 
   return (
     <>
@@ -53,11 +59,13 @@ export function StatsPage() {
             key={mode}
             mode={mode as Extract<StatMode, 'BR' | 'CS'>}
             isReviewer={isReviewer}
+            canUpload={canManageMatchData}
           />
         ) : (
           <SchedulePanel
             key={mode}
             eventType={mode === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM'}
+            canManage={canManageMatchData}
           />
         )}
       </div>

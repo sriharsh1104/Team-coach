@@ -30,7 +30,6 @@ const baseProps = {
   colors,
   isMine: false,
   isSelected: false,
-  isHighlighted: false,
   selectMode: false,
   knownIgns: [],
   showSeen: false,
