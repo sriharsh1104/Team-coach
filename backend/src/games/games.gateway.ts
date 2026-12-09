@@ -712,12 +712,20 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { roomId?: string; action?: string },
   ) {
-    if (!this.raceLimiter.allow(client.id)) return;
-    const data = client.data as GamesSocketData;
-    if (!data?.userId) return;
-    const roomId = body?.roomId?.trim() || this.games.roomOf(data.userId)?.id;
-    if (!roomId) return;
-    this.games.raceInput(roomId, data.userId, body?.action);
+    // Outside `run()` (no ack, own rate limit) — still must never throw into
+    // the Socket.IO pipeline; a bad payload used to be able to reject here.
+    try {
+      if (!this.raceLimiter.allow(client.id)) return;
+      const data = client.data as GamesSocketData;
+      if (!data?.userId) return;
+      const roomId = body?.roomId?.trim() || this.games.roomOf(data.userId)?.id;
+      if (!roomId) return;
+      this.games.raceInput(roomId, data.userId, body?.action);
+    } catch (err) {
+      this.logger.warn(
+        `race:input ignored: ${(err as Error).message ?? String(err)}`,
+      );
+    }
   }
 
   @SubscribeMessage('uno:play')

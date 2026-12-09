@@ -504,6 +504,18 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         );
       }
     }
+    // Close consumers before transports — clearing the map alone left them
+    // until transport.close cascaded (and skipped them if transport was
+    // already dead), which could pin SFU bookkeeping after a hard leave.
+    for (const [id, consumer] of [...data.consumers.entries()]) {
+      try {
+        if (!consumer.closed) consumer.close();
+      } catch (err) {
+        this.logger.warn(
+          `consumer.close(${id}) on leave: ${(err as Error).message}`,
+        );
+      }
+    }
     for (const [id, transport] of [...data.transports.entries()]) {
       try {
         if (!transport.closed) transport.close();
@@ -513,10 +525,20 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         );
       }
     }
+    data.producers.clear();
     data.transports.clear();
     data.consumers.clear();
     data.scoreAdapt.clear();
     data.adaptPausedVideo.clear();
+  }
+
+  /** Signaling handlers must not run against a half-authed socket. */
+  private requireVoiceData(client: Socket): VoiceSocketData {
+    const data = client.data as Partial<VoiceSocketData>;
+    if (!data?.orgId || !data.roomKey || !data.userId) {
+      throw new Error('Not connected to voice');
+    }
+    return data as VoiceSocketData;
   }
 
   /**
@@ -673,7 +695,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   @SubscribeMessage('getRtpCapabilities')
   async onGetRtpCapabilities(@ConnectedSocket() client: Socket) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const room = await this.sfu.getOrCreateRoom(data.roomKey);
     return room.router.rtpCapabilities;
   }
@@ -681,7 +703,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   @SubscribeMessage('getProducers')
   async onGetProducers(@ConnectedSocket() client: Socket) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const hands = this.raisedHands.get(data.roomKey);
     const platforms = await this.platformByUser(data.roomKey);
     return this.sfu
@@ -698,7 +720,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   @SubscribeMessage('createTransport')
   async onCreateTransport(@ConnectedSocket() client: Socket) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const transport = await this.sfu.createWebRtcTransport(data.roomKey);
     data.transports.set(transport.id, transport);
     // Default roomy cap — score handler tightens this if the path degrades.
@@ -724,7 +746,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { transportId: string; dtlsParameters: unknown },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const transport = data.transports.get(body.transportId);
     if (!transport) throw new Error('Unknown transport');
     await transport.connect({ dtlsParameters: body.dtlsParameters as never });
@@ -744,7 +766,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const transport = data.transports.get(body.transportId);
     if (!transport) throw new Error('Unknown transport');
 
@@ -858,7 +880,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { producerId: string },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const producerId = body?.producerId?.trim();
     if (!producerId) throw new Error('producerId required');
     const producer = data.producers.get(producerId);
@@ -893,7 +915,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const transport = data.transports.get(body.transportId);
     if (!transport) throw new Error('Unknown transport');
 
@@ -927,7 +949,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { consumerId: string },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const consumer = data.consumers.get(body.consumerId);
     await consumer?.resume();
     return { resumed: true };
@@ -939,7 +961,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { raised: boolean },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const raised = !!body?.raised;
     let hands = this.raisedHands.get(data.roomKey);
     if (!hands) {
@@ -958,7 +980,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   @SubscribeMessage('getVoiceState')
   async onGetVoiceState(@ConnectedSocket() client: Socket) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const sockets = await this.server
       .in(this.roomFor(data.roomKey))
       .fetchSockets();
@@ -1038,7 +1060,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { userId: string },
   ) {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     const targetId = body?.userId;
     if (!targetId || targetId === data.userId) {
       throw new Error('Invalid kick target');
@@ -1062,7 +1084,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   private assertModerator(client: Socket): VoiceSocketData {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     if (data.kind !== 'guild' || !data.canModerate) {
       throw new Error('Only the owner or guild leaders can do that');
     }
@@ -1071,7 +1093,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   private assertOwner(client: Socket): VoiceSocketData {
     this.assertNotRateLimited(client);
-    const data = client.data as VoiceSocketData;
+    const data = this.requireVoiceData(client);
     if (data.kind !== 'guild' || !data.isOwner) {
       throw new Error('Only the org owner can do that');
     }

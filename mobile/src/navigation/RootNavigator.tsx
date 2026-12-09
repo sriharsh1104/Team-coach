@@ -223,7 +223,8 @@ export function RootNavigator() {
       theme={sacredNavTheme}
       onReady={() => {
         const name =
-          phase === 'guild' ? 'GuildHome' : phase === 'main' ? 'OrgHome' : null;
+          navigationRef.getCurrentRoute()?.name ??
+          (phase === 'guild' ? 'GuildHome' : phase === 'main' ? 'OrgHome' : null);
         if (name) {
           orgDrawer.setRouteName(name);
           guildDrawer.setRouteName(name);
@@ -231,10 +232,10 @@ export function RootNavigator() {
         }
         notifyFocusedRouteChanged();
       }}
-      onStateChange={(state) => {
-        const name =
-          (state?.routes?.[state.index ?? 0]?.name as string | undefined) ??
-          null;
+      onStateChange={() => {
+        // Leaf route so nested HomeSwipeTabs (Home/Games/GoLive/Voice) update
+        // drawer highlight + floating-tab visibility, not only the stack name.
+        const name = navigationRef.getCurrentRoute()?.name ?? null;
         orgDrawer.setRouteName(name);
         guildDrawer.setRouteName(name);
         adminDrawer.setRouteName(name);

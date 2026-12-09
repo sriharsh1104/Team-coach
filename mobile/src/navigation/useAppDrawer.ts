@@ -109,12 +109,6 @@ export function useOrgDrawer() {
             icon: 'chatbubble-outline' as const,
             onPress: () => goToSection(navigation, 'OrgHome'),
           },
-          {
-            key: 'voice',
-            label: 'Voice',
-            icon: 'mic-outline' as const,
-            onPress: () => goToSection(navigation, 'OrgHome', { screen: 'Voice' }),
-          },
         ],
       },
       {
@@ -222,7 +216,7 @@ export function useOrgDrawer() {
 
     return withActiveDrawerItem(
       sections,
-      drawerItemKeyForRoute(routeName ?? undefined),
+      drawerItemKeyForRoute(routeName ?? undefined, 'OrgHome'),
     );
   }, [
     navigation,
@@ -257,12 +251,6 @@ export function useGuildDrawer() {
             label: 'Guild Chat',
             icon: 'chatbubble-outline' as const,
             onPress: () => goToSection(navigation, 'GuildHome'),
-          },
-          {
-            key: 'guildVoice',
-            label: 'Voice',
-            icon: 'mic-outline' as const,
-            onPress: () => goToSection(navigation, 'GuildHome', { screen: 'GuildVoice' }),
           },
         ],
       },
@@ -324,7 +312,7 @@ export function useGuildDrawer() {
     }
     return withActiveDrawerItem(
       base,
-      drawerItemKeyForRoute(routeName ?? undefined),
+      drawerItemKeyForRoute(routeName ?? undefined, 'GuildHome'),
     );
   }, [navigation, isAdmin, routeName, unreadAnnouncements, startRecording]);
 

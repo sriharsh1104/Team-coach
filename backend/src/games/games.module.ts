@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { ChatModule } from '../chat/chat.module';
+import { MediasoupModule } from '../voice/mediasoup.module';
 import { PushNotificationService } from '../common/push-notification.service';
 import { GamesLinkController } from './games-link.controller';
 import { GamesStatsController } from './games-stats.controller';
@@ -13,7 +14,10 @@ import { GamesService } from './games.service';
  * the REST leaderboard/stats read off the match history they leave behind.
  */
 @Module({
-  imports: [AuthModule, ChatModule],
+  // MediasoupModule (not VoiceModule) — VoiceModule itself imports
+  // GamesModule for roster/membership checks, so depending on VoiceModule
+  // back would be a module import cycle.
+  imports: [AuthModule, ChatModule, MediasoupModule],
   controllers: [GamesLinkController, GamesStatsController],
   providers: [
     GamesService,

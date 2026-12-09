@@ -52,14 +52,34 @@ export function useFloatingTabChatOpen(): boolean {
   return open;
 }
 
-/** Immersive routes where the docked tab bar should stay hidden. */
-export function hideFloatingTabForRoute(routeName: string | null | undefined): boolean {
+/**
+ * Dock only on the four main hubs (Chat / Games / Go Live / Call) — not on
+ * Profile, Roster, Settings, open conversations, or other drawer sections.
+ */
+const FLOATING_TAB_ROUTES = new Set([
+  'OrgHome',
+  'GuildHome',
+  // Nested HomeSwipeTabs route ids
+  'Home',
+  'Games',
+  'GoLive',
+  'Voice',
+  // Stack siblings of the same hubs
+  'GuildVoice',
+]);
+
+export function showFloatingTabForRoute(
+  routeName: string | null | undefined,
+): boolean {
   if (!routeName) return false;
-  return (
-    routeName === 'GameRoom' ||
-    routeName === 'DirectVoice' ||
-    routeName === 'Chat'
-  );
+  return FLOATING_TAB_ROUTES.has(routeName);
+}
+
+/** @deprecated Prefer showFloatingTabForRoute (whitelist). */
+export function hideFloatingTabForRoute(
+  routeName: string | null | undefined,
+): boolean {
+  return !showFloatingTabForRoute(routeName);
 }
 
 export function floatingTabActiveForRoute(
@@ -72,8 +92,12 @@ export function floatingTabActiveForRoute(
       return 'games';
     case 'GoLive':
       return 'goLive';
+    case 'Voice':
     case 'GuildVoice':
       return 'call';
+    case 'Home':
+    case 'OrgHome':
+    case 'GuildHome':
     default:
       return 'chat';
   }

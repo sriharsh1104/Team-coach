@@ -81,6 +81,11 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
   private speakingListeners = new Set<SpeakingListener>();
   private startingWorker: Promise<void> | null = null;
   private shuttingDown = false;
+  /** Deferred force-close when sockets say empty but producers linger. */
+  private readonly emptyRoomTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -99,6 +104,8 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     this.shuttingDown = true;
+    for (const timer of this.emptyRoomTimers.values()) clearTimeout(timer);
+    this.emptyRoomTimers.clear();
     try {
       this.worker?.close();
     } catch {
@@ -224,25 +231,63 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
   closeRoomIfEmpty(orgId: string, livePeerCount: number) {
     const room = this.rooms.get(orgId);
     if (!room) return;
-    if (livePeerCount > 0) return;
-    if (room.producers.size > 0) {
-      // Another peer still has media registered — never tear the router down
-      // just because socket.io briefly reported 0 sockets (race on leave).
-      this.logger.warn(
-        `closeRoomIfEmpty(${orgId}): 0 live sockets but ${room.producers.size} producer(s) — keeping router`,
-      );
+    if (livePeerCount > 0) {
+      const pending = this.emptyRoomTimers.get(orgId);
+      if (pending) {
+        clearTimeout(pending);
+        this.emptyRoomTimers.delete(orgId);
+      }
       return;
     }
+    if (room.producers.size > 0) {
+      // Brief leave race: another peer may still have media registered while
+      // socket.io already reports 0. Keep the router briefly, then force-close
+      // so a stuck producer map cannot pin a mediasoup router forever.
+      this.logger.warn(
+        `closeRoomIfEmpty(${orgId}): 0 live sockets but ${room.producers.size} producer(s) — rechecking shortly`,
+      );
+      if (!this.emptyRoomTimers.has(orgId)) {
+        const timer = setTimeout(() => {
+          this.emptyRoomTimers.delete(orgId);
+          const still = this.rooms.get(orgId);
+          if (!still) return;
+          this.logger.warn(
+            `forceCloseRoom(${orgId}): empty-socket producer leak cleanup`,
+          );
+          this.forceCloseRoom(orgId);
+        }, 5_000);
+        timer.unref?.();
+        this.emptyRoomTimers.set(orgId, timer);
+      }
+      return;
+    }
+    this.forceCloseRoom(orgId);
+  }
+
+  /**
+   * Tear down a voice SFU room unconditionally (game room destroyed, zombie
+   * cleanup). Safe if the room is already gone.
+   */
+  forceCloseRoom(roomKey: string) {
+    const pending = this.emptyRoomTimers.get(roomKey);
+    if (pending) {
+      clearTimeout(pending);
+      this.emptyRoomTimers.delete(roomKey);
+    }
+    const room = this.rooms.get(roomKey);
+    if (!room) return;
+    room.producers.clear();
+    room.observedProducerIds.clear();
     try {
       // router.close() cascades to transports / observers — don't close the
       // observer first (that ordering has crashed workers in the wild).
-      room.router.close();
+      if (room.router && !room.router.closed) room.router.close();
     } catch (err) {
       this.logger.warn(
-        `closeRoomIfEmpty(${orgId}) router.close failed: ${(err as Error).message}`,
+        `forceCloseRoom(${roomKey}) router.close failed: ${(err as Error).message}`,
       );
     }
-    this.rooms.delete(orgId);
+    this.rooms.delete(roomKey);
   }
 
   async createWebRtcTransport(orgId: string) {
@@ -307,6 +352,18 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
 
   listProducers(orgId: string): RoomParticipantProducer[] {
     return [...(this.rooms.get(orgId)?.producers.values() ?? [])];
+  }
+
+  /**
+   * Distinct people currently producing media in this room — i.e. "is voice
+   * actually live here right now", without joining it yourself. A room with
+   * no live participants is removed from `rooms` entirely (closeRoomIfEmpty
+   * above), so a missing entry and a zero count mean the same thing.
+   */
+  roomVoiceParticipantCount(roomKey: string): number {
+    const room = this.rooms.get(roomKey);
+    if (!room) return 0;
+    return new Set([...room.producers.values()].map((p) => p.userId)).size;
   }
 
   private emitSpeaking(orgId: string, userIds: string[]) {

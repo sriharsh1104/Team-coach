@@ -25,7 +25,7 @@ const TABS: TabDef[] = [
   { key: 'chat', label: 'Chat', icon: 'home-outline' },
   { key: 'games', label: 'Games', icon: 'game-controller-outline' },
   { key: 'goLive', label: 'Go Live', icon: 'broadcast' },
-  { key: 'call', label: 'Guild Call', icon: 'headset' },
+  { key: 'call', label: 'Call', icon: 'headset' },
 ];
 
 /** Pill row height excluding safe-area (used by overlay clearance helpers). */
@@ -43,7 +43,9 @@ function navigateTab(navigation: Nav, home: Home, key: MainTabKey) {
       goToSection(navigation, home, { screen: 'GoLive' });
       return;
     case 'call':
-      goToSection(navigation, home, { screen: 'GuildVoice' });
+      goToSection(navigation, home, {
+        screen: home === 'GuildHome' ? 'GuildVoice' : 'Voice',
+      });
       return;
   }
 }
@@ -95,11 +97,7 @@ export function FloatingMainTabBar({
         {TABS.map((tab) => {
           const selected = tab.key === active;
           const isCenter = tab.key === 'goLive';
-          const iconColor = selected
-            ? colors.chromeInk
-            : isCenter
-              ? colors.chromeInk
-              : colors.icon;
+          const iconColor = selected ? colors.chromeInk : colors.icon;
           return (
             <SoftPressable
               key={tab.key}
@@ -113,15 +111,11 @@ export function FloatingMainTabBar({
               <View
                 style={[
                   isCenter ? staticStyles.centerWrap : staticStyles.iconWrap,
-                  selected && { backgroundColor: colors.chrome },
-                  isCenter &&
-                    !selected && {
-                      backgroundColor: colors.chrome,
-                    },
-                  !selected &&
-                    !isCenter && {
-                      backgroundColor: 'transparent',
-                    },
+                  {
+                    backgroundColor: selected
+                      ? colors.chrome
+                      : 'transparent',
+                  },
                 ]}
               >
                 <AppIcon

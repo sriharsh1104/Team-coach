@@ -1,6 +1,59 @@
 import { GamesService } from './games.service';
+import { MediasoupSfuService } from '../voice/mediasoup-sfu.service';
 
 const p = (id: string) => ({ userId: id, name: id, avatarUrl: null });
+
+describe('GamesService — listRooms voice indicator', () => {
+  it('reports how many distinct people are in that room\'s voice, via game:<roomId>', () => {
+    const mediasoup = {
+      roomVoiceParticipantCount: jest.fn().mockReturnValue(2),
+    } as unknown as MediasoupSfuService;
+    const games = new GamesService(undefined, mediasoup);
+    const room = games.createRoom('org', p('a'), 'rps');
+
+    const [view] = games.listRooms('org');
+
+    expect(mediasoup.roomVoiceParticipantCount).toHaveBeenCalledWith(
+      `game:${room.id}`,
+    );
+    expect(view.voiceCount).toBe(2);
+  });
+
+  it('defaults to 0 when no MediasoupSfuService was supplied (pure unit tests)', () => {
+    const games = new GamesService();
+    games.createRoom('org', p('a'), 'rps');
+    expect(games.listRooms('org')[0].voiceCount).toBe(0);
+  });
+
+  it('destroy force-closes the matching game voice SFU room', () => {
+    const mediasoup = {
+      roomVoiceParticipantCount: jest.fn().mockReturnValue(0),
+      forceCloseRoom: jest.fn(),
+    } as unknown as MediasoupSfuService;
+    const games = new GamesService(undefined, mediasoup);
+    const room = games.createRoom('org', p('a'), 'rps');
+    games.leaveRoom('a');
+    expect(mediasoup.forceCloseRoom).toHaveBeenCalledWith(`game:${room.id}`);
+  });
+
+  it('prunes rooms past ROOM_TTL so abandoned lobbies cannot pin memory forever', () => {
+    const mediasoup = {
+      roomVoiceParticipantCount: jest.fn().mockReturnValue(0),
+      forceCloseRoom: jest.fn(),
+    } as unknown as MediasoupSfuService;
+    const games = new GamesService(undefined, mediasoup);
+    const room = games.createRoom('org', p('a'), 'pool');
+    const live = (
+      games as unknown as { rooms: Map<string, { createdAt: number }> }
+    ).rooms.get(room.id)!;
+    live.createdAt = Date.now() - 3 * 60 * 60 * 1000;
+    (
+      games as unknown as { pruneExpiredRooms: () => void }
+    ).pruneExpiredRooms();
+    expect(games.listRooms('org')).toHaveLength(0);
+    expect(mediasoup.forceCloseRoom).toHaveBeenCalledWith(`game:${room.id}`);
+  });
+});
 
 describe('GamesService — several rooms at once', () => {
   let games: GamesService;

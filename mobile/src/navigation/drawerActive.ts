@@ -1,12 +1,18 @@
 import type { SideDrawerItem, SideDrawerSection } from '../ui/SideDrawer';
 
-/** Map MainStack route name → SideDrawer item key. */
-export function drawerItemKeyForRoute(routeName: string | undefined): string | null {
+/** Map MainStack / nested tab route name → SideDrawer item key. */
+export function drawerItemKeyForRoute(
+  routeName: string | undefined,
+  home?: 'OrgHome' | 'GuildHome',
+): string | null {
   switch (routeName) {
     case 'OrgHome':
       return 'teamChat';
     case 'GuildHome':
       return 'guildChat';
+    case 'Home':
+      // Nested HomeSwipeTabs chat hub — org vs guild depends on which stack.
+      return home === 'GuildHome' ? 'guildChat' : 'teamChat';
     case 'Members':
       return 'members';
     case 'MediaFeed':
@@ -16,9 +22,9 @@ export function drawerItemKeyForRoute(routeName: string | undefined): string | n
     case 'AddEditScrim':
       return 'stats';
     case 'Voice':
-      return 'voice';
     case 'GuildVoice':
-      return 'guildVoice';
+      // Voice lives in Org/Guild chat headers now — no drawer item.
+      return null;
     case 'Games':
     case 'GameRoom':
       return 'games';

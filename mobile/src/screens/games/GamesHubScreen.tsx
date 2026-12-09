@@ -10,6 +10,7 @@ import {
 } from '../../api/games';
 import { useAuth } from '../../auth/AuthContext';
 import { useGamesSocket, tryGames } from '../../games/useGamesSocket';
+import { AppIcon } from '../../ui/AppIcon';
 import { IconActionButton } from '../../ui/IconActionButton';
 import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
@@ -17,6 +18,21 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { emitToast } from '../../ui/toastBus';
 import { SkeletonList } from '../../ui/Skeleton';
 import { confirmAsync } from '../../ui/confirmAsync';
+
+/** Green "voice is live in this room" badge — tapping the room itself (not
+ * this badge) is what navigates in, same as any other room row. */
+function VoiceBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <View
+      style={staticStyles.voiceBadge}
+      accessibilityLabel={`${count} in voice`}
+    >
+      <AppIcon name="headset" size={10} color="#22c55e" />
+      <Text style={staticStyles.voiceBadgeText}>{count}</Text>
+    </View>
+  );
+}
 
 /**
  * Games hub: pick a game to host a room, or jump into a teammate's open
@@ -192,9 +208,12 @@ export function GamesHubScreen() {
               <Pressable style={styles.mineCard} onPress={() => openRoom(mine)} accessibilityRole="button">
                 <View style={staticStyles.liveDot} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.mineTitle}>
-                    {mine.status === 'playing' ? 'Game in progress' : 'Your room'} · {mine.title}
-                  </Text>
+                  <View style={staticStyles.roomTitleRow}>
+                    <Text style={styles.mineTitle} numberOfLines={1}>
+                      {mine.status === 'playing' ? 'Game in progress' : 'Your room'} · {mine.title}
+                    </Text>
+                    <VoiceBadge count={mine.voiceCount} />
+                  </View>
                   <Text style={styles.mineSub}>
                     {mine.players.length}/{mine.maxPlayers} players · tap to open
                   </Text>
@@ -232,9 +251,12 @@ export function GamesHubScreen() {
                     <View key={item.id} style={styles.room}>
                       <Text style={staticStyles.roomEmoji}>{spec?.emoji ?? '🎮'}</Text>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.roomTitle}>
-                          {item.players.map((p) => p.name).join(' vs ')}
-                        </Text>
+                        <View style={staticStyles.roomTitleRow}>
+                          <Text style={styles.roomTitle} numberOfLines={1}>
+                            {item.players.map((p) => p.name).join(' vs ')}
+                          </Text>
+                          <VoiceBadge count={item.voiceCount} />
+                        </View>
                         <Text style={styles.roomSub}>
                           {item.title}
                           {item.spectators.length > 0
@@ -276,10 +298,13 @@ export function GamesHubScreen() {
             <View style={styles.room}>
               <Text style={staticStyles.roomEmoji}>{spec?.emoji ?? '🎮'}</Text>
               <View style={{ flex: 1 }}>
-                <Text style={styles.roomTitle}>
-                  {host?.name ? `${host.name}'s ` : ''}
-                  {item.title}
-                </Text>
+                <View style={staticStyles.roomTitleRow}>
+                  <Text style={styles.roomTitle} numberOfLines={1}>
+                    {host?.name ? `${host.name}'s ` : ''}
+                    {item.title}
+                  </Text>
+                  <VoiceBadge count={item.voiceCount} />
+                </View>
                 <Text style={styles.roomSub}>
                   {host?.name ?? 'Someone'} · {item.players.length}/{item.maxPlayers} players
                 </Text>
@@ -404,6 +429,17 @@ const staticStyles = StyleSheet.create({
   cardEmoji: { fontSize: 34 },
   roomEmoji: { fontSize: 26, marginRight: 12 },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#22c55e', marginRight: 10 },
+  roomTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  voiceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(34,197,94,0.15)',
+  },
+  voiceBadgeText: { color: '#22c55e', fontSize: 10, fontWeight: '800' },
   dim: { opacity: 0.5 },
   modalBackdrop: {
     flex: 1,
@@ -467,7 +503,7 @@ function hubStyles(c: ThemeColors) {
       borderWidth: 1,
       borderColor: c.chrome,
     },
-    mineTitle: { color: c.text, fontWeight: '700' as const },
+    mineTitle: { color: c.text, fontWeight: '700' as const, flexShrink: 1 },
     mineSub: { color: c.textMuted, fontSize: 12, marginTop: 2 },
     card: {
       flex: 1,
@@ -495,7 +531,7 @@ function hubStyles(c: ThemeColors) {
       borderColor: c.border,
       marginBottom: 8,
     },
-    roomTitle: { color: c.text, fontWeight: '700' as const },
+    roomTitle: { color: c.text, fontWeight: '700' as const, flexShrink: 1 },
     roomSub: { color: c.textMuted, fontSize: 12, marginTop: 2 },
     joinBtn: { backgroundColor: c.chrome, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
     joinText: { color: c.chromeInk, fontWeight: '800' as const },

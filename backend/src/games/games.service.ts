@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { MiniGameKind } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { MediasoupSfuService } from '../voice/mediasoup-sfu.service';
 import {
   createLudoState,
   currentPlayer,
@@ -265,6 +266,9 @@ export interface RoomView {
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
   deadline: number | null;
+  /** Distinct people in this room's voice right now — 0 outside listRooms()'s
+   * hub view; the per-move broadcast path never pays for the mediasoup check. */
+  voiceCount: number;
 }
 
 export type RoomListener = (
@@ -283,6 +287,8 @@ const LUDO_AUTO_MOVE_MS = 700;
 /** How long a disconnected player keeps their seat before being dropped. */
 const DISCONNECT_GRACE_MS = 45_000;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+/** How often we sweep abandoned / finished rooms past ROOM_TTL. */
+const ROOM_PRUNE_MS = 5 * 60 * 1000;
 /** Road Rash broadcasts at 20Hz, three 60fps frames to a tick. */
 const RACE_TICK_MS = 50;
 const RACE_FRAMES_PER_TICK = 3;
@@ -293,7 +299,7 @@ const RACE_FRAMES_PER_TICK = 3;
  * open rooms in the Games lobby and can join with a tap.
  */
 @Injectable()
-export class GamesService {
+export class GamesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GamesService.name);
   private readonly rooms = new Map<string, Room>();
   /** userId -> roomId (a user is in at most one room at a time). */
@@ -318,8 +324,27 @@ export class GamesService {
     string,
     ReturnType<typeof setInterval>
   >();
+  private pruneTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly prisma?: PrismaService) {}
+  constructor(
+    private readonly prisma?: PrismaService,
+    private readonly mediasoup?: MediasoupSfuService,
+  ) {}
+
+  onModuleInit() {
+    this.pruneTimer = setInterval(() => this.pruneExpiredRooms(), ROOM_PRUNE_MS);
+    this.pruneTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.pruneTimer) {
+      clearInterval(this.pruneTimer);
+      this.pruneTimer = null;
+    }
+    for (const room of [...this.rooms.values()]) this.destroy(room);
+    for (const t of this.disconnectTimers.values()) clearTimeout(t);
+    this.disconnectTimers.clear();
+  }
 
   setListeners(
     onRoom: RoomListener,
@@ -343,7 +368,13 @@ export class GamesService {
           now - r.createdAt < ROOM_TTL_MS,
       )
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map((r) => this.view(r));
+      .map((r) => ({
+        ...this.view(r),
+        // Hub-only: lets a room's tile show a live-voice dot without
+        // joining it. game-access.ts scopes a game room's voice under this
+        // exact `game:${roomId}` key.
+        voiceCount: this.mediasoup?.roomVoiceParticipantCount(`game:${r.id}`) ?? 0,
+      }));
   }
 
   /** Current view of a room by id (undefined if it's gone or already finished). */
@@ -1308,6 +1339,22 @@ export class GamesService {
     });
   }
 
+  /**
+   * Drop rooms past ROOM_TTL (same cutoff listRooms already hides). Without
+   * this, finished / abandoned lobbies stayed in memory forever if nobody
+   * hit leave — and their `game:${id}` voice routers could linger too.
+   */
+  private pruneExpiredRooms() {
+    const now = Date.now();
+    for (const room of [...this.rooms.values()]) {
+      if (now - room.createdAt < ROOM_TTL_MS) continue;
+      this.logger.log(
+        `Pruning expired ${room.game} room ${room.id} (status=${room.status})`,
+      );
+      this.destroy(room);
+    }
+  }
+
   private destroy(room: Room) {
     this.clearTimer(room);
     this.stopRaceLoop(room.id);
@@ -1317,6 +1364,15 @@ export class GamesService {
       if (rid === room.id) this.userRoom.delete(uid);
     for (const [uid, rid] of this.spectatorRoom)
       if (rid === room.id) this.spectatorRoom.delete(uid);
+    // Game voice is keyed `game:${roomId}` — close it so mediasoup routers
+    // don't stay open after the match is gone.
+    try {
+      this.mediasoup?.forceCloseRoom(`game:${room.id}`);
+    } catch (err) {
+      this.logger.warn(
+        `forceCloseRoom(game:${room.id}) failed: ${(err as Error).message}`,
+      );
+    }
     this.onOrg(room.orgId);
   }
 
@@ -1390,6 +1446,7 @@ export class GamesService {
         room.ludo && room.ludo.phase !== 'done'
           ? (this.deadlines.get(room.id) ?? null)
           : null,
+      voiceCount: 0,
     };
   }
 }

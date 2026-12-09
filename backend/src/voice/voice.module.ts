@@ -7,16 +7,11 @@ import { PushNotificationService } from '../common/push-notification.service';
 import { VoiceService } from './voice.service';
 import { VoiceController } from './voice.controller';
 import { VoiceGateway } from './voice.gateway';
-import { MediasoupSfuService } from './mediasoup-sfu.service';
+import { MediasoupModule } from './mediasoup.module';
 
 @Module({
-  imports: [AuthModule, ChatModule, MembershipModule, GamesModule],
-  providers: [
-    VoiceService,
-    VoiceGateway,
-    MediasoupSfuService,
-    PushNotificationService,
-  ],
+  imports: [AuthModule, ChatModule, MembershipModule, GamesModule, MediasoupModule],
+  providers: [VoiceService, VoiceGateway, PushNotificationService],
   controllers: [VoiceController],
 })
 export class VoiceModule {}

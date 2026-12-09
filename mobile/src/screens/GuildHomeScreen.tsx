@@ -107,13 +107,6 @@ export function GuildHomeScreen({ navigation }: Props) {
               onPress: () =>
                 goToSection(navigation, 'GuildHome', { screen: 'Games' }),
             },
-            {
-              key: 'guildVoice',
-              label: 'Voice',
-              icon: 'mic-outline' as const,
-              onPress: () =>
-                goToSection(navigation, 'GuildHome', { screen: 'GuildVoice' }),
-            },
           ],
         },
         streamingDrawerSection(navigation, 'GuildHome', startRecording),

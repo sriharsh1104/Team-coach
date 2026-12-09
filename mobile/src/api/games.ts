@@ -650,6 +650,9 @@ export interface RoomView {
   carrom: CarromPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
+  /** Distinct people currently in this room's voice — only populated on the
+   * hub list (listRooms), 0 elsewhere. */
+  voiceCount: number;
 }
 
 export type RoomEvent = { type: string; payload?: unknown } | null;

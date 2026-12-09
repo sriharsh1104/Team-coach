@@ -3,11 +3,18 @@ import { OrgDetail } from '../api/types';
 
 export type OrgHeaderInfo = { orgCode: string; memberCount: number };
 
-// Module-level cache so every section header doesn't refetch the org —
-// OrgHome's own loads refresh it (see updateOrgHeaderCache call there).
+// Module-level cache so every section header doesn't refetch the org on
+// every mount — OrgHome's own loads refresh it instantly (see
+// updateOrgHeaderCache call there) whenever Home is the mounted screen, but
+// with the floating tab bar someone can sit on Games/Voice/Go Live for the
+// whole session and never re-mount Home — without a TTL below, the first
+// section header to ever mount froze memberCount at whatever it was then,
+// forever, however many people joined after.
 let cached: OrgHeaderInfo | null = null;
+let lastFetchedAt = 0;
 let inflight: Promise<void> | null = null;
 const listeners = new Set<(info: OrgHeaderInfo) => void>();
+const REFRESH_INTERVAL_MS = 20_000;
 
 export function getOrgHeaderCache() {
   return cached;
@@ -30,14 +37,21 @@ export function updateOrgHeaderCache(detail: OrgDetail) {
 /** Logout / account switch — do not show the previous org's code/count. */
 export function clearOrgHeaderCache() {
   cached = null;
+  lastFetchedAt = 0;
   inflight = null;
 }
 
 export function ensureOrgHeaderFetched() {
-  if (cached || inflight) return;
+  if (inflight) return;
+  // Serves the existing cached value immediately either way (nothing here
+  // blocks on the network) — this just decides whether to also kick off a
+  // background refresh, so a long-lived section header still picks up new
+  // joins without needing Home to ever be remounted.
+  if (cached && Date.now() - lastFetchedAt < REFRESH_INTERVAL_MS) return;
   inflight = orgApi
     .getMyOrg()
     .then((detail) => {
+      lastFetchedAt = Date.now();
       updateOrgHeaderCache(detail);
     })
     .catch(() => {

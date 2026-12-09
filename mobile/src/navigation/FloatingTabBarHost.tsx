@@ -1,19 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FloatingMainTabBar } from '../ui/FloatingMainTabBar';
-import { navigationRef } from './navigationRef';
+import { navigationRef, subscribeToFocusedRoute } from './navigationRef';
 import {
   floatingTabActiveForRoute,
-  hideFloatingTabForRoute,
+  showFloatingTabForRoute,
   useFloatingTabChatOpen,
 } from './floatingTabVisibility';
 
 type Home = 'OrgHome' | 'GuildHome';
 
 /**
- * Docks the floating tab bar under the main stack so every screen (Health,
- * Announcements, …) keeps the Chat · Games · Go Live · Call strip visible.
- * Hides while a chat conversation is open, or on immersive routes.
+ * Docks the floating tab bar under the main stack for the Chat · Games ·
+ * Go Live · Call hubs only. Hides while a chat conversation is open, or on
+ * any other section (Profile, Roster, Settings, …).
  */
 export function FloatingTabBarHost({
   home,
@@ -25,8 +25,21 @@ export function FloatingTabBarHost({
   children: React.ReactNode;
 }) {
   const chatOpen = useFloatingTabChatOpen();
-  const hide =
-    chatOpen || hideFloatingTabForRoute(routeName);
+  const [leaf, setLeaf] = useState<string | null>(
+    () => navigationRef.getCurrentRoute()?.name ?? routeName,
+  );
+
+  useEffect(() => {
+    setLeaf(navigationRef.getCurrentRoute()?.name ?? routeName);
+  }, [routeName]);
+
+  useEffect(() => {
+    return subscribeToFocusedRoute((name) => {
+      setLeaf(name ?? null);
+    });
+  }, []);
+
+  const hide = chatOpen || !showFloatingTabForRoute(leaf);
 
   return (
     <View style={styles.root}>
@@ -36,7 +49,7 @@ export function FloatingTabBarHost({
           docked
           navigation={navigationRef as any}
           home={home}
-          active={floatingTabActiveForRoute(routeName)}
+          active={floatingTabActiveForRoute(leaf)}
         />
       ) : null}
     </View>
