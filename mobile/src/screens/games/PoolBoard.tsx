@@ -10,7 +10,10 @@ import {
 import Svg, {
   Circle,
   Defs,
+  G,
   Line,
+  LinearGradient,
+  Path,
   Polygon,
   RadialGradient,
   Rect,
@@ -29,6 +32,7 @@ import {
   poolBallGroup,
   RoomView,
 } from '../../api/games';
+import { aimWithBank, findGhostBall, unitVec } from '../../games/aimGuides';
 import { PieceAnim, playPhysicsFrames } from '../../games/playPhysicsFrames';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
@@ -52,6 +56,7 @@ const TAP_THRESHOLD = 3;
  * at the true corner. Kept at the table's own 2:1 ratio either way. */
 const RAIL_X = 14;
 const RAIL_Y = 7;
+const CUSHION = 2.2;
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedLine = Animated.createAnimatedComponent(Line);
@@ -97,37 +102,62 @@ function Ball({ id, anim }: { id: number; anim: PieceAnim }) {
   return (
     <>
       <AnimatedCircle
-        cx={Animated.add(anim.x, r * 0.22)}
-        cy={Animated.add(anim.y, r * 0.22)}
-        r={r * 0.96}
-        fill="rgba(0,0,0,0.28)"
+        cx={Animated.add(anim.x, r * 0.28)}
+        cy={Animated.add(anim.y, r * 0.32)}
+        r={r * 0.98}
+        fill="rgba(0,0,0,0.35)"
       />
-      <AnimatedCircle cx={anim.x} cy={anim.y} r={r} fill={baseFill} stroke="rgba(0,0,0,0.35)" strokeWidth={0.2} />
+      <AnimatedCircle cx={anim.x} cy={anim.y} r={r} fill={baseFill} stroke="rgba(0,0,0,0.4)" strokeWidth={0.22} />
       {group === 'stripes' && hex ? (
-        <AnimatedLine
-          x1={Animated.subtract(anim.x, r)}
-          x2={Animated.add(anim.x, r)}
-          y1={anim.y}
-          y2={anim.y}
-          stroke={hex}
-          strokeWidth={r * 1.15}
-          strokeLinecap="round"
-        />
+        <>
+          <AnimatedLine
+            x1={Animated.subtract(anim.x, r * 0.92)}
+            x2={Animated.add(anim.x, r * 0.92)}
+            y1={anim.y}
+            y2={anim.y}
+            stroke={hex}
+            strokeWidth={r * 1.05}
+            strokeLinecap="butt"
+          />
+          <AnimatedLine
+            x1={Animated.subtract(anim.x, r * 0.88)}
+            x2={Animated.add(anim.x, r * 0.88)}
+            y1={Animated.subtract(anim.y, r * 0.48)}
+            y2={Animated.subtract(anim.y, r * 0.48)}
+            stroke="rgba(255,255,255,0.35)"
+            strokeWidth={0.2}
+          />
+          <AnimatedLine
+            x1={Animated.subtract(anim.x, r * 0.88)}
+            x2={Animated.add(anim.x, r * 0.88)}
+            y1={Animated.add(anim.y, r * 0.48)}
+            y2={Animated.add(anim.y, r * 0.48)}
+            stroke="rgba(0,0,0,0.25)"
+            strokeWidth={0.2}
+          />
+        </>
       ) : null}
+      {/* Specular highlight — sells the ball as glossy resin. */}
+      <AnimatedCircle
+        cx={Animated.subtract(anim.x, r * 0.32)}
+        cy={Animated.subtract(anim.y, r * 0.38)}
+        r={r * 0.28}
+        fill="rgba(255,255,255,0.45)"
+      />
       {!isCue ? (
         <>
           <AnimatedCircle
             cx={anim.x}
             cy={anim.y}
-            r={r * 0.52}
+            r={r * 0.5}
             fill="#f8fafc"
-            stroke="rgba(0,0,0,0.15)"
-            strokeWidth={0.12}
+            stroke="rgba(0,0,0,0.2)"
+            strokeWidth={0.14}
           />
           <AnimatedText
             x={anim.x}
-            y={Animated.add(anim.y, r * 0.32)}
-            fontSize={r * 1.05}
+            y={Animated.add(anim.y, r * 0.3)}
+            fontSize={r * 1.0}
             fontWeight="bold"
             fill="#1f2937"
             textAnchor="middle"
@@ -135,8 +165,51 @@ function Ball({ id, anim }: { id: number; anim: PieceAnim }) {
             {id}
           </AnimatedText>
         </>
-      ) : null}
+      ) : (
+        <AnimatedCircle
+          cx={Animated.add(anim.x, r * 0.15)}
+          cy={Animated.add(anim.y, r * 0.1)}
+          r={r * 0.18}
+          fill="rgba(96,165,250,0.35)"
+        />
+      )}
     </>
+  );
+}
+
+function Pocket({ x, y, r }: { x: number; y: number; r: number }) {
+  return (
+    <G>
+      {/* Leather rim */}
+      <Circle cx={x} cy={y} r={r + 1.1} fill="#1a120c" stroke="#3f2a1a" strokeWidth={0.45} />
+      <Circle cx={x} cy={y} r={r} fill="url(#pocketFill)" />
+      {/* Net mesh — concentric rings + spokes */}
+      {[0.35, 0.55, 0.75].map((f) => (
+        <Circle
+          key={f}
+          cx={x}
+          cy={y}
+          r={r * f}
+          fill="none"
+          stroke="rgba(120,90,60,0.35)"
+          strokeWidth={0.25}
+        />
+      ))}
+      {[0, 45, 90, 135].map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        return (
+          <Line
+            key={deg}
+            x1={x + Math.cos(rad) * r * 0.2}
+            y1={y + Math.sin(rad) * r * 0.2}
+            x2={x + Math.cos(rad) * r * 0.85}
+            y2={y + Math.sin(rad) * r * 0.85}
+            stroke="rgba(120,90,60,0.3)"
+            strokeWidth={0.22}
+          />
+        );
+      })}
+    </G>
   );
 }
 
@@ -156,12 +229,13 @@ function CueStick({ cue, aim, power }: { cue: { x: number; y: number }; aim: { x
   const py = ux;
 
   const gap = POOL_BALL_RADIUS + 1.5 + power * 9;
-  const length = 34;
-  const tipWidth = 0.35;
-  const buttWidth = 1.2;
+  const length = 38;
+  const tipWidth = 0.32;
+  const buttWidth = 1.35;
 
   const tip = { x: cue.x + ux * gap, y: cue.y + uy * gap };
   const butt = { x: tip.x + ux * length, y: tip.y + uy * length };
+  const wrapStart = { x: tip.x + ux * length * 0.62, y: tip.y + uy * length * 0.62 };
 
   const points = [
     { x: tip.x + px * tipWidth, y: tip.y + py * tipWidth },
@@ -172,47 +246,106 @@ function CueStick({ cue, aim, power }: { cue: { x: number; y: number }; aim: { x
     .map((p) => `${p.x},${p.y}`)
     .join(' ');
 
+  const wrapPts = [
+    { x: wrapStart.x + px * 0.85, y: wrapStart.y + py * 0.85 },
+    { x: wrapStart.x - px * 0.85, y: wrapStart.y - py * 0.85 },
+    { x: butt.x - px * buttWidth, y: butt.y - py * buttWidth },
+    { x: butt.x + px * buttWidth, y: butt.y + py * buttWidth },
+  ]
+    .map((p) => `${p.x},${p.y}`)
+    .join(' ');
+
   return (
     <>
       <Polygon points={points} fill="url(#cueWoodFill)" stroke="rgba(0,0,0,0.45)" strokeWidth={0.15} />
-      <Circle cx={tip.x} cy={tip.y} r={tipWidth * 1.3} fill="#60a5fa" stroke="rgba(0,0,0,0.3)" strokeWidth={0.1} />
+      <Polygon points={wrapPts} fill="#2a2118" opacity={0.85} />
+      <Circle cx={tip.x} cy={tip.y} r={tipWidth * 1.5} fill="#93c5fd" stroke="rgba(0,0,0,0.35)" strokeWidth={0.12} />
+      <Circle cx={tip.x} cy={tip.y} r={tipWidth * 0.7} fill="#e0f2fe" />
     </>
   );
 }
 
 /**
- * Shot trajectory line + arrowhead (colour-coded by power) and a power %
- * label — shows exactly which way the cue ball will fly and how hard,
- * instead of a faint dashed hint.
+ * Shot trajectory with ghost-ball / bank preview — colour-coded by power.
  */
 function AimMarker({
   cue,
   aim,
   power,
+  obstacles,
 }: {
   cue: { x: number; y: number };
   aim: { x: number; y: number };
   power: number;
+  obstacles: { x: number; y: number; r: number }[];
 }) {
   const color = powerColor(power);
-  const trajEnd = { x: cue.x - (aim.x - cue.x) * 1.6, y: cue.y - (aim.y - cue.y) * 1.6 };
-  const tdx = trajEnd.x - cue.x;
-  const tdy = trajEnd.y - cue.y;
-  const tlen = Math.hypot(tdx, tdy) || 1;
-  const tux = tdx / tlen;
-  const tuy = tdy / tlen;
-  const tpx = -tuy;
-  const tpy = tux;
-  const arrowLen = 3;
-  const arrowWidth = 1.5;
-  const apex = { x: trajEnd.x + tux * arrowLen, y: trajEnd.y + tuy * arrowLen };
-  const baseL = { x: trajEnd.x + tpx * arrowWidth, y: trajEnd.y + tpy * arrowWidth };
-  const baseR = { x: trajEnd.x - tpx * arrowWidth, y: trajEnd.y - tpy * arrowWidth };
+  const pull = unitVec(aim.x - cue.x, aim.y - cue.y);
+  // Shot flies opposite the pull-back.
+  const dir = { x: -pull.x, y: -pull.y };
+  const ghost = findGhostBall(cue, dir, obstacles, POOL_BALL_RADIUS);
+  const path = ghost
+    ? [cue, ghost.ghost]
+    : aimWithBank(
+        cue,
+        dir,
+        POOL_TABLE_WIDTH,
+        POOL_TABLE_HEIGHT,
+        POOL_BALL_RADIUS + 0.4,
+        70,
+      );
+
+  const tip = path[path.length - 1];
+  const prev = path[path.length - 2] ?? cue;
+  const tipDir = unitVec(tip.x - prev.x, tip.y - prev.y);
+  const tpx = -tipDir.y;
+  const tpy = tipDir.x;
+  const arrowLen = 2.8;
+  const arrowWidth = 1.4;
+  const apex = { x: tip.x + tipDir.x * arrowLen, y: tip.y + tipDir.y * arrowLen };
+  const baseL = { x: tip.x + tpx * arrowWidth, y: tip.y + tpy * arrowWidth };
+  const baseR = { x: tip.x - tpx * arrowWidth, y: tip.y - tpy * arrowWidth };
 
   return (
     <>
-      <Line x1={cue.x} y1={cue.y} x2={trajEnd.x} y2={trajEnd.y} stroke={color} strokeWidth={0.8} />
+      {path.slice(0, -1).map((p, i) => (
+        <Line
+          key={i}
+          x1={p.x}
+          y1={p.y}
+          x2={path[i + 1].x}
+          y2={path[i + 1].y}
+          stroke={color}
+          strokeWidth={0.75}
+          strokeDasharray={i === 0 ? undefined : '1.4,1.1'}
+          opacity={i === 0 ? 1 : 0.75}
+        />
+      ))}
       <Polygon points={`${apex.x},${apex.y} ${baseL.x},${baseL.y} ${baseR.x},${baseR.y}`} fill={color} />
+      {ghost ? (
+        <>
+          <Circle
+            cx={ghost.ghost.x}
+            cy={ghost.ghost.y}
+            r={POOL_BALL_RADIUS}
+            fill="none"
+            stroke={color}
+            strokeWidth={0.55}
+            strokeDasharray="1.2,1"
+            opacity={0.9}
+          />
+          <Line
+            x1={ghost.ghost.x}
+            y1={ghost.ghost.y}
+            x2={ghost.target.x}
+            y2={ghost.target.y}
+            stroke={color}
+            strokeWidth={0.45}
+            strokeDasharray="1,1.2"
+            opacity={0.7}
+          />
+        </>
+      ) : null}
       <SvgText x={aim.x} y={aim.y - 4} fontSize={4.5} fontWeight="bold" fill={color} textAnchor="middle">
         {Math.round(power * 100)}%
       </SvgText>
@@ -265,6 +398,7 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
   useEffect(() => {
     if (!pool.lastShot || pool.version === lastVersion.current) return;
     lastVersion.current = pool.version;
+    haptic('medium');
     setReplaying(true);
     const cancel = playPhysicsFrames(
       pool.lastShot.frames,
@@ -274,6 +408,7 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
         pool.balls.forEach((b) => animFor(b.id, b.x, b.y).x.setValue(b.x));
         pool.balls.forEach((b) => animFor(b.id, b.x, b.y).y.setValue(b.y));
         setReplaying(false);
+        if (pool.balls.some((b) => b.potted && b.id !== 0)) haptic('success');
       },
     );
     return cancel;
@@ -342,6 +477,7 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
       if (dist < 1) return;
       const power = Math.min(1, dist / MAX_DRAG_UNITS);
       if (power < MIN_POWER) return;
+      haptic('light');
       shoot(Math.atan2(-dy, -dx), power, ps.ballInHand ? cue : undefined);
     },
     onResponderTerminate: () => setAim(null),
@@ -375,6 +511,14 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
   // Every distinct solid colour needs its own radial gradient (defined once,
   // reused by 1–7 and their 9–15 stripe twins alike).
   const uniqueBallHexes = useMemo(() => [...new Set(Object.values(POOL_BALL_HEX))], []);
+
+  const aimObstacles = useMemo(
+    () =>
+      visibleBalls
+        .filter((b) => b.id !== 0)
+        .map((b) => ({ x: b.x, y: b.y, r: POOL_BALL_RADIUS })),
+    [visibleBalls],
+  );
 
   return (
     <View style={styles.root}>
@@ -413,20 +557,26 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
           viewBox={`${-RAIL_X} ${-RAIL_Y} ${POOL_TABLE_WIDTH + 2 * RAIL_X} ${POOL_TABLE_HEIGHT + 2 * RAIL_Y}`}
         >
           <Defs>
-            <RadialGradient id="poolFeltFill" cx="50%" cy="42%" r="75%">
-              <Stop offset="0%" stopColor="#1f9d58" />
-              <Stop offset="65%" stopColor="#15803d" />
-              <Stop offset="100%" stopColor="#0d5c2b" />
+            <RadialGradient id="poolFeltFill" cx="48%" cy="38%" r="78%">
+              <Stop offset="0%" stopColor="#2bb86a" />
+              <Stop offset="45%" stopColor="#178a45" />
+              <Stop offset="100%" stopColor="#0a4d28" />
             </RadialGradient>
-            <RadialGradient id="poolWoodFill" cx="50%" cy="25%" r="85%">
-              <Stop offset="0%" stopColor="#8a5a2f" />
-              <Stop offset="55%" stopColor="#5c3a21" />
-              <Stop offset="100%" stopColor="#2e1c10" />
-            </RadialGradient>
+            <LinearGradient id="poolWoodFill" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor="#9a6436" />
+              <Stop offset="35%" stopColor="#6b3f22" />
+              <Stop offset="70%" stopColor="#4a2a16" />
+              <Stop offset="100%" stopColor="#2a170c" />
+            </LinearGradient>
+            <LinearGradient id="cushionFill" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#0f6b38" />
+              <Stop offset="50%" stopColor="#0a4f2a" />
+              <Stop offset="100%" stopColor="#083d20" />
+            </LinearGradient>
             <RadialGradient id="pocketFill" cx="45%" cy="40%" r="70%">
-              <Stop offset="0%" stopColor="#1a1a1a" />
-              <Stop offset="70%" stopColor="#060606" />
-              <Stop offset="100%" stopColor="#000000" />
+              <Stop offset="0%" stopColor="#222" />
+              <Stop offset="55%" stopColor="#0a0a0a" />
+              <Stop offset="100%" stopColor="#000" />
             </RadialGradient>
             <RadialGradient id="cueBallFill" cx="35%" cy="30%" r="75%">
               <Stop offset="0%" stopColor="#fffef7" />
@@ -439,9 +589,9 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
               <Stop offset="100%" stopColor="#cbd5e1" />
             </RadialGradient>
             <RadialGradient id="cueWoodFill" cx="40%" cy="50%" r="60%" gradientUnits="objectBoundingBox">
-              <Stop offset="0%" stopColor="#c89b6a" />
+              <Stop offset="0%" stopColor="#d4a574" />
               <Stop offset="55%" stopColor="#8b5a2b" />
-              <Stop offset="100%" stopColor="#5a3715" />
+              <Stop offset="100%" stopColor="#4a2e12" />
             </RadialGradient>
             {uniqueBallHexes.map((hex) => (
               <RadialGradient key={hex} id={ballGradId(hex)} cx="35%" cy="30%" r="75%">
@@ -452,6 +602,7 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
             ))}
           </Defs>
 
+          {/* Outer wood apron */}
           <Rect
             x={-RAIL_X}
             y={-RAIL_Y}
@@ -460,27 +611,85 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
             rx={5}
             fill="url(#poolWoodFill)"
           />
-          <Rect x={0} y={0} width={POOL_TABLE_WIDTH} height={POOL_TABLE_HEIGHT} rx={3} fill="url(#poolFeltFill)" />
+          {/* Wood grain streaks */}
+          {[-8, -3, 2, 8, 14, 22, 30, 38, 48, 58, 70, 82, 92].map((y, i) => (
+            <Line
+              key={`grain-${i}`}
+              x1={-RAIL_X + 1}
+              y1={y}
+              x2={POOL_TABLE_WIDTH + RAIL_X - 1}
+              y2={y + (i % 2 === 0 ? 1.2 : -0.8)}
+              stroke="rgba(0,0,0,0.12)"
+              strokeWidth={0.35}
+            />
+          ))}
 
-          {/* Rail diamonds — classic pool-table sighting marks, purely decorative. */}
+          {/* Felt */}
+          <Rect x={0} y={0} width={POOL_TABLE_WIDTH} height={POOL_TABLE_HEIGHT} rx={2.5} fill="url(#poolFeltFill)" />
+          {/* Soft lighting wash */}
+          <EllipseLight />
+
+          {/* Cushion bevels */}
+          <Rect x={0} y={0} width={POOL_TABLE_WIDTH} height={CUSHION} fill="url(#cushionFill)" opacity={0.9} />
+          <Rect
+            x={0}
+            y={POOL_TABLE_HEIGHT - CUSHION}
+            width={POOL_TABLE_WIDTH}
+            height={CUSHION}
+            fill="url(#cushionFill)"
+            opacity={0.9}
+          />
+          <Rect x={0} y={0} width={CUSHION} height={POOL_TABLE_HEIGHT} fill="url(#cushionFill)" opacity={0.9} />
+          <Rect
+            x={POOL_TABLE_WIDTH - CUSHION}
+            y={0}
+            width={CUSHION}
+            height={POOL_TABLE_HEIGHT}
+            fill="url(#cushionFill)"
+            opacity={0.9}
+          />
+          {/* Cushion highlight lip */}
+          <Rect x={CUSHION} y={CUSHION} width={POOL_TABLE_WIDTH - 2 * CUSHION} height={0.35} fill="rgba(255,255,255,0.12)" />
+          <Rect
+            x={CUSHION}
+            y={POOL_TABLE_HEIGHT - CUSHION - 0.35}
+            width={POOL_TABLE_WIDTH - 2 * CUSHION}
+            height={0.35}
+            fill="rgba(0,0,0,0.2)"
+          />
+
+          {/* Kitchen / head string + spots */}
+          <Line
+            x1={POOL_TABLE_WIDTH * 0.25}
+            y1={CUSHION + 0.5}
+            x2={POOL_TABLE_WIDTH * 0.25}
+            y2={POOL_TABLE_HEIGHT - CUSHION - 0.5}
+            stroke="rgba(255,255,255,0.14)"
+            strokeWidth={0.35}
+            strokeDasharray="1.5,1.2"
+          />
+          <Circle cx={POOL_TABLE_WIDTH * 0.25} cy={POOL_TABLE_HEIGHT / 2} r={0.7} fill="rgba(255,255,255,0.35)" />
+          <Circle cx={POOL_TABLE_WIDTH * 0.75} cy={POOL_TABLE_HEIGHT / 2} r={0.7} fill="rgba(255,255,255,0.28)" />
+
+          {/* Rail diamonds — classic pool-table sighting marks. */}
           {[0.17, 0.33, 0.67, 0.83].map((f, i) => (
             <React.Fragment key={`railx-${i}`}>
               <Rect
-                x={POOL_TABLE_WIDTH * f - 0.6}
-                y={-RAIL_Y / 2 - 0.6}
-                width={1.2}
-                height={1.2}
-                fill="#e7d9b8"
-                opacity={0.55}
+                x={POOL_TABLE_WIDTH * f - 0.7}
+                y={-RAIL_Y / 2 - 0.7}
+                width={1.4}
+                height={1.4}
+                fill="#f0e2c4"
+                opacity={0.7}
                 transform={`rotate(45 ${POOL_TABLE_WIDTH * f} ${-RAIL_Y / 2})`}
               />
               <Rect
-                x={POOL_TABLE_WIDTH * f - 0.6}
-                y={POOL_TABLE_HEIGHT + RAIL_Y / 2 - 0.6}
-                width={1.2}
-                height={1.2}
-                fill="#e7d9b8"
-                opacity={0.55}
+                x={POOL_TABLE_WIDTH * f - 0.7}
+                y={POOL_TABLE_HEIGHT + RAIL_Y / 2 - 0.7}
+                width={1.4}
+                height={1.4}
+                fill="#f0e2c4"
+                opacity={0.7}
                 transform={`rotate(45 ${POOL_TABLE_WIDTH * f} ${POOL_TABLE_HEIGHT + RAIL_Y / 2})`}
               />
             </React.Fragment>
@@ -488,42 +697,34 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
           {[0.25, 0.75].map((f, i) => (
             <React.Fragment key={`raily-${i}`}>
               <Rect
-                x={-RAIL_X / 2 - 0.6}
-                y={POOL_TABLE_HEIGHT * f - 0.6}
-                width={1.2}
-                height={1.2}
-                fill="#e7d9b8"
-                opacity={0.55}
+                x={-RAIL_X / 2 - 0.7}
+                y={POOL_TABLE_HEIGHT * f - 0.7}
+                width={1.4}
+                height={1.4}
+                fill="#f0e2c4"
+                opacity={0.7}
                 transform={`rotate(45 ${-RAIL_X / 2} ${POOL_TABLE_HEIGHT * f})`}
               />
               <Rect
-                x={POOL_TABLE_WIDTH + RAIL_X / 2 - 0.6}
-                y={POOL_TABLE_HEIGHT * f - 0.6}
-                width={1.2}
-                height={1.2}
-                fill="#e7d9b8"
-                opacity={0.55}
+                x={POOL_TABLE_WIDTH + RAIL_X / 2 - 0.7}
+                y={POOL_TABLE_HEIGHT * f - 0.7}
+                width={1.4}
+                height={1.4}
+                fill="#f0e2c4"
+                opacity={0.7}
                 transform={`rotate(45 ${POOL_TABLE_WIDTH + RAIL_X / 2} ${POOL_TABLE_HEIGHT * f})`}
               />
             </React.Fragment>
           ))}
 
           {POOL_POCKETS.map((p, i) => (
-            <Circle
-              key={i}
-              cx={p.x}
-              cy={p.y}
-              r={POOL_POCKET_RADIUS}
-              fill="url(#pocketFill)"
-              stroke="rgba(255,255,255,0.12)"
-              strokeWidth={0.4}
-            />
+            <Pocket key={i} x={p.x} y={p.y} r={POOL_POCKET_RADIUS} />
           ))}
           {visibleBalls.map((b) => (
             <Ball key={b.id} id={b.id} anim={animFor(b.id, b.x, b.y)} />
           ))}
           {aim && canPlay && !replaying ? <CueStick cue={cue} aim={aim} power={power} /> : null}
-          {aim ? <AimMarker cue={cue} aim={aim} power={power} /> : null}
+          {aim ? <AimMarker cue={cue} aim={aim} power={power} obstacles={aimObstacles} /> : null}
           {pool.ballInHand && myTurn && !cuePlacement ? (
             <Circle
               cx={cue.x}
@@ -551,6 +752,16 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
       </View>
     </View>
   );
+}
+
+/** Soft overhead lamp wash on the felt — ellipse via stretched circle path. */
+function EllipseLight() {
+  const cx = POOL_TABLE_WIDTH / 2;
+  const cy = POOL_TABLE_HEIGHT / 2;
+  const rx = POOL_TABLE_WIDTH * 0.42;
+  const ry = POOL_TABLE_HEIGHT * 0.38;
+  const d = `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy}`;
+  return <Path d={d} fill="rgba(255,255,255,0.06)" />;
 }
 
 /** Green → amber → red as the pull-back nears full power, like a real power meter. */
@@ -590,8 +801,10 @@ function boardStyles(c: ThemeColors) {
     tableWrap: {
       width: '100%' as const,
       aspectRatio: 2,
-      borderRadius: 8,
+      borderRadius: 10,
       overflow: 'hidden' as const,
+      borderWidth: 1,
+      borderColor: 'rgba(0,0,0,0.35)',
     },
     dimOverlay: {
       position: 'absolute' as const,
