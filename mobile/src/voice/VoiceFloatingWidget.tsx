@@ -335,9 +335,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#000',
   },
+  // RTCView's underlying native surface needs a concrete pixel size to scale
+  // the stream to "cover" — a percentage width/height here left it at the
+  // stream's own intrinsic size instead, leaving dark bars around a small
+  // video inside the box rather than filling it.
   pipVideo: {
-    width: '100%',
-    height: '100%',
+    width: PIP_W,
+    height: PIP_H,
   },
   pipVideoPlaceholder: {
     alignItems: 'center',

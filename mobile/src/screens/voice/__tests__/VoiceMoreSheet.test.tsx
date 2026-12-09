@@ -31,29 +31,29 @@ describe('VoiceMoreSheet', () => {
     expect(screen.queryByLabelText(/Deafen|Hear Others Again/)).toBeNull();
   });
 
-  it('offers Flip Camera only while the camera is on', () => {
-    const onSwitchCamera = jest.fn();
+  it('offers Switch to Video / Turn Off Video, and never a Flip Camera option', () => {
+    const onToggleCamera = jest.fn();
     const { rerender } = render(
       <VoiceMoreSheet
         {...baseProps}
         allowVideoSwitch
         isCameraOn={false}
-        onToggleCamera={jest.fn()}
-        onSwitchCamera={onSwitchCamera}
+        onToggleCamera={onToggleCamera}
       />,
     );
     expect(screen.queryByLabelText('Flip Camera')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Switch to Video'));
+    expect(onToggleCamera).toHaveBeenCalled();
 
     rerender(
       <VoiceMoreSheet
         {...baseProps}
         allowVideoSwitch
         isCameraOn
-        onToggleCamera={jest.fn()}
-        onSwitchCamera={onSwitchCamera}
+        onToggleCamera={onToggleCamera}
       />,
     );
-    fireEvent.press(screen.getByLabelText('Flip Camera'));
-    expect(onSwitchCamera).toHaveBeenCalled();
+    expect(screen.getByLabelText('Turn Off Video')).toBeTruthy();
+    expect(screen.queryByLabelText('Flip Camera')).toBeNull();
   });
 });

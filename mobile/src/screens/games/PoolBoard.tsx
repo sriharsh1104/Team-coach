@@ -48,6 +48,9 @@ type Props = {
   busy: boolean;
   onShoot: (angle: number, power: number, cueBallPos?: { x: number; y: number }) => void;
   onPowder?: (x: number, y: number) => void;
+  /** Lets the parent ScrollView disable scrolling for the drag's duration —
+   * see the same prop on CarromBoard for why. */
+  onDragActiveChange?: (active: boolean) => void;
 };
 
 /** Table units you pull back for full power — past this, power just caps at 1. */
@@ -365,7 +368,7 @@ function AimMarker({
  * server already decided, and this screen just plays it back. When it's
  * ball in hand, a tap spots the cue ball before the next pull-back aims it.
  */
-export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
+export function PoolBoard({ room, meId, busy, onShoot, onPowder, onDragActiveChange }: Props) {
   const styles = useThemedStyles(boardStyles);
   const pool = room.pool as PoolPublicState;
   const powderLeft = pool.powderLeft?.[meId] ?? 0;
@@ -399,8 +402,8 @@ export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
   const myTurn = pool.phase !== 'done' && pool.playerIds[pool.turnIndex] === meId;
   const canPlay = myTurn && !busy;
 
-  const latest = useRef({ canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder });
-  latest.current = { canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder };
+  const latest = useRef({ canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder, onDragActiveChange });
+  latest.current = { canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder, onDragActiveChange };
 
   useEffect(() => {
     if (!pool.ballInHand) setCuePlacement(null);
@@ -482,6 +485,7 @@ export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
       const start = dragStart.current;
       if (start && !dragged.current && Math.hypot(p.x - start.x, p.y - start.y) > TAP_THRESHOLD) {
         dragged.current = true;
+        latest.current.onDragActiveChange?.(true);
       }
       if (dragged.current) setAim(p);
     },
@@ -490,6 +494,7 @@ export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
       const { pool: ps, onShoot: shoot, onPowder: dust, placingPowder: placing } =
         latest.current;
       setAim(null);
+      latest.current.onDragActiveChange?.(false);
       if (placing) {
         const x = Math.min(
           POOL_TABLE_WIDTH - POOL_BALL_RADIUS,
@@ -523,7 +528,10 @@ export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
       haptic('light');
       shoot(Math.atan2(-dy, -dx), power, ps.ballInHand ? cue : undefined);
     },
-    onResponderTerminate: () => setAim(null),
+    onResponderTerminate: () => {
+      setAim(null);
+      latest.current.onDragActiveChange?.(false);
+    },
   };
 
   const onLayout = (e: LayoutChangeEvent) => setTableWidth(e.nativeEvent.layout.width);

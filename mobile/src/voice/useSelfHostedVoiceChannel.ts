@@ -1163,6 +1163,43 @@ export function useSelfHostedVoiceChannel(
         emitAsync(socket, 'setHandRaised', { raised: true }).catch(() => {});
       }
 
+      // `leave()` (or a newer `join()`) can land anywhere in the long async
+      // chain above — mic permission, socket connect, transport negotiation
+      // are each a real round trip. It resets sessionWantedRef/socketRef
+      // immediately, but this call was already past that point and would
+      // otherwise carry on to set `connected` regardless, silently undoing
+      // an explicit Leave (or colliding with the newer session) once it
+      // finally finishes. Tear down what this stale attempt just built
+      // instead of committing it.
+      if (!sessionWantedRef.current || socketRef.current !== socket) {
+        try {
+          producer.close();
+        } catch {
+          /* already closed */
+        }
+        try {
+          sendTransport.close();
+        } catch {
+          /* already closed */
+        }
+        try {
+          recvTransport.close();
+        } catch {
+          /* already closed */
+        }
+        try {
+          socket.disconnect();
+        } catch {
+          /* already disconnected */
+        }
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+
       const wasReconnecting = reconnectStartedAtRef.current !== null;
       rejoinAttemptsRef.current = 0;
       reconnectStartedAtRef.current = null;
@@ -1762,6 +1799,7 @@ export function useSelfHostedVoiceChannel(
       localCamera,
       remoteCamera,
       cameraShares,
+      cameraShare: selectedCamera,
       selectCamera,
       isUplinkWeak,
       musicShare: null,
@@ -1811,6 +1849,7 @@ export function useSelfHostedVoiceChannel(
       localCamera,
       remoteCamera,
       cameraShares,
+      selectedCamera,
       selectCamera,
       isUplinkWeak,
       join,

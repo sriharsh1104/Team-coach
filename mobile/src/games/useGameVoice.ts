@@ -46,6 +46,21 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
     !isThisRoom &&
     (controller.status === 'connected' || controller.status === 'connecting');
 
+  // Set when the player taps Leave mid-match. Without this, auto-join kept
+  // pulling them straight back in on the next re-render (any room update —
+  // and a live match gets one on every move — re-runs these effects), so
+  // Leave never actually stuck until the match ended. Cleared the moment a
+  // fresh live match starts, so the next one still auto-joins as normal.
+  const manuallyLeftRef = useRef(false);
+  const wasLiveRef = useRef(live);
+  const prevRoomIdRef = useRef(roomId);
+  useEffect(() => {
+    const roomChanged = roomId !== prevRoomIdRef.current;
+    if (roomChanged || (live && !wasLiveRef.current)) manuallyLeftRef.current = false;
+    wasLiveRef.current = live;
+    prevRoomIdRef.current = roomId;
+  }, [live, roomId]);
+
   const latest = useRef({ roomId, isThisRoom, activate, live });
   latest.current = { roomId, isThisRoom, activate, live };
 
@@ -58,15 +73,16 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
     act({ mode: 'self', token, room: 'game', gameRoomId: id });
   }, []);
 
-  // Auto-join only during a live match (playing or watching) — never lobby.
+  // Auto-join only during a live match (playing or watching) — never lobby,
+  // and never right after the player chose to leave this same match.
   useEffect(() => {
-    if (!roomId || !autoJoinReady || !autoJoin || !live) return;
+    if (!roomId || !autoJoinReady || !autoJoin || !live || manuallyLeftRef.current) return;
     void ensureActivated();
   }, [roomId, autoJoinReady, autoJoin, live, ensureActivated]);
 
   useEffect(() => {
     if (!live || !isThisRoom || !controller || controller.status !== 'idle') return;
-    if (!autoJoin) return;
+    if (!autoJoin || manuallyLeftRef.current) return;
     void controller.join();
   }, [live, isThisRoom, controller, autoJoin]);
 
@@ -94,6 +110,8 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
 
   const join = useCallback(async () => {
     if (!latest.current.live) return;
+    // An explicit Join always wins over a previous Leave in this same match.
+    manuallyLeftRef.current = false;
     await ensureActivated();
     // The effect above joins once the holder mounts and goes idle; if it's
     // already mounted and idle right now, nudge it immediately too.
@@ -103,6 +121,7 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
   }, [ensureActivated, controller, isThisRoom]);
 
   const leave = useCallback(() => {
+    manuallyLeftRef.current = true;
     if (isThisRoom) deactivate();
   }, [isThisRoom, deactivate]);
 

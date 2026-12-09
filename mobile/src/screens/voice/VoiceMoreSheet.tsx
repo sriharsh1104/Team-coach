@@ -15,7 +15,7 @@ type Row = {
 /**
  * In-call ⋮ menu — screen share, music share and deafen live here so the
  * bottom bar stays to mic / speaker / leave. Direct 1-on-1 also gets Switch
- * to Video, and a camera already on gets Flip Camera alongside it.
+ * to Video.
  */
 export function VoiceMoreSheet({
   visible,
@@ -28,7 +28,6 @@ export function VoiceMoreSheet({
   allowVideoSwitch = false,
   isCameraOn = false,
   onToggleCamera,
-  onSwitchCamera,
   isDeafened = false,
   onToggleDeafen,
 }: {
@@ -45,8 +44,6 @@ export function VoiceMoreSheet({
   allowVideoSwitch?: boolean;
   isCameraOn?: boolean;
   onToggleCamera?: () => void;
-  /** Flip between front/back camera — only offered while the camera is on. */
-  onSwitchCamera?: () => void;
   isDeafened?: boolean;
   onToggleDeafen?: () => void;
 }) {
@@ -65,18 +62,6 @@ export function VoiceMoreSheet({
         onToggleCamera();
       },
     });
-    if (isCameraOn && onSwitchCamera) {
-      rows.push({
-        key: 'flipCamera',
-        label: 'Flip Camera',
-        icon: 'camera-reverse-outline',
-        onPress: () => {
-          haptic('light');
-          onClose();
-          onSwitchCamera();
-        },
-      });
-    }
   }
   rows.push(
     {

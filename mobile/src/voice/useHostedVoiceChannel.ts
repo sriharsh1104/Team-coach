@@ -1301,6 +1301,9 @@ export function useHostedVoiceChannel(
       isCameraOn,
       localCamera,
       remoteCamera,
+      // No picker on Direct/hosted — a 1-on-1 call only ever has the one
+      // other camera, so the big viewer just prefers it over your own.
+      cameraShare: remoteCamera ?? localCamera,
       musicShare,
       join,
       leave,

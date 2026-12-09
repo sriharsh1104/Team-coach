@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   ChessColor,
@@ -8,6 +8,7 @@ import {
   chessIndexToSquare,
   chessSquareToIndex,
 } from '../../api/games';
+import { ChessBoardTheme, DEFAULT_CHESS_BOARD_THEME } from '../chessBoardThemes';
 
 /**
  * 3D chess board.
@@ -34,9 +35,6 @@ export const CHESS_CAMERA = {
 
 /** One board square, in world units. */
 const SQ = 1;
-const LIGHT_SQUARE = '#eadbba';
-const DARK_SQUARE = '#6f5138';
-const FRAME = '#2f2017';
 const WHITE_PIECE = '#efe4cc';
 const BLACK_PIECE = '#33241c';
 const SELECT = '#f5c451';
@@ -322,6 +320,34 @@ function PieceDetail({
   }
 }
 
+/**
+ * `CHESS_CAMERA.fov` is a *vertical* FOV, so on a portrait-shaped canvas
+ * (narrower than tall — the normal case for this screen) the *horizontal*
+ * FOV it implies is smaller still, and the board's left/right edges run
+ * past the frustum before the near/far ones do: the board reads as cropped
+ * down one side. This keeps the horizontal FOV wide enough to hold the
+ * whole 9.1-unit board (worked out from the camera's fixed position/target
+ * in squareToWorld's coordinate space, plus a margin) and derives whatever
+ * vertical FOV that needs for the canvas's actual aspect ratio, so the full
+ * board stays in frame regardless of portrait vs. landscape.
+ */
+const MIN_HALF_HFOV_RAD = Math.atan(4.55 / 8.377) * 1.15;
+const FIT_FOV_DEG_RANGE: [number, number] = [36, 70];
+
+function FitChessCamera() {
+  const { camera, size } = useThree();
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const aspect = size.width / (size.height || 1) || 1;
+    const vFovRad = 2 * Math.atan(Math.tan(MIN_HALF_HFOV_RAD) / aspect);
+    const vFovDeg = THREE.MathUtils.radToDeg(vFovRad);
+    camera.fov = Math.min(FIT_FOV_DEG_RANGE[1], Math.max(FIT_FOV_DEG_RANGE[0], vFovDeg));
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height]);
+  return null;
+}
+
 const Highlight = React.memo(function Highlight({
   position,
   color,
@@ -346,6 +372,7 @@ export function ChessScene3D({
   targets,
   lastMove,
   onSquarePress,
+  theme = DEFAULT_CHESS_BOARD_THEME,
 }: {
   board: (ChessPiece | null)[];
   /** True when the viewer plays Black, so their side faces the camera. */
@@ -356,6 +383,8 @@ export function ChessScene3D({
   lastMove: { from: string; to: string } | null;
   /** Tapping a square (or the piece standing on it) resolves to this. */
   onSquarePress?: (square: string) => void;
+  /** Board skin — defaults to the original wood tones. */
+  theme?: ChessBoardTheme;
 }) {
   const squares = useMemo(() => {
     const out: {
@@ -416,6 +445,7 @@ export function ChessScene3D({
 
   return (
     <>
+      <FitChessCamera />
       <ambientLight intensity={0.62} />
       {/* The key light casts: without a shadow the pieces look pasted onto
           the squares rather than standing on them. */}
@@ -448,7 +478,7 @@ export function ChessScene3D({
           the board "breaking up". */}
       <mesh position={[0, -0.132, 0]} receiveShadow>
         <boxGeometry args={[9.1, 0.26, 9.1]} />
-        <meshStandardMaterial color={FRAME} roughness={0.55} metalness={0.08} />
+        <meshStandardMaterial color={theme.frame3d} roughness={0.55} metalness={0.08} />
       </mesh>
 
       {squares.map((square) => (
@@ -460,7 +490,7 @@ export function ChessScene3D({
         >
           <planeGeometry args={[SQ, SQ]} />
           <meshStandardMaterial
-            color={square.light ? LIGHT_SQUARE : DARK_SQUARE}
+            color={square.light ? theme.squareLight3d : theme.squareDark3d}
             roughness={0.7}
           />
         </mesh>

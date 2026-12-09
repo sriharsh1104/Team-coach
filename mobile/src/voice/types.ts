@@ -95,6 +95,14 @@ export interface VoiceChannelController {
   remoteCamera: VoiceScreenShare | null;
   /** All active cameras in the room (mediasoup multi-cam). */
   cameraShares?: VoiceScreenShare[];
+  /**
+   * Currently selected camera for the big single-camera viewer — symmetric
+   * with `screenShare` (can resolve to your own camera or anyone else's,
+   * unlike `remoteCamera` which only ever picks a peer's). Falls back to
+   * `remoteCamera ?? localCamera` on hosted/Direct voice, which has no
+   * picker since a 1-on-1 call only ever has the one other camera to show.
+   */
+  cameraShare?: VoiceScreenShare | null;
   /** Pick whose camera to watch when several are on. */
   selectCamera?: (shareId: string) => void;
   /**

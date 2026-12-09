@@ -21,7 +21,6 @@ import {
   Platform,
   Modal,
   StatusBar,
-  useWindowDimensions,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -301,25 +300,18 @@ function ScreenShareViewer({
 }
 
 /**
- * How many tiles per row for a given participant count — matches the WhatsApp
- * group-call grid: 1 fills the frame, 2 stack, 3+ wrap into rows where an
- * incomplete last row stretches evenly to fill the width.
+ * One big focused camera view — same pattern as ScreenShareViewer — plus a
+ * picker chip row when more than one person is on camera, so you watch
+ * whichever single person you choose instead of an equal-tile grid. Works
+ * for 1-on-1 Direct (LiveKit) and mediasoup team/guild multi-cam.
+ *
+ * The focused camera is `voice.cameraShare`, which the hook already keeps
+ * pointed at a live share — the moment the person you're watching turns
+ * their camera off, their producer closes, `cameraShares` drops them and
+ * `cameraShare` falls back to someone else (or clears) on its own, so this
+ * component never needs to notice a stopped camera itself.
  */
-function cameraGridColumns(count: number): number {
-  if (count <= 1) return 1;
-  if (count === 2) return 1;
-  if (count <= 4) return 2;
-  if (count <= 9) return 3;
-  return 4;
-}
-
-/**
- * Video grid: every active camera gets its own tile, sized and reflowed by
- * how many people are on camera right now — adds/removes tiles live as people
- * join or leave. Works for 1-on-1 Direct (LiveKit) and mediasoup team/guild
- * multi-cam.
- */
-function CameraStage({ voice }: { voice: VoiceChannelController }) {
+function CameraViewer({ voice }: { voice: VoiceChannelController }) {
   const shares = useMemo(() => {
     if (voice.cameraShares?.length) return voice.cameraShares;
     return [
@@ -327,65 +319,76 @@ function CameraStage({ voice }: { voice: VoiceChannelController }) {
       ...(voice.localCamera ? [voice.localCamera] : []),
     ];
   }, [voice.cameraShares, voice.remoteCamera, voice.localCamera]);
+  const cam = voice.cameraShare ?? voice.remoteCamera ?? voice.localCamera ?? null;
   const VideoView = useMemo(() => loadVideoView(), []);
   const RtcView = useMemo(() => loadRtcView(), []);
-  const { height: windowHeight } = useWindowDimensions();
 
-  if (shares.length === 0) return null;
+  if (!cam) return null;
 
-  const renderTrack = (
-    track: (typeof shares)[number],
-    style: object,
-    mirror?: boolean,
-  ) => {
-    if (RtcView && track.streamURL) {
-      return (
-        <RtcView
-          streamURL={track.streamURL}
-          style={style}
-          objectFit="cover"
-          mirror={!!mirror}
-        />
-      );
-    }
-    if (VideoView && track.videoTrack) {
-      return (
-        <VideoView
-          videoTrack={track.videoTrack}
-          style={style}
-          objectFit="cover"
-          mirror={mirror}
-        />
-      );
-    }
-    return (
-      <View style={[style, styles.camPlaceholder]}>
+  const videoNode =
+    RtcView && cam.streamURL ? (
+      <RtcView
+        streamURL={cam.streamURL}
+        style={styles.camVideo}
+        objectFit="cover"
+        mirror={cam.isLocal}
+      />
+    ) : VideoView && cam.videoTrack ? (
+      <VideoView
+        videoTrack={cam.videoTrack}
+        style={styles.camVideo}
+        objectFit="cover"
+        mirror={cam.isLocal}
+      />
+    ) : (
+      <View style={[styles.camVideo, styles.camPlaceholder]}>
         <Text style={styles.sharePlaceholderText}>
-          {track.isLocal ? 'Starting your camera…' : 'Waiting for video…'}
+          {cam.isLocal ? 'Starting your camera…' : 'Waiting for video…'}
         </Text>
       </View>
     );
-  };
 
-  const columns = cameraGridColumns(shares.length);
-  const rows: (typeof shares)[] = [];
-  for (let i = 0; i < shares.length; i += columns) {
-    rows.push(shares.slice(i, i + columns));
-  }
-  // Grows with the number of rows so each tile stays usable, capped so the
-  // grid never crowds out the rest of the call controls.
-  const stageHeight = Math.min(windowHeight * 0.62, 150 + rows.length * 150);
+  const picker =
+    shares.length > 1 ? (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sharePickerRow}
+      >
+        {shares.map((s) => {
+          const id = s.shareId ?? s.participantId;
+          const active = (cam.shareId ?? cam.participantId) === id;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => voice.selectCamera?.(id)}
+              style={[styles.sharePickerChip, active && styles.sharePickerChipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={s.isLocal ? 'Your camera' : `${s.participantName}'s camera`}
+            >
+              <Text
+                style={[
+                  styles.sharePickerChipText,
+                  active && styles.sharePickerChipTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {s.isLocal ? 'You' : s.participantName}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    ) : null;
 
   return (
     <View style={styles.camBox}>
       <View style={styles.camHeader}>
         <AppIcon name="videocam-outline" size={14} color="#22c55e" />
         <Text style={styles.shareHeaderText} numberOfLines={1}>
-          {shares.length === 1
-            ? shares[0].isLocal
-              ? 'Your camera'
-              : shares[0].participantName
-            : `${shares.length} on camera`}
+          {cam.isLocal ? 'Your camera' : `${cam.participantName}'s camera`}
+          {shares.length > 1 ? ` · ${shares.length} on camera` : ''}
         </Text>
         {voice.isCameraOn ? (
           <Pressable
@@ -397,25 +400,8 @@ function CameraStage({ voice }: { voice: VoiceChannelController }) {
           </Pressable>
         ) : null}
       </View>
-      <View style={[styles.camGrid, { height: stageHeight }]}>
-        {rows.map((row, rowIndex) => (
-          <View key={rowIndex} style={styles.camGridRow}>
-            {row.map((track) => {
-              const id = track.shareId ?? track.participantId;
-              return (
-                <View key={id} style={styles.camGridTile}>
-                  {renderTrack(track, StyleSheet.absoluteFillObject, track.isLocal)}
-                  <View style={styles.camTileLabel} pointerEvents="none">
-                    <Text style={styles.camTileLabelText} numberOfLines={1}>
-                      {track.isLocal ? 'You' : track.participantName}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        ))}
-      </View>
+      {picker}
+      {videoNode}
     </View>
   );
 }
@@ -1056,7 +1042,7 @@ function VoiceChannelBody({
                     </View>
                   )}
                   <ScreenShareViewer voice={voice} />
-                  {showCameraStage ? <CameraStage voice={voice} /> : null}
+                  {showCameraStage ? <CameraViewer voice={voice} /> : null}
 
                   {voice.musicShare ? (
                     <View style={themed.musicBar}>
@@ -1360,7 +1346,6 @@ function VoiceChannelBody({
               allowVideoSwitch={allowVideo}
               isCameraOn={voice.isCameraOn}
               onToggleCamera={voice.toggleCamera}
-              onSwitchCamera={voice.switchCamera}
               isDeafened={voice.isDeafened}
               onToggleDeafen={voice.toggleDeafen}
               onMusicPress={() => {
@@ -1798,37 +1783,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     backgroundColor: 'rgba(168,176,255,0.12)',
   },
-  camGrid: {
+  // Portrait-ish — a face camera, unlike the 16:9 screen-share video below.
+  camVideo: {
     width: '100%',
+    aspectRatio: 3 / 4,
     backgroundColor: '#000',
-    flexDirection: 'column',
-  },
-  camGridRow: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  camGridTile: {
-    flex: 1,
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: '#111',
-    borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.08)',
-  },
-  camTileLabel: {
-    position: 'absolute',
-    left: 6,
-    bottom: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    maxWidth: '70%',
-  },
-  camTileLabelText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '600',
   },
   camPlaceholder: {
     alignItems: 'center',

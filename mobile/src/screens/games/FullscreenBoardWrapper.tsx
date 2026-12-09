@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, StatusBar, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Modal, Pressable, StatusBar, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { AppIcon } from '../../ui/AppIcon';
 import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
@@ -22,6 +23,26 @@ export function FullscreenBoardWrapper({ children }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useThemedStyles(wrapperStyles);
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  // The board fills 100% of whatever box it's given and keeps its own fixed
+  // aspect ratio — in landscape that box is much wider than it is tall, so
+  // handing it the full window width would make a square board (Carrom)
+  // taller than the screen. Capping the box to the shorter window dimension
+  // keeps every board's full aspect ratio on screen either way.
+  const boardBoxSize = Math.min(winWidth, winHeight) - 32;
+
+  // The app is locked to portrait (app.config.ts) so a board always gets more
+  // width lying flat — the Modal's own supportedOrientations already lets it
+  // rotate, but nothing was actually asking the OS to rotate it. Restores
+  // portrait on exit (including an unmount mid-fullscreen) so the rest of
+  // the app isn't left stuck in landscape.
+  useEffect(() => {
+    if (!fullscreen) return;
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+    return () => {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+    };
+  }, [fullscreen]);
 
   if (fullscreen) {
     return (
@@ -33,7 +54,9 @@ export function FullscreenBoardWrapper({ children }: Props) {
       >
         <StatusBar hidden />
         <View style={[styles.fullRoot, { paddingTop: insets.top }]}>
-          <View style={styles.fullBody}>{children}</View>
+          <View style={styles.fullBody}>
+            <View style={{ width: boardBoxSize }}>{children}</View>
+          </View>
           <Pressable
             style={[styles.exitBtn, { paddingBottom: Math.max(insets.bottom, 12) }]}
             onPress={() => setFullscreen(false)}
@@ -81,7 +104,7 @@ function wrapperStyles(c: ThemeColors) {
     },
     expandText: { color: c.link, fontSize: 12, fontWeight: '700' as const },
     fullRoot: { flex: 1, backgroundColor: '#000' },
-    fullBody: { flex: 1, justifyContent: 'center' as const },
+    fullBody: { flex: 1, justifyContent: 'center' as const, alignItems: 'center' as const },
     exitBtn: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,

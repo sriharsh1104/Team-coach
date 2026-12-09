@@ -49,6 +49,11 @@ type Props = {
   busy: boolean;
   onStrike: (angle: number, power: number) => void;
   onPowder?: (x: number, y: number) => void;
+  /** Lets the parent ScrollView disable scrolling for the drag's duration —
+   * a pull-back toward the bottom baseline is often nearly vertical, the same
+   * direction the ScrollView scrolls in, so it can otherwise steal the
+   * gesture mid-drag even though the board already claimed the responder. */
+  onDragActiveChange?: (active: boolean) => void;
 };
 
 const MAX_DRAG_UNITS = 55;
@@ -382,7 +387,7 @@ function AimMarker({
  * coin for a point; pot the queen and cover it with a coin on your very
  * next stroke for a bonus.
  */
-export function CarromBoard({ room, meId, busy, onStrike, onPowder }: Props) {
+export function CarromBoard({ room, meId, busy, onStrike, onPowder, onDragActiveChange }: Props) {
   const styles = useThemedStyles(boardStyles);
   const carrom = room.carrom as CarromPublicState;
   const powderLeft = carrom.powderLeft?.[meId] ?? 0;
@@ -418,8 +423,8 @@ export function CarromBoard({ room, meId, busy, onStrike, onPowder }: Props) {
   const myTurn = carrom.phase !== 'done' && carrom.playerIds[carrom.turnIndex] === meId;
   const canPlay = myTurn && !busy;
 
-  const latest = useRef({ canPlay, carrom, onStrike, onPowder, placingPowder });
-  latest.current = { canPlay, carrom, onStrike, onPowder, placingPowder };
+  const latest = useRef({ canPlay, carrom, onStrike, onPowder, placingPowder, onDragActiveChange });
+  latest.current = { canPlay, carrom, onStrike, onPowder, placingPowder, onDragActiveChange };
 
   // One Animated.Value pair per piece, lazily created and reused for its
   // whole lifetime — the replay below writes straight into these, so a
@@ -497,12 +502,14 @@ export function CarromBoard({ room, meId, busy, onStrike, onPowder }: Props) {
       const start = dragStart.current;
       if (start && !dragged.current && Math.hypot(p.x - start.x, p.y - start.y) > TAP_THRESHOLD) {
         dragged.current = true;
+        latest.current.onDragActiveChange?.(true);
       }
       if (dragged.current) setAim(p);
     },
     onResponderRelease: (e: GestureResponderEvent) => {
       const p = toBoardUnits(e.nativeEvent.locationX, e.nativeEvent.locationY);
       setAim(null);
+      latest.current.onDragActiveChange?.(false);
       if (latest.current.placingPowder) {
         const x = Math.min(
           CARROM_BOARD_SIZE - CARROM_COIN_RADIUS,
@@ -527,7 +534,10 @@ export function CarromBoard({ room, meId, busy, onStrike, onPowder }: Props) {
       haptic('light');
       latest.current.onStrike(Math.atan2(-dy, -dx), power);
     },
-    onResponderTerminate: () => setAim(null),
+    onResponderTerminate: () => {
+      setAim(null);
+      latest.current.onDragActiveChange?.(false);
+    },
   };
 
   const onLayout = (e: LayoutChangeEvent) => setBoardWidth(e.nativeEvent.layout.width);

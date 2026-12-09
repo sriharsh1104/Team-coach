@@ -82,6 +82,12 @@ export function GameRoomScreen() {
   const [mode, setMode] = useState<'2d' | '3d'>(() =>
     prefer3DByDefault() ? '3d' : '2d',
   );
+  // A pull-back drag on Pool/Carrom is often mostly vertical (the striker
+  // sits near the bottom of a square board) — the same direction the
+  // ScrollView scrolls in, so its native pan recognizer can still steal the
+  // gesture mid-drag even though the board's responder already claimed it.
+  // Disabling scroll for the drag's duration removes that competition.
+  const [boardDragActive, setBoardDragActive] = useState(false);
   const meId = user?.id ?? '';
 
   const { floaters, show: showReaction } = useGameReactions();
@@ -240,9 +246,20 @@ export function GameRoomScreen() {
     return (
       <Screen>
         <View style={staticStyles.center}>
-          <Text style={styles.error}>{error}</Text>
-          <Pressable style={styles.secondaryBtn} onPress={() => navigation.goBack()}>
-            <Text style={styles.secondaryText}>Back to Games</Text>
+          <View style={styles.errorIconWrap}>
+            <AppIcon name="flag-outline" size={26} color={colors.danger} />
+          </View>
+          <Text style={styles.errorTitle}>{error}</Text>
+          <Text style={styles.errorSub}>
+            This match may have ended, or the invite link is no longer valid.
+          </Text>
+          <Pressable
+            style={[styles.primaryBtn, styles.errorBtn]}
+            onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Games"
+          >
+            <Text style={styles.primaryText}>Back to Games</Text>
           </Pressable>
         </View>
       </Screen>
@@ -559,7 +576,10 @@ export function GameRoomScreen() {
       <Screen>
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 24 }}
+          scrollEnabled={!boardDragActive}
+        >
           <FullscreenBoardWrapper>
             <PoolBoard
               room={room}
@@ -569,6 +589,7 @@ export function GameRoomScreen() {
                 void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
               }
               onPowder={(x, y) => void act(() => games.poolPowder(room.id, x, y))}
+              onDragActiveChange={setBoardDragActive}
             />
           </FullscreenBoardWrapper>
           <ReactionBar
@@ -586,7 +607,10 @@ export function GameRoomScreen() {
       <Screen>
         {header}
         <GameVoiceBar roomId={room.id} status={room.status} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 24 }}
+          scrollEnabled={!boardDragActive}
+        >
           <FullscreenBoardWrapper>
             <CarromBoard
               room={room}
@@ -596,6 +620,7 @@ export function GameRoomScreen() {
                 void act(() => games.carromStrike(room.id, angle, power))
               }
               onPowder={(x, y) => void act(() => games.carromPowder(room.id, x, y))}
+              onDragActiveChange={setBoardDragActive}
             />
           </FullscreenBoardWrapper>
           <ReactionBar
@@ -855,7 +880,20 @@ function roomStyles(c: ThemeColors) {
     modeText: { color: c.link, fontWeight: '800' as const, fontSize: 12 },
     leaveBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: c.border },
     leaveText: { color: c.danger, fontWeight: '700' as const },
-    error: { color: c.danger, textAlign: 'center' as const },
+    errorIconWrap: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      backgroundColor: 'rgba(239,68,68,0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(239,68,68,0.3)',
+      marginBottom: 4,
+    },
+    errorTitle: { color: c.text, fontSize: 18, fontWeight: '800' as const, textAlign: 'center' as const },
+    errorSub: { color: c.textMuted, fontSize: 13, textAlign: 'center' as const, lineHeight: 18 },
+    errorBtn: { paddingHorizontal: 28 },
     section: { color: c.textMuted, fontSize: 11, fontWeight: '800' as const, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginTop: 18, marginBottom: 8 },
     playerRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, paddingVertical: 8 },
     avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.chrome, alignItems: 'center' as const, justifyContent: 'center' as const },

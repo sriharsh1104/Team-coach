@@ -23,6 +23,14 @@ import {
 import { GameCanvas, supports3D } from '../../games/three/GameCanvas';
 import { CHESS_CAMERA, ChessScene3D } from '../../games/three/ChessScene3D';
 import { ChessPieceSvg } from './ChessPieceSvg';
+import {
+  CHESS_BOARD_THEMES,
+  ChessBoardThemeId,
+  DEFAULT_CHESS_BOARD_THEME,
+  chessBoardThemeById,
+  loadChessBoardTheme,
+  setChessBoardTheme,
+} from '../../games/chessBoardThemes';
 
 /**
  * The "Grandmaster" chess shell.
@@ -53,8 +61,6 @@ const C = {
   text: '#f1f5f9',
   muted: '#94a3b8',
   dim: '#64748b',
-  squareLight: '#e2d5c1',
-  squareDark: '#7c583c',
 };
 
 const DISPLAY_FONT = Platform.select({ ios: 'Georgia', default: 'serif' });
@@ -162,6 +168,7 @@ const PATH_FLIP = 'M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4';
 const PATH_INFO = 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z';
 const PATH_EXIT = 'M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1';
 const PATH_CLOSE = 'M6 18L18 6M6 6l12 12';
+const PATH_CHECK = 'M20 6L9 17l-5-5';
 
 /**
  * One player's line above / below the board: who they are, which colour they
@@ -246,6 +253,25 @@ export function ChessBoard({
   } | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [resultDismissed, setResultDismissed] = useState(false);
+  const [boardThemeId, setBoardThemeId] = useState<ChessBoardThemeId>(
+    DEFAULT_CHESS_BOARD_THEME.id,
+  );
+  const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const boardTheme = chessBoardThemeById(boardThemeId);
+  useEffect(() => {
+    let alive = true;
+    void loadChessBoardTheme().then((id) => {
+      if (alive) setBoardThemeId(id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const pickBoardTheme = (id: ChessBoardThemeId) => {
+    setBoardThemeId(id);
+    setThemePickerOpen(false);
+    void setChessBoardTheme(id);
+  };
 
   // Rematch (or a fresh join) flips phase back to play — bring the result
   // card back for the next ending.
@@ -479,6 +505,17 @@ export function ChessBoard({
         </View>
 
         <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => setThemePickerOpen(true)}
+            style={styles.boardThemeBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`Change board — ${boardTheme.name}`}
+          >
+            <View style={styles.boardThemeSwatch}>
+              <View style={[styles.boardThemeSwatchHalf, { backgroundColor: boardTheme.squareLight }]} />
+              <View style={[styles.boardThemeSwatchHalf, { backgroundColor: boardTheme.squareDark }]} />
+            </View>
+          </Pressable>
           {canSwitchView ? (
             <View style={styles.segment}>
               {(['3d', '2d'] as const).map((option) => (
@@ -538,6 +575,7 @@ export function ChessBoard({
               targets={targets}
               lastMove={chess.lastMove}
               onSquarePress={tap}
+              theme={boardTheme}
             />
           </GameCanvas>
         ) : (
@@ -567,7 +605,7 @@ export function ChessBoard({
                     style={[
                       styles.cell,
                       cellSize,
-                      light ? styles.cellLight : styles.cellDark,
+                      { backgroundColor: light ? boardTheme.squareLight : boardTheme.squareDark },
                     ]}
                     onPress={() => tap(square)}
                     accessibilityRole="button"
@@ -812,6 +850,54 @@ export function ChessBoard({
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={themePickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setThemePickerOpen(false)}
+      >
+        <View style={styles.scrim}>
+          <View style={styles.card}>
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>Board</Text>
+              <Pressable
+                onPress={() => setThemePickerOpen(false)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <LineIcon d={PATH_CLOSE} size={18} />
+              </Pressable>
+            </View>
+            {CHESS_BOARD_THEMES.map((t) => (
+              <Pressable
+                key={t.id}
+                style={styles.themeOptionRow}
+                onPress={() => pickBoardTheme(t.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: t.id === boardTheme.id }}
+                accessibilityLabel={`${t.name} board${t.id === boardTheme.id ? ', selected' : ''}`}
+              >
+                <View style={styles.themeOptionSwatch}>
+                  {[0, 1, 2, 3].map((i) => (
+                    <View
+                      key={i}
+                      style={{
+                        width: '50%',
+                        height: '50%',
+                        backgroundColor: (i + Math.floor(i / 2)) % 2 === 0 ? t.squareLight : t.squareDark,
+                      }}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.themeOptionText}>{t.name}</Text>
+                {t.id === boardTheme.id ? <LineIcon d={PATH_CHECK} size={16} color={C.emerald} /> : null}
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -936,6 +1022,41 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 11, fontWeight: '700', color: C.muted },
   segmentTextOn: { color: C.abyss },
 
+  boardThemeBtn: {
+    padding: 4,
+    borderRadius: 8,
+    backgroundColor: C.deep,
+    borderWidth: 1,
+    borderColor: C.lineSoft,
+  },
+  boardThemeSwatch: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    overflow: 'hidden',
+    flexDirection: 'row',
+  },
+  boardThemeSwatchHalf: { width: '50%', height: '100%' },
+  themeOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: C.lineSoft,
+  },
+  themeOptionSwatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 5,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    borderWidth: 1,
+    borderColor: C.lineSoft,
+  },
+  themeOptionText: { flex: 1, fontSize: 13, fontWeight: '700', color: C.text },
+
   playerBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1012,8 +1133,6 @@ const styles = StyleSheet.create({
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { alignItems: 'center', justifyContent: 'center' },
-  cellLight: { backgroundColor: C.squareLight },
-  cellDark: { backgroundColor: C.squareDark },
   washLast: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(56,189,248,0.42)',
