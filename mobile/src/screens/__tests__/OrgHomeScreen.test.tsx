@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { NavigationContainer } from '@react-navigation/native';
 import { OrgHomeScreen } from '../OrgHomeScreen';
 import * as orgApi from '../../api/org';
 import { useAuth } from '../../auth/AuthContext';
@@ -89,7 +90,11 @@ beforeEach(() => {
 
 describe('OrgHomeScreen', () => {
   it('defaults to the embedded team chat and shows org header', async () => {
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
 
     await screen.findByText('Org Code: 75HCP3AB');
     expect(screen.getByText(/2 Member\(s\)/)).toBeTruthy();
@@ -98,7 +103,11 @@ describe('OrgHomeScreen', () => {
   });
 
   it('opens the owner sidebar with every section collapsed by default', async () => {
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
@@ -140,7 +149,11 @@ describe('OrgHomeScreen', () => {
       canInviteRoster: false,
       myRole: 'PLAYER',
     } as any);
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
@@ -166,7 +179,11 @@ describe('OrgHomeScreen', () => {
   });
 
   it('navigates to Roster from the sidebar', async () => {
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
@@ -195,7 +212,11 @@ describe('OrgHomeScreen', () => {
       canInviteRoster: false,
       myRole: 'COACH',
     } as any);
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Open Menu'));
@@ -210,7 +231,11 @@ describe('OrgHomeScreen', () => {
   });
 
   it('opens the Settings hub from the gear', async () => {
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Alpha Squad');
 
     fireEvent.press(screen.getByLabelText('Account Settings'));
@@ -219,7 +244,11 @@ describe('OrgHomeScreen', () => {
 
   it('shows a toast when the embedded chat hub fails to load', async () => {
     const { emitToast } = require('../../ui/toastBus');
-    render(<OrgHomeScreen navigation={navigation} route={{} as any} />);
+    render(
+      <NavigationContainer>
+        <OrgHomeScreen navigation={navigation} route={{} as any} />
+      </NavigationContainer>,
+    );
     await screen.findByText('Embedded Team Chat');
 
     await act(async () => {

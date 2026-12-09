@@ -26,6 +26,8 @@ function carrom(over: Partial<CarromPublicState> = {}): CarromPublicState {
     lastShot: null,
     lastEvent: null,
     version: 1,
+    powderLeft: { me: 5, them: 5 },
+    powderSpots: [],
     ...over,
   };
 }

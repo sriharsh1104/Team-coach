@@ -24,7 +24,7 @@ import { withActiveDrawerItem } from '../navigation/drawerActive';
 import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
-import { ChatHubScreen } from './chat/ChatHubScreen';
+import { HomeSwipeTabs } from './HomeSwipeTabs';
 import { useTheme } from '../theme/ThemeContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'GuildHome'>;
@@ -161,7 +161,10 @@ export function GuildHomeScreen({ navigation }: Props) {
       />
 
       <View style={styles.chat}>
-        <ChatHubScreen onLoadError={() => showToast('Could not load chats')} />
+        <HomeSwipeTabs
+          voiceKind="guild"
+          onChatLoadError={() => showToast('Could not load chats')}
+        />
       </View>
 
       <SideDrawer

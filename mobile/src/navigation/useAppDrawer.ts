@@ -118,6 +118,21 @@ export function useOrgDrawer() {
         ],
       },
       {
+        // Owner-managed, everyone-can-view — kept out of the collapsed
+        // Organization section below so it isn't missed entirely.
+        key: 'contentCreators',
+        label: 'Content Creators',
+        items: [
+          {
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
+          },
+        ],
+      },
+      {
         key: 'arena',
         label: 'Esports Arena',
         split: true,
@@ -137,13 +152,6 @@ export function useOrgDrawer() {
             icon: 'share-social-outline' as const,
             onPress: () =>
               goToSection(navigation, 'OrgHome', { screen: 'SocialHandles' }),
-          },
-          {
-            key: 'contentCreators',
-            label: 'Content Creators',
-            icon: 'star-outline' as const,
-            onPress: () =>
-              goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
           },
           ...(isOwner
             ? [
@@ -259,6 +267,21 @@ export function useGuildDrawer() {
         ],
       },
       {
+        // Owner-managed, everyone-can-view — kept out of the collapsed
+        // Guild section below so it isn't missed entirely.
+        key: 'contentCreators',
+        label: 'Content Creators',
+        items: [
+          {
+            key: 'contentCreators',
+            label: 'Content Creators',
+            icon: 'star-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'GuildHome', { screen: 'ContentCreators' }),
+          },
+        ],
+      },
+      {
         key: 'guild',
         label: 'Guild',
         split: true,
@@ -277,13 +300,6 @@ export function useGuildDrawer() {
             label: 'Games',
             icon: 'game-controller-outline' as const,
             onPress: () => goToSection(navigation, 'GuildHome', { screen: 'Games' }),
-          },
-          {
-            key: 'contentCreators',
-            label: 'Content Creators',
-            icon: 'star-outline' as const,
-            onPress: () =>
-              goToSection(navigation, 'GuildHome', { screen: 'ContentCreators' }),
           },
         ],
       },

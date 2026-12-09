@@ -18,6 +18,13 @@
  *    in hand for the other player.
  */
 
+import {
+  POWDER_PER_PLAYER,
+  PowderSpot,
+  clampPowderPos,
+  frictionAt,
+} from './powder';
+
 export const TABLE_WIDTH = 200;
 export const TABLE_HEIGHT = 100;
 export const BALL_RADIUS = 2.5;
@@ -40,10 +47,13 @@ const MAX_SHOT_SPEED = 150; // units/s at power = 1
 // every bounce. Without this, a ball could ping-pong rail to rail at full
 // speed for far longer than friction alone would ever let it.
 const RAIL_RESTITUTION = 0.92;
-const MAX_STEPS = 120 * 5; // 5 simulated seconds, worst case
+const MAX_STEPS = 120 * 8; // powder can keep balls rolling longer than 5s
 const SAMPLE_EVERY = 4; // ~30 snapshots/sec
-const MAX_FRAMES = 160;
+const MAX_FRAMES = 200;
 const MIN_SPEED = 0.05;
+/** Each player may dust the table this many times per match. */
+export const POOL_POWDER_PER_PLAYER = POWDER_PER_PLAYER;
+export type PoolPowderSpot = PowderSpot;
 
 export const POOL_MIN_PLAYERS = 2;
 export const POOL_MAX_PLAYERS = 2;
@@ -77,6 +87,10 @@ export type PoolState = {
   lastShot: PoolShotResult | null;
   lastEvent: string | null;
   version: number;
+  /** Remaining powder uses per player this match. */
+  powderLeft: Record<string, number>;
+  /** Dust patches the players placed — local slick spots on the cloth. */
+  powderSpots: PowderSpot[];
 };
 
 export type PoolPublicState = PoolState;
@@ -140,6 +154,11 @@ export function createPoolState(playerIds: [string, string]): PoolState {
     lastShot: null,
     lastEvent: `${playerIds[0]} breaks`,
     version: 1,
+    powderLeft: {
+      [playerIds[0]]: POOL_POWDER_PER_PLAYER,
+      [playerIds[1]]: POOL_POWDER_PER_PLAYER,
+    },
+    powderSpots: [],
   };
 }
 
@@ -156,10 +175,13 @@ function simulateShot(
   initial: PoolBall[],
   angle: number,
   power: number,
+  powderSpots: PowderSpot[] = [],
 ): { frames: { x: number; y: number }[][]; potted: number[]; firstContact: number | null } {
   const balls = initial.map((b) => ({ ...b, vx: 0, vy: 0 }));
   balls[0].vx = Math.cos(angle) * MAX_SHOT_SPEED * power;
   balls[0].vy = Math.sin(angle) * MAX_SHOT_SPEED * power;
+  const rail =
+    RAIL_RESTITUTION + Math.min(0.05, powderSpots.length * 0.004);
 
   const potted: number[] = [];
   let firstContact: number | null = null;
@@ -208,21 +230,22 @@ function simulateShot(
       b.y += b.vy * DT;
       if (b.x < BALL_RADIUS) {
         b.x = BALL_RADIUS;
-        b.vx = -b.vx * RAIL_RESTITUTION;
+        b.vx = -b.vx * rail;
       } else if (b.x > TABLE_WIDTH - BALL_RADIUS) {
         b.x = TABLE_WIDTH - BALL_RADIUS;
-        b.vx = -b.vx * RAIL_RESTITUTION;
+        b.vx = -b.vx * rail;
       }
       if (b.y < BALL_RADIUS) {
         b.y = BALL_RADIUS;
-        b.vy = -b.vy * RAIL_RESTITUTION;
+        b.vy = -b.vy * rail;
       } else if (b.y > TABLE_HEIGHT - BALL_RADIUS) {
         b.y = TABLE_HEIGHT - BALL_RADIUS;
-        b.vy = -b.vy * RAIL_RESTITUTION;
+        b.vy = -b.vy * rail;
       }
       const speed = Math.hypot(b.vx, b.vy);
       if (speed > 0) {
-        const nextSpeed = Math.max(0, speed - FRICTION * DT);
+        const friction = frictionAt(FRICTION, b.x, b.y, powderSpots);
+        const nextSpeed = Math.max(0, speed - friction * DT);
         const scale = nextSpeed / speed;
         b.vx *= scale;
         b.vy *= scale;
@@ -239,6 +262,26 @@ function simulateShot(
   // The true resting position, whatever the sampling cadence landed on.
   frames.push(balls.map((b) => ({ x: round2(b.x), y: round2(b.y) })));
   return { frames, potted, firstContact };
+}
+
+/** Dust a spot on the cloth — spends one of this player's powder charges. */
+export function poolApplyPowder(
+  state: PoolState,
+  userId: string,
+  pos: { x: number; y: number },
+): void {
+  if (state.phase === 'done') throw new Error('Game is over');
+  if (!state.playerIds.includes(userId)) throw new Error('Not in this match');
+  if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) {
+    throw new Error('Pick a spot on the table');
+  }
+  const left = state.powderLeft[userId] ?? 0;
+  if (left <= 0) throw new Error('No powder left');
+  const spot = clampPowderPos(pos.x, pos.y, TABLE_WIDTH, TABLE_HEIGHT, BALL_RADIUS);
+  state.powderLeft[userId] = left - 1;
+  state.powderSpots.push({ ...spot, by: userId });
+  state.lastEvent = 'Powder dusted on the table';
+  state.version++;
 }
 
 /**
@@ -270,7 +313,12 @@ export function poolShoot(
   }
 
   const clampedPower = Math.min(1, Math.max(0, power));
-  const { frames, potted, firstContact } = simulateShot(state.balls, angle, clampedPower);
+  const { frames, potted, firstContact } = simulateShot(
+    state.balls,
+    angle,
+    clampedPower,
+    state.powderSpots,
+  );
 
   const myGroup = state.groups[userId];
   const opp = opponentOf(state, userId);
@@ -365,6 +413,8 @@ export function poolPublicState(state: PoolState): PoolPublicState {
     ...state,
     balls: state.balls.map((b) => ({ ...b })),
     groups: { ...state.groups },
+    powderLeft: { ...state.powderLeft },
+    powderSpots: state.powderSpots.map((s) => ({ ...s })),
     lastShot: state.lastShot
       ? {
           foul: state.lastShot.foul,

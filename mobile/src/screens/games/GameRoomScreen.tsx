@@ -522,6 +522,7 @@ export function GameRoomScreen() {
               onShoot={(angle, power, cueBallPos) =>
                 void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
               }
+              onPowder={(x, y) => void act(() => games.poolPowder(room.id, x, y))}
             />
           </FullscreenBoardWrapper>
           <ReactionBar
@@ -548,6 +549,7 @@ export function GameRoomScreen() {
               onStrike={(angle, power) =>
                 void act(() => games.carromStrike(room.id, angle, power))
               }
+              onPowder={(x, y) => void act(() => games.carromPowder(room.id, x, y))}
             />
           </FullscreenBoardWrapper>
           <ReactionBar

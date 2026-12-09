@@ -17,6 +17,13 @@
  *    baseline — no sliding it into position first.
  */
 
+import {
+  POWDER_PER_PLAYER,
+  PowderSpot,
+  clampPowderPos,
+  frictionAt,
+} from './powder';
+
 export const BOARD_SIZE = 200;
 export const COIN_RADIUS = 5;
 export const STRIKER_RADIUS = 6.5;
@@ -34,10 +41,13 @@ const MAX_SHOT_SPEED = 170;
 // every bounce. Without this, a piece could ping-pong wall to wall at full
 // speed for far longer than friction alone would ever let it.
 const RAIL_RESTITUTION = 0.92;
-const MAX_STEPS = 120 * 5;
+const MAX_STEPS = 120 * 8;
 const SAMPLE_EVERY = 4;
-const MAX_FRAMES = 160;
+const MAX_FRAMES = 200;
 const MIN_SPEED = 0.05;
+/** Each player may dust the board this many times per match. */
+export const CARROM_POWDER_PER_PLAYER = POWDER_PER_PLAYER;
+export type CarromPowderSpot = PowderSpot;
 
 export const CARROM_MIN_PLAYERS = 2;
 export const CARROM_MAX_PLAYERS = 4;
@@ -98,6 +108,10 @@ export type CarromState = {
   lastShot: CarromShotResult | null;
   lastEvent: string | null;
   version: number;
+  /** Remaining powder uses per player this match. */
+  powderLeft: Record<string, number>;
+  /** Dust patches the players placed — local slick spots on the board. */
+  powderSpots: PowderSpot[];
 };
 
 export type CarromPublicState = CarromState;
@@ -163,6 +177,10 @@ export function createCarromState(playerIds: string[]): CarromState {
     sides[id] = sideList[i];
     scores[id] = 0;
   });
+  const powderLeft: Record<string, number> = {};
+  playerIds.forEach((id) => {
+    powderLeft[id] = CARROM_POWDER_PER_PLAYER;
+  });
   const state: CarromState = {
     playerIds: [...playerIds],
     sides,
@@ -176,6 +194,8 @@ export function createCarromState(playerIds: string[]): CarromState {
     lastShot: null,
     lastEvent: `${playerIds[0]} breaks`,
     version: 1,
+    powderLeft,
+    powderSpots: [],
   };
   respotStriker(state);
   return state;
@@ -193,11 +213,14 @@ function simulateShot(
   initial: CarromPiece[],
   angle: number,
   power: number,
+  powderSpots: PowderSpot[] = [],
 ): { frames: { x: number; y: number }[][]; potted: number[] } {
   const pieces = initial.map((p) => ({ ...p, vx: 0, vy: 0 }));
   const striker = pieces[0];
   striker.vx = Math.cos(angle) * MAX_SHOT_SPEED * power;
   striker.vy = Math.sin(angle) * MAX_SHOT_SPEED * power;
+  const rail =
+    RAIL_RESTITUTION + Math.min(0.05, powderSpots.length * 0.004);
 
   const potted: number[] = [];
   const frames: { x: number; y: number }[][] = [];
@@ -256,21 +279,22 @@ function simulateShot(
       }
       if (p.x < r) {
         p.x = r;
-        p.vx = -p.vx * RAIL_RESTITUTION;
+        p.vx = -p.vx * rail;
       } else if (p.x > BOARD_SIZE - r) {
         p.x = BOARD_SIZE - r;
-        p.vx = -p.vx * RAIL_RESTITUTION;
+        p.vx = -p.vx * rail;
       }
       if (p.y < r) {
         p.y = r;
-        p.vy = -p.vy * RAIL_RESTITUTION;
+        p.vy = -p.vy * rail;
       } else if (p.y > BOARD_SIZE - r) {
         p.y = BOARD_SIZE - r;
-        p.vy = -p.vy * RAIL_RESTITUTION;
+        p.vy = -p.vy * rail;
       }
       const speed = Math.hypot(p.vx, p.vy);
       if (speed > 0) {
-        const nextSpeed = Math.max(0, speed - FRICTION * DT);
+        const friction = frictionAt(FRICTION, p.x, p.y, powderSpots);
+        const nextSpeed = Math.max(0, speed - friction * DT);
         const scale = nextSpeed / speed;
         p.vx *= scale;
         p.vy *= scale;
@@ -286,6 +310,26 @@ function simulateShot(
 
   frames.push(pieces.map((p) => ({ x: round2(p.x), y: round2(p.y) })));
   return { frames, potted };
+}
+
+/** Dust a spot on the board — spends one of this player's powder charges. */
+export function carromApplyPowder(
+  state: CarromState,
+  userId: string,
+  pos: { x: number; y: number },
+): void {
+  if (state.phase === 'done') throw new Error('Game is over');
+  if (!state.playerIds.includes(userId)) throw new Error('Not in this match');
+  if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) {
+    throw new Error('Pick a spot on the board');
+  }
+  const left = state.powderLeft[userId] ?? 0;
+  if (left <= 0) throw new Error('No powder left');
+  const spot = clampPowderPos(pos.x, pos.y, BOARD_SIZE, BOARD_SIZE, COIN_RADIUS);
+  state.powderLeft[userId] = left - 1;
+  state.powderSpots.push({ ...spot, by: userId });
+  state.lastEvent = 'Powder dusted on the board';
+  state.version++;
 }
 
 /** Coins still on the board — the game isn't over until every one is gone. */
@@ -312,7 +356,12 @@ export function carromStrike(
   striker.potted = false;
 
   const clampedPower = Math.min(1, Math.max(0, power));
-  const { frames, potted } = simulateShot(state.pieces, angle, clampedPower);
+  const { frames, potted } = simulateShot(
+    state.pieces,
+    angle,
+    clampedPower,
+    state.powderSpots,
+  );
 
   const scratched = potted.includes(0);
   const queenPotted = potted.includes(1);
@@ -437,6 +486,8 @@ export function carromPublicState(state: CarromState): CarromPublicState {
     playerIds: [...state.playerIds],
     sides: { ...state.sides },
     scores: { ...state.scores },
+    powderLeft: { ...state.powderLeft },
+    powderSpots: state.powderSpots.map((s) => ({ ...s })),
     pieces: state.pieces.map((p) => ({ ...p })),
     lastShot: state.lastShot
       ? {

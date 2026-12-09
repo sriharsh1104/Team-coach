@@ -4,6 +4,7 @@ import {
   GestureResponderEvent,
   GestureResponderHandlers,
   LayoutChangeEvent,
+  Pressable,
   Text,
   View,
 } from 'react-native';
@@ -26,6 +27,7 @@ import {
   CARROM_BOARD_SIZE,
   CARROM_COIN_RADIUS,
   CARROM_POCKET_RADIUS,
+  CARROM_POWDER_RADIUS,
   CARROM_STRIKER_RADIUS,
   GAME_PHYSICS_FRAME_MS,
   carromBaselineSpot,
@@ -39,12 +41,14 @@ import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { emitToast } from '../../ui/toastBus';
 import { haptic } from '../../ui/haptics';
+import { PowderFallBurst, PowderSpots } from './PowderDust';
 
 type Props = {
   room: RoomView;
   meId: string;
   busy: boolean;
   onStrike: (angle: number, power: number) => void;
+  onPowder?: (x: number, y: number) => void;
 };
 
 const MAX_DRAG_UNITS = 55;
@@ -378,18 +382,44 @@ function AimMarker({
  * coin for a point; pot the queen and cover it with a coin on your very
  * next stroke for a bonus.
  */
-export function CarromBoard({ room, meId, busy, onStrike }: Props) {
+export function CarromBoard({ room, meId, busy, onStrike, onPowder }: Props) {
   const styles = useThemedStyles(boardStyles);
   const carrom = room.carrom as CarromPublicState;
+  const powderLeft = carrom.powderLeft?.[meId] ?? 0;
+  const powderSpots = carrom.powderSpots ?? [];
+  const canPowder =
+    !!onPowder &&
+    !busy &&
+    carrom.phase !== 'done' &&
+    powderLeft > 0 &&
+    carrom.playerIds.includes(meId);
   const [boardWidth, setBoardWidth] = useState(300);
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
+  const [placingPowder, setPlacingPowder] = useState(false);
+  const [fallingPowder, setFallingPowder] = useState<{ x: number; y: number; key: number } | null>(
+    null,
+  );
+  const prevPowderCount = useRef(powderSpots.length);
+
+  useEffect(() => {
+    if (powderSpots.length > prevPowderCount.current) {
+      const last = powderSpots[powderSpots.length - 1];
+      setFallingPowder({ x: last.x, y: last.y, key: carrom.version });
+      haptic('light');
+    }
+    prevPowderCount.current = powderSpots.length;
+  }, [powderSpots, carrom.version]);
+
+  useEffect(() => {
+    if (!canPowder) setPlacingPowder(false);
+  }, [canPowder]);
 
   const myTurn = carrom.phase !== 'done' && carrom.playerIds[carrom.turnIndex] === meId;
   const canPlay = myTurn && !busy;
 
-  const latest = useRef({ canPlay, carrom, onStrike });
-  latest.current = { canPlay, carrom, onStrike };
+  const latest = useRef({ canPlay, carrom, onStrike, onPowder, placingPowder });
+  latest.current = { canPlay, carrom, onStrike, onPowder, placingPowder };
 
   // One Animated.Value pair per piece, lazily created and reused for its
   // whole lifetime — the replay below writes straight into these, so a
@@ -453,7 +483,8 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
   const dragged = useRef(false);
 
   const boardHandlers: GestureResponderHandlers = {
-    onStartShouldSetResponder: () => latest.current.canPlay,
+    onStartShouldSetResponder: () =>
+      latest.current.canPlay || latest.current.placingPowder,
     onResponderTerminationRequest: () => false,
     onResponderGrant: (e: GestureResponderEvent) => {
       dragged.current = false;
@@ -461,6 +492,7 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
       setAim(null);
     },
     onResponderMove: (e: GestureResponderEvent) => {
+      if (latest.current.placingPowder) return;
       const p = toBoardUnits(e.nativeEvent.locationX, e.nativeEvent.locationY);
       const start = dragStart.current;
       if (start && !dragged.current && Math.hypot(p.x - start.x, p.y - start.y) > TAP_THRESHOLD) {
@@ -471,6 +503,20 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
     onResponderRelease: (e: GestureResponderEvent) => {
       const p = toBoardUnits(e.nativeEvent.locationX, e.nativeEvent.locationY);
       setAim(null);
+      if (latest.current.placingPowder) {
+        const x = Math.min(
+          CARROM_BOARD_SIZE - CARROM_COIN_RADIUS,
+          Math.max(CARROM_COIN_RADIUS, p.x),
+        );
+        const y = Math.min(
+          CARROM_BOARD_SIZE - CARROM_COIN_RADIUS,
+          Math.max(CARROM_COIN_RADIUS, p.y),
+        );
+        setPlacingPowder(false);
+        latest.current.onPowder?.(x, y);
+        return;
+      }
+      if (!latest.current.canPlay) return;
       if (!dragged.current) return;
       const dx = p.x - myStriker.x;
       const dy = p.y - myStriker.y;
@@ -490,8 +536,9 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
     room.players?.find((p) => p.userId === id)?.name?.trim() || (id === meId ? 'You' : 'Player');
 
   const winnerName = carrom.winnerId ? nameOf(carrom.winnerId) : null;
-  const banner =
-    carrom.phase === 'done'
+  const banner = placingPowder
+    ? 'Tap the board where you want powder'
+    : carrom.phase === 'done'
       ? carrom.winnerId === meId
         ? '🏆 You win!'
         : carrom.winnerId
@@ -521,8 +568,8 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.banner, canPlay && styles.bannerLive]}>
-        {canPlay ? <View style={styles.bannerDot} /> : null}
+      <View style={[styles.banner, (canPlay || placingPowder) && styles.bannerLive]}>
+        {canPlay || placingPowder ? <View style={styles.bannerDot} /> : null}
         <Text style={styles.bannerText}>{banner}</Text>
       </View>
 
@@ -555,11 +602,11 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
         // onTouchStart fires regardless, so a touch while it's not your turn
         // gets a clear nudge instead of silently going nowhere.
         onTouchStart={() => {
-          if (canPlay) return;
+          if (canPlay || placingPowder) return;
           haptic('warning');
           emitToast(myTurn ? 'Hold on — your last move is still sending' : 'Wait for your turn');
         }}
-        {...(canPlay ? boardHandlers : {})}
+        {...(canPlay || placingPowder ? boardHandlers : {})}
       >
         <Svg
           width={boardWidth}
@@ -626,13 +673,34 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
           ))}
 
           <Rect x={0} y={0} width={CARROM_BOARD_SIZE} height={CARROM_BOARD_SIZE} fill="url(#feltFill)" />
-          {/* Powdered-board wash */}
           <Circle
             cx={CARROM_BOARD_SIZE / 2}
             cy={CARROM_BOARD_SIZE / 2}
             r={CARROM_BOARD_SIZE * 0.42}
             fill="rgba(255,255,255,0.07)"
           />
+          <PowderSpots spots={powderSpots} radius={CARROM_POWDER_RADIUS} />
+          {fallingPowder ? (
+            <PowderFallBurst
+              key={fallingPowder.key}
+              x={fallingPowder.x}
+              y={fallingPowder.y}
+              radius={CARROM_POWDER_RADIUS}
+              onDone={() => setFallingPowder(null)}
+            />
+          ) : null}
+          {placingPowder ? (
+            <Rect
+              x={0}
+              y={0}
+              width={CARROM_BOARD_SIZE}
+              height={CARROM_BOARD_SIZE}
+              fill="rgba(250,250,255,0.06)"
+              stroke="#facc15"
+              strokeWidth={0.7}
+              strokeDasharray="2,1.5"
+            />
+          ) : null}
 
           <Rect
             x={CARROM_BOARD_SIZE * 0.08}
@@ -727,6 +795,37 @@ export function CarromBoard({ room, meId, busy, onStrike }: Props) {
         />
       </View>
 
+      <View style={styles.powderRow}>
+        <Pressable
+          onPress={() => {
+            if (!canPowder) return;
+            haptic('light');
+            setPlacingPowder((v) => !v);
+          }}
+          disabled={!canPowder}
+          style={[
+            styles.powderBtn,
+            placingPowder && styles.powderBtnActive,
+            !canPowder && styles.powderBtnDisabled,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={
+            placingPowder
+              ? 'Cancel powder placement'
+              : `Place powder, ${powderLeft} left`
+          }
+        >
+          <Text style={styles.powderBtnText}>
+            {placingPowder
+              ? 'Cancel · tap board to dust'
+              : `Powder · ${powderLeft} left`}
+            {!placingPowder && powderSpots.length > 0
+              ? ` · ${powderSpots.length} on board`
+              : ''}
+          </Text>
+        </Pressable>
+      </View>
+
       {carrom.lastEvent ? (
         <Text style={styles.event} numberOfLines={1}>
           {carrom.lastEvent}
@@ -810,6 +909,26 @@ function boardStyles(c: ThemeColors) {
       overflow: 'hidden' as const,
     },
     powerFill: { height: '100%' as const },
+
+    powderRow: { alignItems: 'center' as const },
+    powderBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: 'rgba(255,248,220,0.14)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.22)',
+    },
+    powderBtnActive: {
+      borderColor: 'rgba(250,204,21,0.7)',
+      backgroundColor: 'rgba(250,204,21,0.15)',
+    },
+    powderBtnDisabled: { opacity: 0.4 },
+    powderBtnText: {
+      color: c.text,
+      fontSize: 12,
+      fontWeight: '800' as const,
+    },
 
     event: { color: c.textDim, fontSize: 11, textAlign: 'center' as const },
   };

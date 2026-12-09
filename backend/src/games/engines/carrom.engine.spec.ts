@@ -2,6 +2,7 @@ import {
   BOARD_SIZE,
   CarromState,
   baselineSpot,
+  carromApplyPowder,
   carromForfeit,
   carromPublicState,
   carromStrike,
@@ -9,6 +10,7 @@ import {
   currentShooter,
   pieceKind,
 } from './carrom.engine';
+import { frictionAt } from './powder';
 
 const A = 'a';
 const B = 'b';
@@ -288,5 +290,33 @@ describe('carrom engine — forfeit and public state', () => {
     view.scores[A] = 999;
     expect(state.pieces[1].x).not.toBe(999);
     expect(state.scores[A]).not.toBe(999);
+  });
+});
+
+describe('carrom engine — powder', () => {
+  it('starts each player with 5 powder uses and a dry board', () => {
+    const state = fresh([A, B, C]);
+    expect(state.powderLeft[A]).toBe(5);
+    expect(state.powderLeft[C]).toBe(5);
+    expect(state.powderSpots).toEqual([]);
+  });
+
+  it('places a powder spot where the player taps', () => {
+    const state = fresh();
+    carromApplyPowder(state, B, { x: 100, y: 120 });
+    expect(state.powderLeft[B]).toBe(4);
+    expect(state.powderSpots[0]).toMatchObject({ x: 100, y: 120, by: B });
+  });
+
+  it('refuses a sixth use for the same player', () => {
+    const state = fresh();
+    for (let i = 0; i < 5; i++) carromApplyPowder(state, A, { x: 40 + i * 10, y: 80 });
+    expect(() => carromApplyPowder(state, A, { x: 50, y: 50 })).toThrow(/No powder left/);
+  });
+
+  it('makes the board under a dust patch noticeably slicker', () => {
+    const dry = frictionAt(55, 90, 90, []);
+    const wet = frictionAt(55, 90, 90, [{ x: 90, y: 90, by: A }]);
+    expect(wet).toBeLessThan(dry * 0.75);
   });
 });

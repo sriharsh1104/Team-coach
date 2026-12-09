@@ -7,11 +7,13 @@ import {
   ballGroup,
   createPoolState,
   currentShooter,
+  poolApplyPowder,
   poolForfeit,
   poolPublicState,
   poolShoot,
   remainingInGroup,
 } from './pool.engine';
+import { frictionAt } from './powder';
 
 const A = 'a';
 const B = 'b';
@@ -225,5 +227,35 @@ describe('pool engine — forfeit and public state', () => {
     const view = poolPublicState(state);
     view.balls[0].x = 999;
     expect(state.balls[0].x).not.toBe(999);
+  });
+});
+
+describe('pool engine — powder', () => {
+  it('starts each player with 5 powder uses and a dry table', () => {
+    const state = fresh();
+    expect(state.powderLeft[A]).toBe(5);
+    expect(state.powderLeft[B]).toBe(5);
+    expect(state.powderSpots).toEqual([]);
+  });
+
+  it('places a powder spot where the player taps', () => {
+    const state = fresh();
+    poolApplyPowder(state, A, { x: 80, y: 40 });
+    expect(state.powderLeft[A]).toBe(4);
+    expect(state.powderSpots).toHaveLength(1);
+    expect(state.powderSpots[0]).toMatchObject({ x: 80, y: 40, by: A });
+  });
+
+  it('refuses a sixth use for the same player', () => {
+    const state = fresh();
+    for (let i = 0; i < 5; i++) poolApplyPowder(state, A, { x: 20 + i * 10, y: 40 });
+    expect(() => poolApplyPowder(state, A, { x: 50, y: 50 })).toThrow(/No powder left/);
+    expect(state.powderSpots).toHaveLength(5);
+  });
+
+  it('makes cloth under a dust patch noticeably slicker', () => {
+    const dry = frictionAt(70, 50, 50, []);
+    const wet = frictionAt(70, 50, 50, [{ x: 50, y: 50, by: A }]);
+    expect(wet).toBeLessThan(dry * 0.75);
   });
 });

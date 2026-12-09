@@ -819,6 +819,19 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
     );
   }
 
+  @SubscribeMessage('pool:powder')
+  onPoolPowder(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; x?: number; y?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.poolPowder(this.roomIdOf(body, data), data.userId, {
+        x: body?.x,
+        y: body?.y,
+      }),
+    );
+  }
+
   @SubscribeMessage('carrom:strike')
   onCarromStrike(
     @ConnectedSocket() client: Socket,
@@ -831,6 +844,19 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
         body?.angle,
         body?.power,
       ),
+    );
+  }
+
+  @SubscribeMessage('carrom:powder')
+  onCarromPowder(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; x?: number; y?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.carromPowder(this.roomIdOf(body, data), data.userId, {
+        x: body?.x,
+        y: body?.y,
+      }),
     );
   }
 

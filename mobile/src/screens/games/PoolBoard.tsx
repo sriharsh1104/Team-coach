@@ -4,6 +4,7 @@ import {
   GestureResponderEvent,
   GestureResponderHandlers,
   LayoutChangeEvent,
+  Pressable,
   Text,
   View,
 } from 'react-native';
@@ -27,6 +28,7 @@ import {
   POOL_BALL_RADIUS,
   POOL_POCKET_RADIUS,
   POOL_POCKETS,
+  POOL_POWDER_RADIUS,
   POOL_TABLE_HEIGHT,
   POOL_TABLE_WIDTH,
   poolBallGroup,
@@ -38,12 +40,14 @@ import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { emitToast } from '../../ui/toastBus';
 import { haptic } from '../../ui/haptics';
+import { PowderFallBurst, PowderSpots } from './PowderDust';
 
 type Props = {
   room: RoomView;
   meId: string;
   busy: boolean;
   onShoot: (angle: number, power: number, cueBallPos?: { x: number; y: number }) => void;
+  onPowder?: (x: number, y: number) => void;
 };
 
 /** Table units you pull back for full power — past this, power just caps at 1. */
@@ -361,20 +365,42 @@ function AimMarker({
  * server already decided, and this screen just plays it back. When it's
  * ball in hand, a tap spots the cue ball before the next pull-back aims it.
  */
-export function PoolBoard({ room, meId, busy, onShoot }: Props) {
+export function PoolBoard({ room, meId, busy, onShoot, onPowder }: Props) {
   const styles = useThemedStyles(boardStyles);
   const pool = room.pool as PoolPublicState;
+  const powderLeft = pool.powderLeft?.[meId] ?? 0;
+  const powderSpots = pool.powderSpots ?? [];
+  const canPowder =
+    !!onPowder && !busy && pool.phase !== 'done' && powderLeft > 0 && pool.playerIds.includes(meId);
   const [tableWidth, setTableWidth] = useState(300);
   const tableHeight = tableWidth / 2;
   const [cuePlacement, setCuePlacement] = useState<{ x: number; y: number } | null>(null);
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null);
   const [replaying, setReplaying] = useState(false);
+  const [placingPowder, setPlacingPowder] = useState(false);
+  const [fallingPowder, setFallingPowder] = useState<{ x: number; y: number; key: number } | null>(
+    null,
+  );
+  const prevPowderCount = useRef(powderSpots.length);
+
+  useEffect(() => {
+    if (powderSpots.length > prevPowderCount.current) {
+      const last = powderSpots[powderSpots.length - 1];
+      setFallingPowder({ x: last.x, y: last.y, key: pool.version });
+      haptic('light');
+    }
+    prevPowderCount.current = powderSpots.length;
+  }, [powderSpots, pool.version]);
+
+  useEffect(() => {
+    if (!canPowder) setPlacingPowder(false);
+  }, [canPowder]);
 
   const myTurn = pool.phase !== 'done' && pool.playerIds[pool.turnIndex] === meId;
   const canPlay = myTurn && !busy;
 
-  const latest = useRef({ canPlay, pool, onShoot, cuePlacement });
-  latest.current = { canPlay, pool, onShoot, cuePlacement };
+  const latest = useRef({ canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder });
+  latest.current = { canPlay, pool, onShoot, onPowder, cuePlacement, placingPowder };
 
   useEffect(() => {
     if (!pool.ballInHand) setCuePlacement(null);
@@ -442,7 +468,8 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
   const dragged = useRef(false);
 
   const tableHandlers: GestureResponderHandlers = {
-    onStartShouldSetResponder: () => latest.current.canPlay,
+    onStartShouldSetResponder: () =>
+      latest.current.canPlay || latest.current.placingPowder,
     onResponderTerminationRequest: () => false,
     onResponderGrant: (e: GestureResponderEvent) => {
       dragged.current = false;
@@ -450,6 +477,7 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
       setAim(null);
     },
     onResponderMove: (e: GestureResponderEvent) => {
+      if (latest.current.placingPowder) return;
       const p = toTableUnits(e.nativeEvent.locationX, e.nativeEvent.locationY);
       const start = dragStart.current;
       if (start && !dragged.current && Math.hypot(p.x - start.x, p.y - start.y) > TAP_THRESHOLD) {
@@ -459,8 +487,23 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
     },
     onResponderRelease: (e: GestureResponderEvent) => {
       const p = toTableUnits(e.nativeEvent.locationX, e.nativeEvent.locationY);
-      const { pool: ps, onShoot: shoot } = latest.current;
+      const { pool: ps, onShoot: shoot, onPowder: dust, placingPowder: placing } =
+        latest.current;
       setAim(null);
+      if (placing) {
+        const x = Math.min(
+          POOL_TABLE_WIDTH - POOL_BALL_RADIUS,
+          Math.max(POOL_BALL_RADIUS, p.x),
+        );
+        const y = Math.min(
+          POOL_TABLE_HEIGHT - POOL_BALL_RADIUS,
+          Math.max(POOL_BALL_RADIUS, p.y),
+        );
+        setPlacingPowder(false);
+        dust?.(x, y);
+        return;
+      }
+      if (!latest.current.canPlay) return;
       if (!dragged.current) {
         if (ps.ballInHand) {
           setCuePlacement({
@@ -494,8 +537,9 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
     myGroup === 'solids' ? 'You: Solids' : myGroup === 'stripes' ? 'You: Stripes' : 'Table open';
 
   const winnerName = pool.winnerId ? nameOf(pool.winnerId) : null;
-  const banner =
-    pool.phase === 'done'
+  const banner = placingPowder
+    ? 'Tap the table where you want powder'
+    : pool.phase === 'done'
       ? pool.winnerId === meId
         ? '🏆 You win!'
         : `${winnerName} wins`
@@ -522,8 +566,8 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.banner, canPlay && styles.bannerLive]}>
-        {canPlay ? <View style={styles.bannerDot} /> : null}
+      <View style={[styles.banner, (canPlay || placingPowder) && styles.bannerLive]}>
+        {canPlay || placingPowder ? <View style={styles.bannerDot} /> : null}
         <Text style={styles.bannerText}>{banner}</Text>
       </View>
 
@@ -545,11 +589,11 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
         // onTouchStart fires regardless, so a touch while it's not your turn
         // gets a clear nudge instead of silently going nowhere.
         onTouchStart={() => {
-          if (canPlay) return;
+          if (canPlay || placingPowder) return;
           haptic('warning');
           emitToast(myTurn ? 'Hold on — your last move is still sending' : 'Wait for your turn');
         }}
-        {...(canPlay ? tableHandlers : {})}
+        {...(canPlay || placingPowder ? tableHandlers : {})}
       >
         <Svg
           width={tableWidth}
@@ -628,6 +672,28 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
           <Rect x={0} y={0} width={POOL_TABLE_WIDTH} height={POOL_TABLE_HEIGHT} rx={2.5} fill="url(#poolFeltFill)" />
           {/* Soft lighting wash */}
           <EllipseLight />
+          <PowderSpots spots={powderSpots} radius={POOL_POWDER_RADIUS} />
+          {fallingPowder ? (
+            <PowderFallBurst
+              key={fallingPowder.key}
+              x={fallingPowder.x}
+              y={fallingPowder.y}
+              radius={POOL_POWDER_RADIUS}
+              onDone={() => setFallingPowder(null)}
+            />
+          ) : null}
+          {placingPowder ? (
+            <Rect
+              x={0}
+              y={0}
+              width={POOL_TABLE_WIDTH}
+              height={POOL_TABLE_HEIGHT}
+              fill="rgba(250,250,255,0.06)"
+              stroke="#facc15"
+              strokeWidth={0.7}
+              strokeDasharray="2,1.5"
+            />
+          ) : null}
 
           {/* Cushion bevels */}
           <Rect x={0} y={0} width={POOL_TABLE_WIDTH} height={CUSHION} fill="url(#cushionFill)" opacity={0.9} />
@@ -750,6 +816,37 @@ export function PoolBoard({ room, meId, busy, onShoot }: Props) {
           ]}
         />
       </View>
+
+      <View style={styles.powderRow}>
+        <Pressable
+          onPress={() => {
+            if (!canPowder) return;
+            haptic('light');
+            setPlacingPowder((v) => !v);
+          }}
+          disabled={!canPowder}
+          style={[
+            styles.powderBtn,
+            placingPowder && styles.powderBtnActive,
+            !canPowder && styles.powderBtnDisabled,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={
+            placingPowder
+              ? 'Cancel powder placement'
+              : `Place powder, ${powderLeft} left`
+          }
+        >
+          <Text style={styles.powderBtnText}>
+            {placingPowder
+              ? 'Cancel · tap table to dust'
+              : `Powder · ${powderLeft} left`}
+            {!placingPowder && powderSpots.length > 0
+              ? ` · ${powderSpots.length} on table`
+              : ''}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -824,5 +921,25 @@ function boardStyles(c: ThemeColors) {
       overflow: 'hidden' as const,
     },
     powerFill: { height: '100%' as const },
+
+    powderRow: { alignItems: 'center' as const },
+    powderBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: 'rgba(250,250,250,0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.22)',
+    },
+    powderBtnActive: {
+      borderColor: 'rgba(250,204,21,0.7)',
+      backgroundColor: 'rgba(250,204,21,0.15)',
+    },
+    powderBtnDisabled: { opacity: 0.4 },
+    powderBtnText: {
+      color: c.text,
+      fontSize: 12,
+      fontWeight: '800' as const,
+    },
   };
 }

@@ -26,6 +26,8 @@ function pool(over: Partial<PoolPublicState> = {}): PoolPublicState {
     lastShot: null,
     lastEvent: null,
     version: 1,
+    powderLeft: { me: 5, them: 5 },
+    powderSpots: [],
     ...over,
   };
 }

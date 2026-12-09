@@ -92,6 +92,7 @@ import {
   PoolPublicState,
   PoolState,
   createPoolState,
+  poolApplyPowder,
   poolForfeit,
   poolPublicState,
   poolShoot,
@@ -99,6 +100,7 @@ import {
 import {
   CarromPublicState,
   CarromState,
+  carromApplyPowder,
   carromForfeit,
   carromPublicState,
   carromStrike,
@@ -1033,6 +1035,32 @@ export class GamesService {
     return this.view(room, userId);
   }
 
+  /** Dust a spot on the cloth — each player gets a fixed number of uses per match. */
+  poolPowder(
+    roomId: string,
+    userId: string,
+    pos: unknown,
+  ): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.pool || room.status !== 'playing')
+      throw new Error('No Pool match in progress');
+    if (
+      !pos ||
+      typeof pos !== 'object' ||
+      typeof (pos as { x?: unknown }).x !== 'number' ||
+      typeof (pos as { y?: unknown }).y !== 'number'
+    ) {
+      throw new Error('Pick a spot on the table');
+    }
+    poolApplyPowder(room.pool, userId, pos as { x: number; y: number });
+    const spot = room.pool.powderSpots[room.pool.powderSpots.length - 1];
+    this.emit(room, {
+      type: 'pool:powder',
+      payload: { userId, spot },
+    });
+    return this.view(room, userId);
+  }
+
   // ─── Carrom ───────────────────────────────────────────────────────────
 
   /**
@@ -1053,6 +1081,32 @@ export class GamesService {
       payload: { userId, potted: result.potted, foul: result.foul, queenCovered: result.queenCovered },
     });
     if (room.carrom.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
+  /** Dust a spot on the board — each player gets a fixed number of uses per match. */
+  carromPowder(
+    roomId: string,
+    userId: string,
+    pos: unknown,
+  ): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.carrom || room.status !== 'playing')
+      throw new Error('No Carrom match in progress');
+    if (
+      !pos ||
+      typeof pos !== 'object' ||
+      typeof (pos as { x?: unknown }).x !== 'number' ||
+      typeof (pos as { y?: unknown }).y !== 'number'
+    ) {
+      throw new Error('Pick a spot on the board');
+    }
+    carromApplyPowder(room.carrom, userId, pos as { x: number; y: number });
+    const spot = room.carrom.powderSpots[room.carrom.powderSpots.length - 1];
+    this.emit(room, {
+      type: 'carrom:powder',
+      payload: { userId, spot },
+    });
     return this.view(room, userId);
   }
 

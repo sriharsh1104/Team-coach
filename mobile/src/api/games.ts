@@ -500,7 +500,15 @@ export type PoolPublicState = {
   lastShot: PoolShotResult | null;
   lastEvent: string | null;
   version: number;
+  /** Remaining powder uses per player this match. */
+  powderLeft: Record<string, number>;
+  /** Dust patches on the cloth — local slick spots. */
+  powderSpots: Array<{ x: number; y: number; by: string }>;
 };
+
+export const POOL_POWDER_PER_PLAYER = 5;
+/** Match backend powder radius (table units). */
+export const POOL_POWDER_RADIUS = 28;
 
 export function poolBallGroup(id: number): PoolGroup | null {
   if (id >= 1 && id <= 7) return 'solids';
@@ -586,7 +594,15 @@ export type CarromPublicState = {
   lastShot: CarromShotResult | null;
   lastEvent: string | null;
   version: number;
+  /** Remaining powder uses per player this match. */
+  powderLeft: Record<string, number>;
+  /** Dust patches on the board — local slick spots. */
+  powderSpots: Array<{ x: number; y: number; by: string }>;
 };
+
+export const CARROM_POWDER_PER_PLAYER = 5;
+/** Match backend powder radius (board units). */
+export const CARROM_POWDER_RADIUS = 28;
 
 /** Cosmetic only — ids 2-10 render white, 11-19 black; no colour means anything here. */
 export function carromCoinHex(id: number): string {
