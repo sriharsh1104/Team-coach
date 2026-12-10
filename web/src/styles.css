@@ -6906,3 +6906,572 @@ input[type='checkbox'][switch]:focus-visible {
   margin-top: 28px;
   line-height: 18px;
 }
+
+/* ───────────────────────── Games — hub ───────────────────────── */
+
+.games-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.games-mine-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: rgba(134, 239, 172, 0.08);
+  border: 1px solid rgba(134, 239, 172, 0.35);
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  width: 100%;
+}
+
+.games-mine-card strong {
+  display: block;
+  font-size: 14px;
+}
+
+.games-mine-card span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.games-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex-shrink: 0;
+}
+
+.games-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.games-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 200px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+}
+
+.games-card:hover:not(:disabled) {
+  background: var(--surface-strong);
+}
+
+.games-card-emoji {
+  font-size: 28px;
+}
+
+.games-card-cta {
+  margin-top: 8px;
+  color: var(--link);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.games-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.games-section {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 8px 0 0;
+}
+
+.games-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-strong);
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.games-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.games-avatar-empty {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  color: var(--text-dim);
+}
+
+.games-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.games-row-btn {
+  flex-shrink: 0;
+}
+
+.games-empty-seat {
+  opacity: 0.7;
+}
+
+/* ───────────────────────── Games — room / lobby ───────────────────────── */
+
+.games-room {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.games-room .list {
+  width: 100%;
+  max-width: 420px;
+}
+
+.games-invite {
+  width: 100%;
+  max-width: 420px;
+}
+
+.games-invite-row {
+  display: flex;
+  gap: 8px;
+}
+
+.games-invite-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* ───────────────────────── Games — Chess board ───────────────────────── */
+
+.chess-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.chess-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  margin-bottom: 8px;
+}
+
+.chess-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.chess-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.chess-dot.live {
+  background: var(--ok);
+}
+
+.chess-lead {
+  color: var(--ok);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.chess-flip-btn {
+  font-size: 18px;
+  color: var(--text);
+}
+
+.chess-status-pill {
+  margin: 0 0 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 13px;
+  width: fit-content;
+}
+
+.chess-status-pill.live {
+  border-color: rgba(134, 239, 172, 0.5);
+  background: rgba(134, 239, 172, 0.12);
+  color: var(--ok);
+}
+
+.chess-status-pill.alert {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.12);
+  color: var(--danger);
+}
+
+.chess-board-wrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.chess-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  width: min(560px, 100%);
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.chess-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.chess-cell.light {
+  background: #e8d9bd;
+}
+
+.chess-cell.dark {
+  background: #8b6b4a;
+}
+
+.chess-cell.selected {
+  box-shadow: inset 0 0 0 4px rgba(250, 204, 21, 0.85);
+  z-index: 1;
+}
+
+.chess-cell.last-move::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(96, 165, 250, 0.35);
+  pointer-events: none;
+}
+
+.chess-cell.in-check {
+  box-shadow: inset 0 0 0 4px rgba(239, 68, 68, 0.8);
+  z-index: 1;
+}
+
+.chess-cell svg {
+  width: 78%;
+  height: 78%;
+  pointer-events: none;
+  position: relative;
+  z-index: 1;
+}
+
+.chess-target-dot {
+  position: absolute;
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.chess-target-dot.capture {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 4px rgba(239, 68, 68, 0.55);
+}
+
+.chess-promo-overlay,
+.chess-result-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  z-index: 10;
+}
+
+.chess-promo-card,
+.chess-result-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px 28px;
+  text-align: center;
+}
+
+.chess-promo-card p {
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+
+.chess-promo-row {
+  display: flex;
+  gap: 10px;
+}
+
+.chess-promo-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.chess-promo-btn:hover {
+  background: var(--surface-strong);
+}
+
+.chess-result-card {
+  min-width: 240px;
+}
+
+.chess-result-trophy {
+  font-size: 40px;
+  margin: 0 0 8px;
+}
+
+.chess-result-card h2 {
+  margin: 0 0 6px;
+}
+
+.chess-result-card p {
+  color: var(--text-muted);
+  margin: 0 0 16px;
+}
+
+/* ───────────────────────── Games — Ludo board ───────────────────────── */
+
+.ludo-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  gap: 10px;
+}
+
+.ludo-seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.ludo-seat {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+}
+
+.ludo-seat-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ludo-seat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ludo-seat-main strong {
+  font-size: 12px;
+}
+
+.ludo-seat-main span {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.ludo-seat-badge {
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.ludo-status-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.ludo-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ludo-board-wrap {
+  position: relative;
+  width: min(420px, 100%);
+  aspect-ratio: 1;
+  border-radius: 18px;
+  border: 6px solid #d97706;
+  background: #fffbeb;
+  overflow: hidden;
+}
+
+.ludo-board-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ludo-token-hit {
+  position: absolute;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ludo-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ludo-footer-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ludo-footer-text strong {
+  font-size: 14px;
+}
+
+.ludo-footer-text span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.ludo-footer-event {
+  color: var(--text-dim) !important;
+  font-size: 10px !important;
+}
+
+.ludo-roll-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 2px solid #fff;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ludo-roll-btn:disabled {
+  cursor: not-allowed;
+}
+
+.ludo-dice-face {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+/* The hub has no positioned ancestor the way the in-board overlays do —
+   pin this one to the viewport instead of wherever the initial containing
+   block happens to land. */
+.games-pick-overlay {
+  position: fixed;
+}

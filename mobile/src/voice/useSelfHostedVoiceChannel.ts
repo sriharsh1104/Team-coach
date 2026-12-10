@@ -1422,6 +1422,8 @@ export function useSelfHostedVoiceChannel(
         muted: isMuted,
         deafened: isDeafened,
         room,
+        gameRoomId: gameRoomId ?? undefined,
+        peerId: peerId ?? undefined,
       });
     };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
@@ -1445,7 +1447,7 @@ export function useSelfHostedVoiceChannel(
       sub.remove();
       if (graceTimer) clearTimeout(graceTimer);
     };
-  }, [status, isMuted, isDeafened, room]);
+  }, [status, isMuted, isDeafened, room, gameRoomId, peerId]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).
   useEffect(() => {

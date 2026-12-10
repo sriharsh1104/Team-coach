@@ -105,4 +105,49 @@ describe('useGameVoice', () => {
     rerender({ status: 'playing' });
     expect(joinC).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves automatically the moment the match finishes while connected', async () => {
+    const { rerender } = renderHook(
+      ({ status }: { status: GameRoomStatus }) => useGameVoice('r1', status),
+      { initialProps: { status: 'playing' } },
+    );
+    await act(async () => {});
+
+    mockContext({
+      controller: { status: 'connected', join: jest.fn() },
+      activationRoom: 'game',
+      activationGameRoomId: 'r1',
+    });
+    rerender({ status: 'playing' });
+    expect(deactivate).not.toHaveBeenCalled();
+
+    rerender({ status: 'finished' });
+    expect(deactivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the connected controller instead of looking idle/unjoined', async () => {
+    const { result, rerender } = renderHook(
+      ({ status }: { status: GameRoomStatus }) => useGameVoice('r1', status),
+      { initialProps: { status: 'playing' } },
+    );
+    await act(async () => {});
+    // Still mid-activation: nothing to show as connected yet.
+    expect(result.current.controller).toBeNull();
+
+    mockContext({
+      controller: { status: 'idle', join: jest.fn() },
+      activationRoom: 'game',
+      activationGameRoomId: 'r1',
+    });
+    rerender({ status: 'playing' });
+
+    mockContext({
+      controller: { status: 'connected', join: jest.fn() },
+      activationRoom: 'game',
+      activationGameRoomId: 'r1',
+    });
+    rerender({ status: 'playing' });
+    expect(result.current.controller).not.toBeNull();
+    expect(result.current.controller?.status).toBe('connected');
+  });
 });

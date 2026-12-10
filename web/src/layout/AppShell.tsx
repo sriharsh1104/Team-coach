@@ -26,6 +26,9 @@ const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/rule-book', label: 'Rule Book' },
 ];
 
+// Not under /app — open to guild-only members too, same as mobile.
+const GAMES_NAV: NavItem[] = [{ to: '/games', label: 'Play' }];
+
 function NavItems({ items }: { items: NavItem[] }) {
   return (
     <>
@@ -145,6 +148,18 @@ export function AppShell() {
             pathActive={pathMatchesSection(path, search, rosterNav)}
           >
             <NavItems items={rosterNav} />
+          </SidebarSection>
+        ) : null}
+
+        {inAGuild ? (
+          <SidebarSection
+            id="games"
+            label="Games"
+            split
+            collapsedByDefault
+            pathActive={pathMatchesSection(path, search, GAMES_NAV)}
+          >
+            <NavItems items={GAMES_NAV} />
           </SidebarSection>
         ) : null}
 

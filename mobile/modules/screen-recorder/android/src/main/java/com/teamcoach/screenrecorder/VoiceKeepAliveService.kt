@@ -60,7 +60,9 @@ class VoiceKeepAliveService : Service() {
     val muted = intent?.getBooleanExtra(EXTRA_MUTED, false) ?: false
     val deafened = intent?.getBooleanExtra(EXTRA_DEAFENED, false) ?: false
     val room = intent?.getStringExtra(EXTRA_ROOM) ?: "team"
-    val notification = buildNotification(title, text, muted, deafened, room)
+    val gameRoomId = intent?.getStringExtra(EXTRA_GAME_ROOM_ID) ?: ""
+    val peerId = intent?.getStringExtra(EXTRA_PEER_ID) ?: ""
+    val notification = buildNotification(title, text, muted, deafened, room, gameRoomId, peerId)
     try {
       if (Build.VERSION.SDK_INT >= 30) {
         startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -133,6 +135,8 @@ class VoiceKeepAliveService : Service() {
     muted: Boolean,
     deafened: Boolean,
     room: String,
+    gameRoomId: String,
+    peerId: String,
   ): Notification {
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) {
@@ -140,13 +144,28 @@ class VoiceKeepAliveService : Service() {
       channel.setShowBadge(false)
       manager.createNotificationChannel(channel)
     }
-    // Deep-link straight into the voice participant list (not chat / home).
-    val voiceRoom = if (room == "guild") "guild" else "team"
-    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("teamcoach://voice/$voiceRoom")).apply {
+    // Deep-link back into whichever voice this notification is actually for —
+    // team/guild's own participant list, the live game room (game), or the
+    // 1-on-1 call screen (direct). This used to always point at Team/Guild
+    // Voice regardless of `room`, so tapping a Game or Direct voice
+    // notification opened the wrong screen entirely.
+    val deepLinkUri = when (room) {
+      "game" -> Uri.parse("teamcoach://voice/game").buildUpon()
+        .appendQueryParameter("gameRoomId", gameRoomId)
+        .build()
+      "direct" -> Uri.parse("teamcoach://voice/direct").buildUpon()
+        .appendQueryParameter("peerId", peerId)
+        .build()
+      "guild" -> Uri.parse("teamcoach://voice/guild")
+      else -> Uri.parse("teamcoach://voice/team")
+    }
+    val openIntent = Intent(Intent.ACTION_VIEW, deepLinkUri).apply {
       setPackage(packageName)
       addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
       putExtra("type", "voice_keepalive")
-      putExtra("voiceRoom", voiceRoom)
+      putExtra("voiceRoom", room)
+      putExtra("gameRoomId", gameRoomId)
+      putExtra("peerId", peerId)
     }
     val open = PendingIntent.getActivity(
       this,
@@ -193,6 +212,8 @@ class VoiceKeepAliveService : Service() {
     const val EXTRA_MUTED = "muted"
     const val EXTRA_DEAFENED = "deafened"
     const val EXTRA_ROOM = "room"
+    const val EXTRA_GAME_ROOM_ID = "gameRoomId"
+    const val EXTRA_PEER_ID = "peerId"
     private const val CHANNEL = "sacred-voice"
     private const val NOTIF_ID = 4108
     private const val MAX_MS = 6L * 60L * 60L * 1000L

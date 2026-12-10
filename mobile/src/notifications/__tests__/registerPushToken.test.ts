@@ -5,8 +5,14 @@ jest.mock('expo-notifications', () => ({
   setNotificationHandler: jest.fn(),
   setNotificationCategoryAsync: jest.fn().mockResolvedValue(undefined),
   addNotificationResponseReceivedListener: jest.fn(),
+  dismissNotificationAsync: jest.fn().mockResolvedValue(undefined),
   AndroidImportance: { MAX: 5 },
 }));
+
+/** Flushes the .catch().finally() microtask chain each action handler runs. */
+function flushPromises() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 jest.mock('../../storage/tokenStorage', () => ({
   getToken: jest.fn(),
@@ -76,20 +82,31 @@ describe('registerPushTokenWithBackend', () => {
       expect(actionIds).toEqual(['REPLY', 'MARK_READ', 'MUTE']);
     });
 
-    it('marks the chat read without sending a message when Mark as read is tapped', () => {
+    it('marks the chat read without sending a message when Mark as read is tapped', async () => {
       listener({
         actionIdentifier: 'MARK_READ',
-        notification: { request: { content: { data: { channelKey: 'org' } } } },
+        notification: {
+          request: { identifier: 'notif-1', content: { data: { channelKey: 'org' } } },
+        },
       });
       expect(chatApi.markChatRead).toHaveBeenCalledWith('org');
       expect(chatApi.sendChatMessage).not.toHaveBeenCalled();
+      // With opensAppToForeground: false there's no app UI to show this
+      // finished — the OS's own "sending…" spinner on the action only clears
+      // once the notification is dismissed, so without this the action chip
+      // (and, for Reply, the whole notification) looked stuck forever.
+      await flushPromises();
+      expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-1');
     });
 
-    it('mutes the channel when Mute is tapped', () => {
+    it('mutes the channel when Mute is tapped', async () => {
       listener({
         actionIdentifier: 'MUTE',
         notification: {
-          request: { content: { data: { channelKey: 'organization' } } },
+          request: {
+            identifier: 'notif-2',
+            content: { data: { channelKey: 'organization' } },
+          },
         },
       });
       expect(chatApi.setChannelMuted).toHaveBeenCalledWith(
@@ -97,18 +114,36 @@ describe('registerPushTokenWithBackend', () => {
         true,
       );
       expect(chatApi.sendChatMessage).not.toHaveBeenCalled();
+      await flushPromises();
+      expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-2');
     });
 
-    it('sends the typed reply when Reply is submitted', () => {
+    it('sends the typed reply when Reply is submitted', async () => {
       listener({
         actionIdentifier: 'REPLY',
         userText: 'On my way',
-        notification: { request: { content: { data: { channelKey: 'dm:a:b' } } } },
+        notification: {
+          request: { identifier: 'notif-3', content: { data: { channelKey: 'dm:a:b' } } },
+        },
       });
       expect(chatApi.sendChatMessage).toHaveBeenCalledWith({
         channelKey: 'dm:a:b',
         text: 'On my way',
       });
+      await flushPromises();
+      expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-3');
+    });
+
+    it('still dismisses the notification when the action itself fails', async () => {
+      (chatApi.markChatRead as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      listener({
+        actionIdentifier: 'MARK_READ',
+        notification: {
+          request: { identifier: 'notif-4', content: { data: { channelKey: 'org' } } },
+        },
+      });
+      await flushPromises();
+      expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-4');
     });
 
     it('does nothing when the channelKey is missing', () => {

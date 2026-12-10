@@ -1,7 +1,13 @@
 import { useCallback, useEffect } from 'react';
 import { Linking, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { parseVoiceDeepLink, requestOpenVoice, subscribeOpenVoice } from './openVoiceChannel';
+import { navigateToGameRoom, navigateToVoice } from '../navigation/navigationRef';
+import {
+  OpenVoiceRequest,
+  parseVoiceDeepLink,
+  requestOpenVoice,
+  subscribeOpenVoice,
+} from './openVoiceChannel';
 
 /** Process-wide so remounts don't re-open the same notification / link. */
 const handledKeys = new Set<string>();
@@ -22,16 +28,26 @@ function ensureLinkListener() {
 ensureLinkListener();
 
 /**
- * Renders nothing. Opens Team / Guild Voice when the user taps the ongoing
- * "In voice" notification (deep link) or a `teamcoach://voice/...` URL.
+ * Renders nothing. Opens Team / Guild Voice, the live Games room, or the
+ * 1-on-1 call screen when the user taps the ongoing "In voice" notification
+ * (deep link) or a `teamcoach://voice/...` URL — whichever one that
+ * notification was actually for.
  */
 export function VoiceNotificationBridge() {
   const navigation = useNavigation<any>();
 
   const openVoice = useCallback(
-    (room: 'team' | 'guild') => {
+    (req: OpenVoiceRequest) => {
+      if (req.room === 'game') {
+        navigateToGameRoom(req.gameRoomId);
+        return;
+      }
+      if (req.room === 'direct') {
+        navigateToVoice('direct', { peerId: req.peerId });
+        return;
+      }
       try {
-        navigation.navigate(room === 'guild' ? 'GuildVoice' : 'Voice');
+        navigation.navigate(req.room === 'guild' ? 'GuildVoice' : 'Voice');
       } catch {
         // Navigator not ready / Voice unavailable on this stack.
       }
@@ -40,7 +56,7 @@ export function VoiceNotificationBridge() {
   );
 
   useEffect(() => {
-    return subscribeOpenVoice((req) => openVoice(req.room));
+    return subscribeOpenVoice(openVoice);
   }, [openVoice]);
 
   useEffect(() => {

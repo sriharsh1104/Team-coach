@@ -23,6 +23,7 @@ import { GamesService } from '../games/games.service';
 import {
   DIRECT_VOICE_MAX_PARTICIPANTS,
   GUILD_VOICE_MAX_PARTICIPANTS,
+  TEAM_VOICE_MAX_PARTICIPANTS,
 } from './hosted-room-state';
 import {
   INCOMING_BITRATE_GOOD,
@@ -230,6 +231,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
             select: { isOwner: true },
           });
           isOwner = !!membership?.isOwner;
+          await this.assertTeamCapacity(roomKey, user.id);
         }
 
         const data: VoiceSocketData = {
@@ -1129,6 +1131,23 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     const others = await this.replaceOwnSocketsAndCountOthers(roomKey, userId);
     if (others.size >= DIRECT_VOICE_MAX_PARTICIPANTS) {
       throw new Error('This 1-on-1 call is already full.');
+    }
+  }
+
+  /**
+   * Team voice was the one room kind with no stale-socket replacement — a
+   * connection that never got a clean disconnect (app killed, network lost
+   * mid-call) stayed in `listOccupants` forever, with nothing before this
+   * ever targeting that exact socket to evict it: the ghost showed up as
+   * "already in team voice" for every other member, and no live member's own
+   * leave could ever reach a socket that wasn't theirs.
+   */
+  private async assertTeamCapacity(roomKey: string, userId: string) {
+    const others = await this.replaceOwnSocketsAndCountOthers(roomKey, userId);
+    if (others.size >= TEAM_VOICE_MAX_PARTICIPANTS) {
+      throw new Error(
+        `Team voice is full (${TEAM_VOICE_MAX_PARTICIPANTS} people max).`,
+      );
     }
   }
 

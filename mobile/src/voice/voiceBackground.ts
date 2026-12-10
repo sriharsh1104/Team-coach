@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 
 export type VoiceNotificationAction = 'mute' | 'deafen' | 'leave';
 
+export type VoiceBackgroundRoom = 'team' | 'guild' | 'direct' | 'game';
+
 type NativeVoiceService = {
   startVoiceService?: (
     title: string,
@@ -10,6 +12,8 @@ type NativeVoiceService = {
     muted: boolean,
     deafened: boolean,
     room: string,
+    gameRoomId: string,
+    peerId: string,
   ) => boolean;
   stopVoiceService?: () => boolean;
   addListener?: (
@@ -36,6 +40,11 @@ function loadNative(): NativeVoiceService | null {
  * notification's own Mute/Deafen buttons show the right label — call this
  * again any time either changes. No-op on iOS and on older APKs without the
  * native service.
+ *
+ * `room` used to always collapse to 'team'/'guild' here, so tapping the
+ * notification body while in Game or Direct voice opened Team Voice instead
+ * of the game room / call that notification was actually for. `gameRoomId` /
+ * `peerId` let the native side build a deep link back to the right place.
  */
 export function startVoiceBackground(
   title: string,
@@ -43,7 +52,9 @@ export function startVoiceBackground(
   state: {
     muted?: boolean;
     deafened?: boolean;
-    room?: 'team' | 'guild' | 'direct' | 'game';
+    room?: VoiceBackgroundRoom;
+    gameRoomId?: string;
+    peerId?: string;
   } = {},
 ): void {
   try {
@@ -52,7 +63,9 @@ export function startVoiceBackground(
       text,
       !!state.muted,
       !!state.deafened,
-      state.room === 'guild' ? 'guild' : 'team',
+      state.room ?? 'team',
+      state.gameRoomId ?? '',
+      state.peerId ?? '',
     );
   } catch (err) {
     console.warn('startVoiceBackground failed (voice still works in foreground):', err);

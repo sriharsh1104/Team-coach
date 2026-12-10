@@ -97,7 +97,13 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
   const deactivateRef = useRef(deactivate);
   deactivateRef.current = deactivate;
   useEffect(() => {
-    if (!live && isThisRoom) deactivateRef.current();
+    if (!live && isThisRoom) {
+      // Same guard as an explicit Leave: without it, a producer/consumer
+      // event that fires in the same tick the match ends could still slip
+      // through the auto-join effects below before `isThisRoom` catches up.
+      manuallyLeftRef.current = true;
+      deactivateRef.current();
+    }
   }, [live, isThisRoom]);
 
   // Leave on unmount (navigated away mid-game) — only this room's own session.

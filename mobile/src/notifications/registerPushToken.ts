@@ -197,17 +197,29 @@ function attachReplyListener(
       typeof data?.channelKey === 'string' ? data.channelKey : null;
     if (!channelKey) return;
 
+    // With opensAppToForeground: false, the OS shows its own "sending…" spinner
+    // on the action chip (and, for Reply, a RemoteInput progress state) until
+    // this app tells it the action is done — there's no app UI to update
+    // instead. Without an explicit dismiss here, the notification just sat
+    // there with its spinner running forever, whether the request actually
+    // succeeded or failed, with no way for the user to tell which.
+    const identifier = response.notification.request.identifier;
+    const settle = () =>
+      void Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
+
     if (actionId === CHAT_MARK_READ_ACTION) {
       void chatApi
         .markChatRead(channelKey)
-        .catch((err) => console.warn('Notification mark-as-read failed:', err));
+        .catch((err) => console.warn('Notification mark-as-read failed:', err))
+        .finally(settle);
       return;
     }
 
     if (actionId === CHAT_MUTE_ACTION) {
       void chatApi
         .setChannelMuted(channelKey, true)
-        .catch((err) => console.warn('Notification mute failed:', err));
+        .catch((err) => console.warn('Notification mute failed:', err))
+        .finally(settle);
       return;
     }
 
@@ -218,6 +230,7 @@ function attachReplyListener(
     if (!userText) return;
     void chatApi
       .sendChatMessage({ channelKey, text: userText })
-      .catch((err) => console.warn('Notification reply failed:', err));
+      .catch((err) => console.warn('Notification reply failed:', err))
+      .finally(settle);
   });
 }

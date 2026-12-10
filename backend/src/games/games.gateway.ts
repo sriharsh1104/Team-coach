@@ -181,17 +181,31 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
     });
 
     server.on('connection', async (socket: Socket) => {
-      const data = socket.data as GamesSocketData;
-      if (!data?.userId) return;
-      let set = this.userSockets.get(data.userId);
-      if (!set) this.userSockets.set(data.userId, (set = new Set()));
-      set.add(socket.id);
-      this.flushPendingInvites(data.userId, socket);
-      // Coming back to a room we were in (app reopened / network blip).
-      const room = this.games.markConnected(data.userId);
-      if (room) {
-        await socket.join(this.roomChannel(room.id));
-        socket.emit('room:update', { room, event: { type: 'resumed' } });
+      // This callback isn't awaited by socket.io and sits outside any
+      // @SubscribeMessage handler (the only place Nest's own WS exception
+      // filter catches a throw), so an unhandled rejection here — e.g. a
+      // reconnect race inside markConnected/roomViewById's state-view
+      // builders — would hit main.ts's unhandledRejection handler and
+      // process.exit(1) the whole API, voice included, for every org. Same
+      // class of bug as the mediasoup "Producer not found" leave race fixed
+      // in mediasoup-sfu.service.ts, just a different trigger.
+      try {
+        const data = socket.data as GamesSocketData;
+        if (!data?.userId) return;
+        let set = this.userSockets.get(data.userId);
+        if (!set) this.userSockets.set(data.userId, (set = new Set()));
+        set.add(socket.id);
+        this.flushPendingInvites(data.userId, socket);
+        // Coming back to a room we were in (app reopened / network blip).
+        const room = this.games.markConnected(data.userId);
+        if (room) {
+          await socket.join(this.roomChannel(room.id));
+          socket.emit('room:update', { room, event: { type: 'resumed' } });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `games connection handler failed (socket stays up): ${(err as Error).message}`,
+        );
       }
     });
   }

@@ -348,6 +348,32 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
       </View>
     );
 
+  // A small always-on self-preview, same idea as WhatsApp/FaceTime — without
+  // it, the big view can be showing someone else's camera with no way to
+  // tell what your own camera is actually pointed at and sending out.
+  // Skipped when your own camera already IS the big view, to avoid showing
+  // yourself twice (the header's Flip button still reaches it either way).
+  const selfPreview =
+    voice.isCameraOn && voice.localCamera && !cam.isLocal ? (
+      <View style={styles.camSelfPreview} pointerEvents="none">
+        {RtcView && voice.localCamera.streamURL ? (
+          <RtcView
+            streamURL={voice.localCamera.streamURL}
+            style={styles.camSelfPreviewVideo}
+            objectFit="cover"
+            mirror
+          />
+        ) : VideoView && voice.localCamera.videoTrack ? (
+          <VideoView
+            videoTrack={voice.localCamera.videoTrack}
+            style={styles.camSelfPreviewVideo}
+            objectFit="cover"
+            mirror
+          />
+        ) : null}
+      </View>
+    ) : null;
+
   const picker =
     shares.length > 1 ? (
       <ScrollView
@@ -390,6 +416,17 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
           {cam.isLocal ? 'Your camera' : `${cam.participantName}'s camera`}
           {shares.length > 1 ? ` · ${shares.length} on camera` : ''}
         </Text>
+        {voice.isCameraOn && voice.switchCamera ? (
+          <Pressable
+            onPress={voice.switchCamera}
+            hitSlop={8}
+            style={styles.camFlipBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Flip camera (front/back)"
+          >
+            <AppIcon name="camera-reverse-outline" size={18} color="#fff" />
+          </Pressable>
+        ) : null}
         {voice.isCameraOn ? (
           <Pressable
             onPress={voice.toggleCamera}
@@ -401,7 +438,10 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
         ) : null}
       </View>
       {picker}
-      {videoNode}
+      <View style={styles.camVideoWrap}>
+        {videoNode}
+        {selfPreview}
+      </View>
     </View>
   );
 }
@@ -1783,6 +1823,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     backgroundColor: 'rgba(168,176,255,0.12)',
   },
+  camVideoWrap: { position: 'relative' },
   // Portrait-ish — a face camera, unlike the 16:9 screen-share video below.
   camVideo: {
     width: '100%',
@@ -1794,6 +1835,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#111',
   },
+  camSelfPreview: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    width: 72,
+    height: 96,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.6)',
+    backgroundColor: '#000',
+  },
+  camFlipBtn: { paddingHorizontal: 4 },
+  camSelfPreviewVideo: { width: '100%', height: '100%' },
   shareHeader: {
     flexDirection: 'row',
     alignItems: 'center',

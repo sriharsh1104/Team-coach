@@ -1225,9 +1225,12 @@ export function useHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
-    const title = isGuild ? 'Guild Voice' : 'Team Voice';
+    const title = isGuild ? 'Guild Voice' : isDirect ? 'Call' : 'Team Voice';
     const text = 'You are in voice. Tap to return to the voice channel.';
-    const room = (isGuild ? 'guild' : 'team') as 'team' | 'guild';
+    // This used to always collapse to 'team'/'guild' — a Direct call's
+    // notification said "Team Voice" and tapping it opened Team Voice
+    // instead of the actual 1-on-1 call.
+    const room = voiceRoom;
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const pushNow = () => {
@@ -1235,6 +1238,7 @@ export function useHostedVoiceChannel(
         muted: isMuted,
         deafened: isDeafened,
         room,
+        peerId,
       });
     };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
@@ -1257,7 +1261,7 @@ export function useHostedVoiceChannel(
       sub.remove();
       if (graceTimer) clearTimeout(graceTimer);
     };
-  }, [status, isMuted, isDeafened, isGuild]);
+  }, [status, isMuted, isDeafened, isGuild, isDirect, voiceRoom, peerId]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).
   useEffect(() => {

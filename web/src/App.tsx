@@ -43,6 +43,8 @@ import {
   TeamVoicePage,
 } from './pages/voice/VoicePage';
 import { DirectVoicePage } from './pages/voice/DirectVoicePage';
+import { GamesHubPage } from './pages/games/GamesHubPage';
+import { GameRoomPage } from './pages/games/GameRoomPage';
 import { GoLivePage } from './pages/live/GoLivePage';
 import { SesLoader } from './ui/SesLoader';
 
@@ -192,6 +194,25 @@ export default function App() {
           element={
             <RequireProfileComplete>
               <GuildVoicePage />
+            </RequireProfileComplete>
+          }
+        />
+        {/* Games — open to guild-only members too, same as mobile (which
+            registers the Games screen under both the guild and org drawers).
+            Not nested under /app, which RequireOrg would otherwise block. */}
+        <Route
+          path="/games"
+          element={
+            <RequireProfileComplete>
+              <GamesHubPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/games/:roomId"
+          element={
+            <RequireProfileComplete>
+              <GameRoomPage />
             </RequireProfileComplete>
           }
         />
