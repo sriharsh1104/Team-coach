@@ -50,6 +50,13 @@ export type VoiceChannelController = {
   localCamera: VoiceVideoShare | null;
   remoteCamera: VoiceVideoShare | null;
   cameraShares: VoiceVideoShare[];
+  /**
+   * Currently selected camera for the big viewer — symmetric with
+   * `screenShare` (can resolve to your own camera or anyone else's), unlike
+   * `remoteCamera` which only ever picks a peer's and ignores an explicit
+   * self-selection.
+   */
+  cameraShare?: VoiceVideoShare | null;
   selectCamera: (shareId: string) => void;
   musicShare: VoiceMusicShare | null;
   canShareScreen: boolean;

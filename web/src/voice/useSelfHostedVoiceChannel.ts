@@ -1360,6 +1360,7 @@ export function useSelfHostedVoiceChannel(
     localCamera,
     remoteCamera,
     cameraShares,
+    cameraShare: selectedCamera,
     selectCamera,
     musicShare,
     canShareScreen: canCaptureDisplay(),

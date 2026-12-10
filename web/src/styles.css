@@ -6348,6 +6348,24 @@ button.linkish:hover {
   text-align: center;
 }
 
+.voice-camera-wrap {
+  position: relative;
+}
+
+.voice-self-preview {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 90px;
+  height: 120px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #000;
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
+  transform: scaleX(-1);
+  z-index: 2;
+}
+
 /* ---- Desktop Go Live (Tauri + ffmpeg) ---- */
 .go-live-page .go-live-header {
   margin-bottom: 1rem;

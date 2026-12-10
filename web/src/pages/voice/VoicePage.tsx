@@ -139,9 +139,14 @@ export function VoicePage({ room, peer }: Props) {
   const connected = controller.status === 'connected';
   const connecting = controller.status === 'connecting';
   const activeScreen = controller.screenShare;
-  const activeCamera =
-    controller.remoteCamera ??
-    (controller.isCameraOn ? controller.localCamera : null);
+  // `remoteCamera` only ever resolves to someone else's feed — even picking
+  // "You" from the stage's own picker had no effect, and your own camera was
+  // never shown at all once anyone else's was on, so there was no way to see
+  // what you were actually sending. `cameraShare` is the symmetric selection
+  // (same idea as `screenShare`) that actually honors selecting yourself.
+  const activeCamera = controller.cameraShare ?? null;
+  const showSelfPreview =
+    controller.isCameraOn && controller.localCamera && !activeCamera?.isLocal;
 
   return (
     <div className="page voice-page">
@@ -307,17 +312,22 @@ export function VoicePage({ room, peer }: Props) {
             />
           ) : null}
           {activeCamera ? (
-            <VideoStage
-              label={
-                activeCamera.isLocal
-                  ? 'Your camera'
-                  : `${activeCamera.participantName}'s camera`
-              }
-              share={activeCamera}
-              shares={controller.cameraShares}
-              onSelect={controller.selectCamera}
-              mirrored={activeCamera.isLocal}
-            />
+            <div className="voice-camera-wrap">
+              <VideoStage
+                label={
+                  activeCamera.isLocal
+                    ? 'Your camera'
+                    : `${activeCamera.participantName}'s camera`
+                }
+                share={activeCamera}
+                shares={controller.cameraShares}
+                onSelect={controller.selectCamera}
+                mirrored={activeCamera.isLocal}
+              />
+              {showSelfPreview ? (
+                <SelfCameraPreview share={controller.localCamera!} />
+              ) : null}
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -475,6 +485,38 @@ function VideoStage({
         </p>
       )}
     </figure>
+  );
+}
+
+/**
+ * Small always-on self-preview, same idea as WhatsApp/FaceTime — without it,
+ * the big view can be showing someone else's camera with no way to tell
+ * what your own camera is actually pointed at and sending out. Only rendered
+ * while the big view isn't already yours, so you're never shown twice.
+ */
+function SelfCameraPreview({ share }: { share: VoiceVideoShare }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = share.stream;
+    if (share.stream) {
+      void el.play().catch(() => undefined);
+    }
+    return () => {
+      el.srcObject = null;
+    };
+  }, [share.stream]);
+
+  return (
+    <video
+      ref={videoRef}
+      className="voice-self-preview"
+      autoPlay
+      playsInline
+      muted
+    />
   );
 }
 
