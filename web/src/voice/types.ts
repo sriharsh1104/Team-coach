@@ -75,6 +75,8 @@ export type VoiceChannelController = {
   toggleHandRaise: () => void;
   toggleScreenShare: () => void;
   toggleCamera: () => void;
+  /** Flips front/back on a device with more than one camera; no-op otherwise. */
+  switchCamera?: () => void;
   startMusicShare: (file: File) => void;
   stopMusicShare: () => void;
   muteAll?: () => void;

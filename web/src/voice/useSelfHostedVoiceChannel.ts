@@ -1232,6 +1232,46 @@ export function useSelfHostedVoiceChannel(
     })();
   }, [status, stopLocalCamera, stopLocalScreenShare, refreshParticipants]);
 
+  // Re-acquires getUserMedia with the facing mode flipped and hands the new
+  // track to the existing producer via replaceTrack — no renegotiation, same
+  // pattern as the mobile self-hosted hook's `_switchCamera`. Harmless no-op
+  // on a single-camera desktop: the browser just hands back the one camera
+  // again for either facingMode value.
+  const switchCamera = useCallback(() => {
+    if (!isCameraOnRef.current) return;
+    const producer = cameraProducerRef.current;
+    const oldStream = cameraStreamRef.current;
+    if (!producer || !oldStream) return;
+    const oldTrack = oldStream.getVideoTracks()[0];
+    const currentFacing = oldTrack?.getSettings().facingMode;
+    const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+    void (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: nextFacing },
+          audio: false,
+        });
+        const track = stream.getVideoTracks()[0];
+        if (!track) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        await producer.replaceTrack({ track });
+        track.onended = () => {
+          void stopLocalCamera();
+        };
+        oldStream.getTracks().forEach((t) => t.stop());
+        cameraStreamRef.current = stream;
+        refreshParticipants();
+      } catch (err) {
+        console.warn('switch camera failed:', err);
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Could not flip camera',
+        );
+      }
+    })();
+  }, [refreshParticipants, stopLocalCamera]);
+
   const startMusicShare = useCallback(
     (file: File) => {
       if (status !== 'connected') return;
@@ -1379,6 +1419,7 @@ export function useSelfHostedVoiceChannel(
     toggleHandRaise,
     toggleScreenShare,
     toggleCamera,
+    switchCamera,
     startMusicShare,
     stopMusicShare,
     muteAll: room === 'guild' ? muteAll : undefined,

@@ -22,7 +22,7 @@ import {
   Modal,
   StatusBar,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getToken } from '../../storage/tokenStorage';
 import * as voiceApi from '../../api/voice';
@@ -453,6 +453,234 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
           </Pressable>
         ) : null}
       </View>
+    </View>
+  );
+}
+
+/**
+ * Takes over the whole screen the instant a camera is live, WhatsApp-style:
+ * one big focused feed, your own camera as a small corner PIP with the flip
+ * icon on it, and a bottom control bar — no roster list, no card chrome.
+ * Turns itself off on its own the moment `showCameraStage` goes false again
+ * (every camera off) — see the call site in VoiceChannelBody.
+ */
+function FullscreenVideoCall({
+  voice,
+  title,
+}: {
+  voice: VoiceChannelController;
+  title: string;
+}) {
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [musicPickerOpen, setMusicPickerOpen] = useState(false);
+  const VideoView = useMemo(() => loadVideoView(), []);
+  const RtcView = useMemo(() => loadRtcView(), []);
+
+  const shares = useMemo(() => {
+    if (voice.cameraShares?.length) return voice.cameraShares;
+    return [
+      ...(voice.remoteCamera ? [voice.remoteCamera] : []),
+      ...(voice.localCamera ? [voice.localCamera] : []),
+    ];
+  }, [voice.cameraShares, voice.remoteCamera, voice.localCamera]);
+  const cam = voice.cameraShare ?? voice.remoteCamera ?? voice.localCamera ?? null;
+
+  // Caller only mounts this while showCameraStage is true, but a camera can
+  // close between renders — bail to nothing for one frame rather than crash;
+  // the parent flips back to the roster list right behind it.
+  if (!cam) return null;
+
+  const videoNode =
+    RtcView && cam.streamURL ? (
+      <RtcView
+        streamURL={cam.streamURL}
+        style={styles.vcMainVideo}
+        objectFit="cover"
+        mirror={cam.isLocal}
+      />
+    ) : VideoView && cam.videoTrack ? (
+      <VideoView
+        videoTrack={cam.videoTrack}
+        style={styles.vcMainVideo}
+        objectFit="cover"
+        mirror={cam.isLocal}
+      />
+    ) : (
+      <View style={[styles.vcMainVideo, styles.camPlaceholder]}>
+        <Text style={styles.sharePlaceholderText}>
+          {cam.isLocal ? 'Starting your camera…' : 'Waiting for video…'}
+        </Text>
+      </View>
+    );
+
+  const selfPreview =
+    voice.isCameraOn && voice.localCamera && !cam.isLocal ? (
+      <View
+        style={[styles.vcSelfPreview, { bottom: insets.bottom + 108 }]}
+        pointerEvents="box-none"
+      >
+        {RtcView && voice.localCamera.streamURL ? (
+          <RtcView
+            streamURL={voice.localCamera.streamURL}
+            style={styles.vcSelfPreviewVideo}
+            objectFit="cover"
+            mirror
+          />
+        ) : VideoView && voice.localCamera.videoTrack ? (
+          <VideoView
+            videoTrack={voice.localCamera.videoTrack}
+            style={styles.vcSelfPreviewVideo}
+            objectFit="cover"
+            mirror
+          />
+        ) : null}
+        {voice.switchCamera ? (
+          <Pressable
+            onPress={voice.switchCamera}
+            hitSlop={8}
+            style={styles.vcFlipBtnSelf}
+            accessibilityRole="button"
+            accessibilityLabel="Flip camera (front/back)"
+          >
+            <AppIcon name="camera-reverse-outline" size={14} color="#fff" />
+          </Pressable>
+        ) : null}
+      </View>
+    ) : null;
+
+  const mainFlip =
+    cam.isLocal && voice.switchCamera ? (
+      <Pressable
+        onPress={voice.switchCamera}
+        hitSlop={8}
+        style={[styles.vcFlipBtnMain, { top: insets.top + 56 }]}
+        accessibilityRole="button"
+        accessibilityLabel="Flip camera (front/back)"
+      >
+        <AppIcon name="camera-reverse-outline" size={18} color="#fff" />
+      </Pressable>
+    ) : null;
+
+  const picker =
+    shares.length > 1 ? (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={[styles.sharePickerRow, { marginTop: insets.top + 56 }]}
+      >
+        {shares.map((s) => {
+          const id = s.shareId ?? s.participantId;
+          const active = (cam.shareId ?? cam.participantId) === id;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => voice.selectCamera?.(id)}
+              style={[styles.sharePickerChip, active && styles.sharePickerChipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={s.isLocal ? 'Your camera' : `${s.participantName}'s camera`}
+            >
+              <Text
+                style={[
+                  styles.sharePickerChipText,
+                  active && styles.sharePickerChipTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {s.isLocal ? 'You' : s.participantName}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    ) : null;
+
+  return (
+    <View style={styles.vcRoot}>
+      <StatusBar hidden />
+      {videoNode}
+      {selfPreview}
+      {mainFlip}
+      {picker}
+
+      <View style={[styles.vcTopBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+        <Pressable
+          onPress={() => {
+            if (navigation.canGoBack()) navigation.goBack();
+          }}
+          hitSlop={10}
+          accessibilityLabel="Minimize call"
+          style={styles.vcTopBtn}
+        >
+          <AppIcon name="chevron-back" size={22} color="#fff" />
+        </Pressable>
+        <Text style={styles.vcTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        <View style={styles.vcTopBtn} />
+      </View>
+
+      <View style={[styles.vcBottomBar, { paddingBottom: insets.bottom + 16 }]}>
+        <Pressable
+          style={[styles.vcCtrlBtn, voice.isMuted && styles.vcCtrlBtnDanger]}
+          onPress={voice.toggleMute}
+          accessibilityLabel={voice.isMuted ? 'Unmute mic' : 'Mute mic'}
+        >
+          <AppIcon name={voice.isMuted ? 'mic-off' : 'mic'} size={22} color="#fff" />
+        </Pressable>
+        <Pressable
+          style={[styles.vcCtrlBtn, !voice.isCameraOn && styles.vcCtrlBtnMuted]}
+          onPress={voice.toggleCamera}
+          accessibilityLabel={voice.isCameraOn ? 'Turn off video' : 'Turn on video'}
+        >
+          <AppIcon name="videocam-outline" size={22} color="#fff" />
+        </Pressable>
+        <AudioOutputPicker enabled style={StyleSheet.flatten(styles.vcCtrlBtn)} />
+        <Pressable
+          style={styles.vcCtrlBtn}
+          onPress={() => setMoreOpen(true)}
+          accessibilityLabel="More options"
+        >
+          <AppIcon name="ellipsis-vertical" size={22} color="#fff" />
+        </Pressable>
+        <Pressable
+          style={[styles.vcCtrlBtn, styles.vcCtrlBtnEnd]}
+          onPress={voice.leave}
+          accessibilityLabel="End call"
+        >
+          <AppIcon name="phone-down" size={22} color="#fff" />
+        </Pressable>
+      </View>
+
+      <VoiceMoreSheet
+        visible={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        isScreenSharing={voice.isScreenSharing}
+        musicShareLocal={!!voice.musicShare?.isLocal}
+        musicShareBusy={!!voice.musicShare && !voice.musicShare.isLocal}
+        onToggleScreenShare={voice.toggleScreenShare}
+        allowVideoSwitch={false}
+        isDeafened={voice.isDeafened}
+        onToggleDeafen={voice.toggleDeafen}
+        onMusicPress={() => {
+          if (voice.musicShare?.isLocal) {
+            voice.stopMusicShare();
+            return;
+          }
+          if (voice.musicShare) {
+            emitToast('Someone is already sharing music');
+            return;
+          }
+          setMusicPickerOpen(true);
+        }}
+      />
+      <MusicSharePicker
+        visible={musicPickerOpen}
+        onClose={() => setMusicPickerOpen(false)}
+        onPick={(pick) => voice.startMusicShare(pick)}
+      />
     </View>
   );
 }
@@ -934,6 +1162,19 @@ function VoiceChannelBody({
   };
 
   const showMultipleRooms = rooms && rooms.length > 1;
+
+  // WhatsApp-style fullscreen call takes over the instant a camera is live —
+  // yours or theirs — and hands back to the normal roster list the moment
+  // every camera turns off. Not a separate mode to toggle: it just follows
+  // camera state, same as the user asked for.
+  if (inChannel && showCameraStage) {
+    return (
+      <FullscreenVideoCall
+        voice={voice}
+        title={isDirect ? peer?.name ?? 'Call' : isGuild ? 'Guild Voice' : 'Team Voice'}
+      />
+    );
+  }
 
   return (
     <Screen>
@@ -1885,6 +2126,102 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // ---- Fullscreen (WhatsApp-style) video call ----
+  vcRoot: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  vcMainVideo: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000',
+  },
+  vcSelfPreview: {
+    position: 'absolute',
+    right: 16,
+    width: 84,
+    height: 112,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.6)',
+    backgroundColor: '#111',
+  },
+  vcSelfPreviewVideo: { width: '100%', height: '100%' },
+  vcFlipBtnSelf: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vcFlipBtnMain: {
+    position: 'absolute',
+    right: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vcTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+  vcTopBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vcTitle: {
+    flex: 1,
+    textAlign: 'center',
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 16,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 4,
+  },
+  vcBottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    paddingTop: 14,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  vcCtrlBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vcCtrlBtnMuted: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  vcCtrlBtnDanger: {
+    backgroundColor: 'rgba(239,68,68,0.3)',
+  },
+  vcCtrlBtnEnd: {
+    backgroundColor: '#dc2626',
   },
   shareHeader: {
     flexDirection: 'row',

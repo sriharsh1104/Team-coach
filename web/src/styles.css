@@ -6348,22 +6348,60 @@ button.linkish:hover {
   text-align: center;
 }
 
+.voice-stage-media {
+  position: relative;
+}
+
 .voice-camera-wrap {
   position: relative;
 }
 
-.voice-self-preview {
+.voice-self-preview-wrap {
   position: absolute;
   right: 18px;
   bottom: 18px;
   width: 90px;
   height: 120px;
+  z-index: 2;
+}
+
+.voice-self-preview {
+  width: 100%;
+  height: 100%;
   border-radius: 8px;
   object-fit: cover;
   background: #000;
   border: 1.5px solid rgba(255, 255, 255, 0.6);
   transform: scaleX(-1);
-  z-index: 2;
+}
+
+/* Flip icon — pinned to whichever tile is actually your own camera, same
+   corner spot WhatsApp uses on its own self-view tile. */
+.voice-camera-flip {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.voice-camera-flip:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.voice-camera-flip-self {
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
 }
 
 /* ---- Desktop Go Live (Tauri + ffmpeg) ---- */

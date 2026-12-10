@@ -323,9 +323,15 @@ export function VoicePage({ room, peer }: Props) {
                 shares={controller.cameraShares}
                 onSelect={controller.selectCamera}
                 mirrored={activeCamera.isLocal}
+                onFlipCamera={
+                  activeCamera.isLocal ? controller.switchCamera : undefined
+                }
               />
               {showSelfPreview ? (
-                <SelfCameraPreview share={controller.localCamera!} />
+                <SelfCameraPreview
+                  share={controller.localCamera!}
+                  onFlipCamera={controller.switchCamera}
+                />
               ) : null}
             </div>
           ) : null}
@@ -429,12 +435,15 @@ function VideoStage({
   shares,
   onSelect,
   mirrored = false,
+  onFlipCamera,
 }: {
   label: string;
   share: VoiceVideoShare;
   shares: VoiceVideoShare[];
   onSelect: (shareId: string) => void;
   mirrored?: boolean;
+  /** Only passed for a camera stage whose big view is your own feed. */
+  onFlipCamera?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -469,22 +478,58 @@ function VideoStage({
           ))}
         </div>
       ) : null}
-      {share.stream ? (
-        <video
-          ref={videoRef}
-          className={`voice-stage-video${mirrored ? ' mirrored' : ''}`}
-          autoPlay
-          playsInline
-          muted={share.isLocal}
-        />
-      ) : (
-        <p className="muted voice-stage-empty">
-          {share.isLocal
-            ? 'Others can see your share — local preview is hidden for screen share.'
-            : 'Waiting for video…'}
-        </p>
-      )}
+      <div className="voice-stage-media">
+        {share.stream ? (
+          <video
+            ref={videoRef}
+            className={`voice-stage-video${mirrored ? ' mirrored' : ''}`}
+            autoPlay
+            playsInline
+            muted={share.isLocal}
+          />
+        ) : (
+          <p className="muted voice-stage-empty">
+            {share.isLocal
+              ? 'Others can see your share — local preview is hidden for screen share.'
+              : 'Waiting for video…'}
+          </p>
+        )}
+        {onFlipCamera ? (
+          <button
+            type="button"
+            className="voice-camera-flip"
+            onClick={onFlipCamera}
+            aria-label="Flip camera (front/back)"
+          >
+            <CameraFlipIcon />
+          </button>
+        ) : null}
+      </div>
     </figure>
+  );
+}
+
+function CameraFlipIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path
+        d="M9 3h6l1.6 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-1M15 21H9l-1.6-2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 7l2.5-2.2M16 7l2.3 2.4M8 17l-2.5 2.2M8 17l-2.3-2.4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
   );
 }
 
@@ -494,7 +539,13 @@ function VideoStage({
  * what your own camera is actually pointed at and sending out. Only rendered
  * while the big view isn't already yours, so you're never shown twice.
  */
-function SelfCameraPreview({ share }: { share: VoiceVideoShare }) {
+function SelfCameraPreview({
+  share,
+  onFlipCamera,
+}: {
+  share: VoiceVideoShare;
+  onFlipCamera?: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -510,13 +561,25 @@ function SelfCameraPreview({ share }: { share: VoiceVideoShare }) {
   }, [share.stream]);
 
   return (
-    <video
-      ref={videoRef}
-      className="voice-self-preview"
-      autoPlay
-      playsInline
-      muted
-    />
+    <div className="voice-self-preview-wrap">
+      <video
+        ref={videoRef}
+        className="voice-self-preview"
+        autoPlay
+        playsInline
+        muted
+      />
+      {onFlipCamera ? (
+        <button
+          type="button"
+          className="voice-camera-flip voice-camera-flip-self"
+          onClick={onFlipCamera}
+          aria-label="Flip camera (front/back)"
+        >
+          <CameraFlipIcon />
+        </button>
+      ) : null}
+    </div>
   );
 }
 

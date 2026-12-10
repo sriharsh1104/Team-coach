@@ -226,31 +226,47 @@ export function VoiceFloatingWidget() {
         {...panResponder.panHandlers}
       >
         {showVideo && (
-          <Pressable
-            style={styles.pipVideoBox}
-            onPress={handleOpen}
-            accessibilityLabel="Open video call"
-          >
-            {RtcView && camTrack?.streamURL ? (
-              <RtcView
-                streamURL={camTrack.streamURL}
-                style={styles.pipVideo}
-                objectFit="cover"
-                mirror={camTrack.isLocal}
-              />
-            ) : VideoView && camTrack?.videoTrack ? (
-              <VideoView
-                videoTrack={camTrack.videoTrack}
-                style={styles.pipVideo}
-                objectFit="cover"
-                mirror={camTrack.isLocal}
-              />
-            ) : (
-              <View style={[styles.pipVideo, styles.pipVideoPlaceholder]}>
-                <AppIcon name="videocam-outline" size={20} color="rgba(255,255,255,0.6)" />
-              </View>
-            )}
-          </Pressable>
+          <View style={styles.pipVideoWrap}>
+            <Pressable
+              style={styles.pipVideoBox}
+              onPress={handleOpen}
+              accessibilityLabel="Open video call"
+            >
+              {RtcView && camTrack?.streamURL ? (
+                <RtcView
+                  streamURL={camTrack.streamURL}
+                  style={styles.pipVideo}
+                  objectFit="cover"
+                  mirror={camTrack.isLocal}
+                />
+              ) : VideoView && camTrack?.videoTrack ? (
+                <VideoView
+                  videoTrack={camTrack.videoTrack}
+                  style={styles.pipVideo}
+                  objectFit="cover"
+                  mirror={camTrack.isLocal}
+                />
+              ) : (
+                <View style={[styles.pipVideo, styles.pipVideoPlaceholder]}>
+                  <AppIcon name="videocam-outline" size={20} color="rgba(255,255,255,0.6)" />
+                </View>
+              )}
+            </Pressable>
+            {/* Your own camera can still be flipped from here even while
+                watching someone else's feed big — same control as the main
+                Voice screen, just smaller. */}
+            {controller.isCameraOn && controller.switchCamera ? (
+              <Pressable
+                style={styles.pipFlipBtn}
+                onPress={controller.switchCamera}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Flip camera (front/back)"
+              >
+                <AppIcon name="camera-reverse-outline" size={14} color="#fff" />
+              </Pressable>
+            ) : null}
+          </View>
         )}
 
         <View style={styles.controlsRow}>
@@ -327,13 +343,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 2,
   },
+  pipVideoWrap: {
+    alignSelf: 'center',
+  },
   pipVideoBox: {
     width: PIP_W,
     height: PIP_H,
-    alignSelf: 'center',
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: '#000',
+  },
+  pipFlipBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   // RTCView's underlying native surface needs a concrete pixel size to scale
   // the stream to "cover" — a percentage width/height here left it at the
