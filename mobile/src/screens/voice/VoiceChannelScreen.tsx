@@ -412,21 +412,17 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
     <View style={styles.camBox}>
       <View style={styles.camHeader}>
         <AppIcon name="videocam-outline" size={14} color="#22c55e" />
-        <Text style={styles.shareHeaderText} numberOfLines={1}>
-          {cam.isLocal ? 'Your camera' : `${cam.participantName}'s camera`}
-          {shares.length > 1 ? ` · ${shares.length} on camera` : ''}
-        </Text>
-        {voice.isCameraOn && voice.switchCamera ? (
-          <Pressable
-            onPress={voice.switchCamera}
-            hitSlop={8}
-            style={styles.camFlipBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Flip camera (front/back)"
-          >
-            <AppIcon name="camera-reverse-outline" size={18} color="#fff" />
-          </Pressable>
-        ) : null}
+        {/* flex:1 + minWidth:0 so a long name truncates instead of growing
+            past the row's width and pushing Stop out past the clipped
+            camBox — unclickable and, since camBox clips overflow, invisible
+            too, which is exactly where the old header Flip button ended up
+            for anyone with a longer name. */}
+        <View style={styles.camHeaderTextWrap}>
+          <Text style={styles.shareHeaderText} numberOfLines={1}>
+            {cam.isLocal ? 'Your camera' : `${cam.participantName}'s camera`}
+            {shares.length > 1 ? ` · ${shares.length} on camera` : ''}
+          </Text>
+        </View>
         {voice.isCameraOn ? (
           <Pressable
             onPress={voice.toggleCamera}
@@ -441,6 +437,21 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
       <View style={styles.camVideoWrap}>
         {videoNode}
         {selfPreview}
+        {/* Flip lives on whichever tile is actually your own camera — the
+            self-preview corner normally, or the main view itself when
+            nobody else is on camera and your own feed IS the main view —
+            same placement WhatsApp uses on its own self-view tile. */}
+        {voice.isCameraOn && voice.switchCamera ? (
+          <Pressable
+            onPress={voice.switchCamera}
+            hitSlop={8}
+            style={cam.isLocal ? styles.camFlipBtnMain : styles.camFlipBtnSelf}
+            accessibilityRole="button"
+            accessibilityLabel="Flip camera (front/back)"
+          >
+            <AppIcon name="camera-reverse-outline" size={16} color="#fff" />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -1823,6 +1834,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     backgroundColor: 'rgba(168,176,255,0.12)',
   },
+  camHeaderTextWrap: { flex: 1, minWidth: 0 },
   camVideoWrap: { position: 'relative' },
   // Portrait-ish — a face camera, unlike the 16:9 screen-share video below.
   camVideo: {
@@ -1847,8 +1859,33 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.6)',
     backgroundColor: '#000',
   },
-  camFlipBtn: { paddingHorizontal: 4 },
   camSelfPreviewVideo: { width: '100%', height: '100%' },
+  // Pinned to the self-preview thumbnail's own top-right corner, same spot
+  // WhatsApp puts its flip icon on its self-view tile.
+  camFlipBtnSelf: {
+    position: 'absolute',
+    right: 14,
+    bottom: 78,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // No separate thumbnail when your own camera IS the main view — same icon,
+  // pinned to the main view's own top-right corner instead.
+  camFlipBtnMain: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   shareHeader: {
     flexDirection: 'row',
     alignItems: 'center',
