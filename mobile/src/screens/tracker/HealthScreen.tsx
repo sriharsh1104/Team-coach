@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -26,6 +28,7 @@ import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppIcon, AppIconName } from '../../ui/AppIcon';
+import { FadeIn } from '../../ui/FadeIn';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { emitToast } from '../../ui/toastBus';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
@@ -35,6 +38,15 @@ import {
   requestActivityRecognition,
 } from '../../tracker/phoneSteps';
 import { getStepDeviceId } from '../../tracker/stepDevice';
+import {
+  HEIGHT_CM_MAX,
+  HEIGHT_CM_MIN,
+  WEIGHT_KG_MAX,
+  WEIGHT_KG_MIN,
+  parseDecimal,
+  previewBmi,
+} from '../../tracker/bodyPreview';
+import { BodyInsights, BodySetupCard, categoryTint } from './BodyInsights';
 import { HealthHistoryModal } from './HealthHistoryPanel';
 
 const BADGE_MILESTONES: { value: number; label: string }[] = [
@@ -118,6 +130,7 @@ export function HealthScreen() {
   const [badges, setBadges] = useState<StepBadge[]>([]);
   const [stepGoalInput, setStepGoalInput] = useState('');
   const [weightInput, setWeightInput] = useState('');
+  const [heightInput, setHeightInput] = useState('');
   const [savingGoals, setSavingGoals] = useState(false);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -162,6 +175,7 @@ export function HealthScreen() {
       setData(row);
       setStepGoalInput(String(row.stepGoal));
       setWeightInput(row.weightKg != null ? String(row.weightKg) : '');
+      setHeightInput(row.heightCm != null ? String(row.heightCm) : '');
     } catch {
       emitToast('Could not load health data');
     } finally {
@@ -179,6 +193,7 @@ export function HealthScreen() {
     if (data) {
       setStepGoalInput(String(data.stepGoal));
       setWeightInput(data.weightKg != null ? String(data.weightKg) : '');
+      setHeightInput(data.heightCm != null ? String(data.heightCm) : '');
     }
     setGoalModalOpen(true);
   };
@@ -191,16 +206,28 @@ export function HealthScreen() {
     }
     let weightKg: number | undefined;
     if (weightInput.trim()) {
-      weightKg = Number(weightInput);
-      if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 400) {
-        emitToast('Weight should be between 20 and 400 kg');
+      const w = parseDecimal(weightInput);
+      if (w == null || w < WEIGHT_KG_MIN || w > WEIGHT_KG_MAX) {
+        emitToast(`Weight should be between ${WEIGHT_KG_MIN} and ${WEIGHT_KG_MAX} kg`);
         return;
       }
+      weightKg = w;
+    }
+    let heightCm: number | undefined;
+    if (heightInput.trim()) {
+      const h = parseDecimal(heightInput);
+      if (h == null || h < HEIGHT_CM_MIN || h > HEIGHT_CM_MAX) {
+        emitToast(`Height should be between ${HEIGHT_CM_MIN} and ${HEIGHT_CM_MAX} cm`);
+        return;
+      }
+      heightCm = h;
     }
     setSavingGoals(true);
     try {
-      await updateHealthGoals({ stepGoal, weightKg });
-      emitToast('Goal updated');
+      await updateHealthGoals({ stepGoal, weightKg, heightCm });
+      emitToast(
+        weightKg != null && heightCm != null ? 'Saved · plan updated' : 'Goal updated',
+      );
       setGoalModalOpen(false);
       await refresh(selectedDay);
     } catch {
@@ -278,6 +305,7 @@ export function HealthScreen() {
   const heartGoal = data?.heartGoal ?? 40;
   const heartLeft = data?.heartRemaining ?? Math.max(0, heartGoal - heartPoints);
   const streakTint = '#f59e0b';
+  const bmiPreview = previewBmi(heightInput, weightInput);
   const dayLabel = isToday
     ? 'Today'
     : selectedDay === shiftDay(today, -1)
@@ -450,6 +478,16 @@ export function HealthScreen() {
           </Text>
         </View>
 
+        {data?.body ? (
+          <BodyInsights body={data.body} steps={steps} isToday={isToday} />
+        ) : (
+          <BodySetupCard
+            hasHeight={data?.heightCm != null}
+            hasWeight={data?.weightKg != null}
+            onAdd={openGoalModal}
+          />
+        )}
+
         <View style={styles.card}>
           <CardHeader icon="trophy-outline" label="Streak" tint={streakTint} />
           <Text style={styles.cardValue}>
@@ -511,14 +549,17 @@ export function HealthScreen() {
         presentationStyle="overFullScreen"
         onRequestClose={() => setGoalModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <Pressable
             style={styles.modalDismiss}
             onPress={() => setGoalModalOpen(false)}
           />
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit goals</Text>
+              <Text style={styles.modalTitle}>Edit Goals</Text>
               <Pressable
                 onPress={() => setGoalModalOpen(false)}
                 hitSlop={12}
@@ -527,27 +568,76 @@ export function HealthScreen() {
                 <AppIcon name="close" size={22} color={colors.icon} />
               </Pressable>
             </View>
-            <Text style={styles.goalFieldLabel}>Daily steps</Text>
-            <TextInput
-              style={styles.goalInput}
-              keyboardType="number-pad"
-              value={stepGoalInput}
-              onChangeText={setStepGoalInput}
-              placeholder="10000"
-              placeholderTextColor={colors.textDim}
-            />
-            <Text style={styles.goalFieldLabel}>Weight (kg)</Text>
-            <TextInput
-              style={styles.goalInput}
-              keyboardType="decimal-pad"
-              value={weightInput}
-              onChangeText={setWeightInput}
-              placeholder="70"
-              placeholderTextColor={colors.textDim}
-            />
-            <Text style={styles.modalHint}>
-              Heart point goal is {heartGoal} (~1 point per 100 steps).
-            </Text>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.goalFieldLabel}>Daily steps</Text>
+              <TextInput
+                style={styles.goalInput}
+                keyboardType="number-pad"
+                value={stepGoalInput}
+                onChangeText={setStepGoalInput}
+                placeholder="10000"
+                placeholderTextColor={colors.textDim}
+              />
+              <View style={styles.goalFieldRow}>
+                <View style={styles.goalFieldCol}>
+                  <Text style={styles.goalFieldLabel}>Height (cm)</Text>
+                  <TextInput
+                    style={styles.goalInput}
+                    keyboardType="decimal-pad"
+                    value={heightInput}
+                    onChangeText={setHeightInput}
+                    placeholder="170"
+                    placeholderTextColor={colors.textDim}
+                    maxLength={5}
+                  />
+                </View>
+                <View style={styles.goalFieldCol}>
+                  <Text style={styles.goalFieldLabel}>Weight (kg)</Text>
+                  <TextInput
+                    style={styles.goalInput}
+                    keyboardType="decimal-pad"
+                    value={weightInput}
+                    onChangeText={setWeightInput}
+                    placeholder="70"
+                    placeholderTextColor={colors.textDim}
+                    maxLength={5}
+                  />
+                </View>
+              </View>
+              {bmiPreview ? (
+                <FadeIn animKey={bmiPreview.category}>
+                  <View
+                    style={[
+                      styles.bmiPreview,
+                      { borderColor: categoryTint(bmiPreview.category, colors) },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.bmiPreviewDot,
+                        {
+                          backgroundColor: categoryTint(bmiPreview.category, colors),
+                        },
+                      ]}
+                    />
+                    <Text style={styles.bmiPreviewText}>
+                      BMI {bmiPreview.bmi.toFixed(1)} · {bmiPreview.label}
+                    </Text>
+                  </View>
+                </FadeIn>
+              ) : (
+                <Text style={styles.modalHint}>
+                  Add height and weight to see your BMI, daily protein and an
+                  activity plan.
+                </Text>
+              )}
+              <Text style={styles.modalHint}>
+                Heart point goal is {heartGoal} (~1 point per 100 steps).
+              </Text>
+            </ScrollView>
             <View style={styles.modalActions}>
               <SoftPressable
                 style={styles.cancelBtn}
@@ -566,7 +656,7 @@ export function HealthScreen() {
               </SoftPressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );
@@ -792,6 +882,29 @@ function makeStyles(c: ThemeColors) {
       marginBottom: 4,
       marginTop: 10,
     },
+    goalFieldRow: {
+      flexDirection: 'row' as const,
+      gap: 10,
+    },
+    goalFieldCol: { flex: 1 },
+    bmiPreview: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      alignSelf: 'flex-start' as const,
+      gap: 8,
+      marginTop: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      borderWidth: 1,
+      backgroundColor: c.surface,
+    },
+    bmiPreviewDot: { width: 8, height: 8, borderRadius: 4 },
+    bmiPreviewText: {
+      color: c.text,
+      fontSize: 13,
+      fontWeight: '700' as const,
+    },
     goalInput: {
       borderWidth: 1,
       borderColor: c.border,
@@ -818,6 +931,7 @@ function makeStyles(c: ThemeColors) {
       borderColor: c.border,
       padding: 16,
       zIndex: 1,
+      maxHeight: '90%' as const,
     },
     modalHeader: {
       flexDirection: 'row' as const,

@@ -36,16 +36,11 @@ describe('TrackerService', () => {
       deleteMany: jest.fn(),
     },
   };
-  const pushNotifications = {
-    tokensFor: jest.fn(() => []),
-    send: jest.fn(),
-  };
   let service: TrackerService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    pushNotifications.tokensFor.mockReturnValue([]);
-    service = new TrackerService(prisma as any, pushNotifications as any);
+    service = new TrackerService(prisma as any);
   });
 
   describe('getGoals / getToday', () => {
@@ -55,9 +50,71 @@ describe('TrackerService', () => {
         stepGoal: 10000,
         heartGoal: 40,
         weightKg: null,
+        heightCm: null,
+        body: null,
         currentStreak: 0,
         longestStreak: 0,
       });
+    });
+
+    it('returns body metrics in goals and today once height and weight are saved', async () => {
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 8000,
+        heartGoal: 40,
+        weightKg: 80,
+        heightCm: 170,
+        currentStreak: 0,
+        longestStreak: 0,
+      });
+      prisma.dailyHealthSample.findUnique.mockResolvedValue(null);
+
+      const goals = await service.getGoals('u1');
+      expect(goals.heightCm).toBe(170);
+      expect(goals.body).toMatchObject({
+        bmi: 27.7,
+        category: 'obesity',
+        excessKg: 13.8,
+      });
+
+      const today = await service.getToday('u1', '2026-11-26');
+      expect(today.heightCm).toBe(170);
+      expect(today.body?.proteinSuggestG).toBe(89);
+    });
+
+    it('stores height with the other goals and returns the calculated body', async () => {
+      prisma.healthGoal.findUnique.mockResolvedValue({
+        stepGoal: 10000,
+        heartGoal: 40,
+        weightKg: 62,
+        heightCm: null,
+        currentStreak: 0,
+        longestStreak: 0,
+      });
+      prisma.healthGoal.upsert.mockResolvedValue({
+        stepGoal: 6000,
+        heartGoal: 40,
+        weightKg: 62,
+        heightCm: 170,
+        currentStreak: 0,
+        longestStreak: 0,
+      });
+
+      const out = await service.updateGoals('u1', {
+        stepGoal: 6000,
+        heightCm: 170,
+      });
+
+      expect(prisma.healthGoal.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            stepGoal: 6000,
+            weightKg: 62,
+            heightCm: 170,
+          }),
+        }),
+      );
+      expect(out.heightCm).toBe(170);
+      expect(out.body).toMatchObject({ bmi: 21.5, category: 'healthy' });
     });
 
     it('computes calories burned from steps and the user-set weight', async () => {
@@ -296,7 +353,7 @@ describe('TrackerService', () => {
       expect(prisma.stepBadge.createMany).not.toHaveBeenCalled();
     });
 
-    it('pushes exactly one notification per newly crossed threshold, never twice', async () => {
+    it('does not send step-goal progress notifications when a threshold is crossed', async () => {
       prisma.dailyHealthSample.upsert.mockResolvedValue({
         day: '2026-11-27',
         steps: 5000,
@@ -316,32 +373,15 @@ describe('TrackerService', () => {
         source: 'deviceA',
         syncedAt: new Date(),
       });
-      prisma.dailyHealthSample.update.mockResolvedValue({});
-      prisma.user.findUnique.mockResolvedValue({ expoPushToken: 'tok1' });
-      pushNotifications.tokensFor.mockReturnValue(['tok1']);
 
       await service.upsertDay('u1', { day: '2026-11-27', steps: 5000 });
 
-      expect(prisma.dailyHealthSample.update).toHaveBeenCalledWith({
-        where: { userId_day: { userId: 'u1', day: '2026-11-27' } },
-        data: { notifiedPct: 50 },
-      });
-      expect(pushNotifications.send).toHaveBeenCalledTimes(1);
-      expect(pushNotifications.send).toHaveBeenCalledWith([
-        expect.objectContaining({ to: 'tok1', title: 'Halfway there' }),
-      ]);
-
-      // A second sync still sitting at 50% must not notify again.
-      pushNotifications.send.mockClear();
-      prisma.dailyHealthSample.upsert.mockResolvedValue({
-        day: '2026-11-27',
-        steps: 5050,
-        heartPoints: 0,
-        streakCounted: false,
-        notifiedPct: 50,
-      });
-      await service.upsertDay('u1', { day: '2026-11-27', steps: 5050 });
-      expect(pushNotifications.send).not.toHaveBeenCalled();
+      expect(prisma.dailyHealthSample.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ notifiedPct: expect.anything() }),
+        }),
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });
   });
 

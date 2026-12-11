@@ -92,11 +92,12 @@ async function doRegister() {
         name: 'Guild announcements',
         ...channel,
       });
-      // Step-goal progress pushes (50% / 75% / goal hit) — its own channel so
-      // these can be muted independently of chat/voice/announcements.
+      // Step-goal progress pushes are disabled. Keep the channel silent so
+      // any leftover "Halfway there" / "Good work" alerts stay out of the tray.
       await Notifications.setNotificationChannelAsync('health', {
         name: 'Step goal progress',
-        ...channel,
+        importance: Notifications.AndroidImportance.NONE,
+        showBadge: false,
       });
     }
 

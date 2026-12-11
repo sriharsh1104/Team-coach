@@ -21,6 +21,7 @@ import {
   loadRtcView,
   loadVideoView,
 } from '../screens/voice/VoiceChannelScreen';
+import { localPreviewMirror } from './cameraSwitch';
 
 const BAR_HEIGHT = 56;
 const BAR_WIDTH = 280;
@@ -237,14 +238,14 @@ export function VoiceFloatingWidget() {
                   streamURL={camTrack.streamURL}
                   style={styles.pipVideo}
                   objectFit="cover"
-                  mirror={camTrack.isLocal}
+                  mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
                 />
               ) : VideoView && camTrack?.videoTrack ? (
                 <VideoView
                   videoTrack={camTrack.videoTrack}
                   style={styles.pipVideo}
                   objectFit="cover"
-                  mirror={camTrack.isLocal}
+                  mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
                 />
               ) : (
                 <View style={[styles.pipVideo, styles.pipVideoPlaceholder]}>

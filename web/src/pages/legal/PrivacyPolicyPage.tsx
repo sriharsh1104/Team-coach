@@ -59,7 +59,9 @@ export function PrivacyPolicyPage() {
         <li>
           <strong>Health &amp; fitness (steps)</strong> — with your permission,
           today&apos;s step count from your phone&apos;s step sensor for the
-          in-app Health tracker. We do not use Health Connect for this.
+          in-app Health tracker. We do not use Health Connect for this. If you
+          choose to enter your height and weight, we store them with your
+          account to calculate BMI, daily protein, and an activity plan for you.
         </li>
         <li>
           <strong>Device &amp; app info</strong> — device model / name you

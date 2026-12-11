@@ -30,7 +30,7 @@ export function VerifyEmailPage() {
     return (
       <div className="auth-shell">
         <div className="brand-watermark auth" aria-hidden="true">
-          <img src="/sacred-logo-transparent.png" alt="" />
+          <img src="/sacred-logo-512.png" alt="" />
         </div>
         <div className="auth-card">
           <p className="auth-sub">No verification session. Start from signup.</p>
@@ -96,7 +96,7 @@ export function VerifyEmailPage() {
   return (
     <div className="auth-shell">
       <div className="brand-watermark auth" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
       <form className="auth-card" onSubmit={onSubmit}>
         <button type="button" className="auth-back" onClick={() => navigate(-1)}>

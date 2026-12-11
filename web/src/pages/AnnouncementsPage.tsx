@@ -8,8 +8,9 @@ import {
   type SavedAnnouncementTemplate,
 } from './savedAnnouncementTemplates';
 
-/** Fired once this page has cleared the unread count, so the shell can follow. */
-export const ANNOUNCEMENTS_READ_EVENT = 'announcements:read';
+import { ANNOUNCEMENTS_READ_EVENT } from '../lib/announcementEvents';
+
+export { ANNOUNCEMENTS_READ_EVENT };
 
 const PAGE_SIZE = 20;
 const TITLE_MAX = 120;

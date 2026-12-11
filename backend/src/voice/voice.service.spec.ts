@@ -63,6 +63,7 @@ describe('VoiceService (unit)', () => {
       guildMembership: {
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      voiceBan: { findUnique: jest.fn().mockResolvedValue(null) },
     } as unknown as PrismaService;
     const sfu = {
       isSelfHosted: () => selfHosted,
@@ -277,6 +278,12 @@ describe('VoiceService hosted guild voice (unit)', () => {
         }),
       },
       guildMembership: { findFirst: jest.fn().mockResolvedValue(null) },
+      voiceBan: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
     } as unknown as PrismaService;
     const service = new VoiceService(
       { get: (k: string) => config[k] } as unknown as ConfigService,
@@ -331,7 +338,18 @@ describe('VoiceService hosted guild voice (unit)', () => {
         'roomClient' as never,
       )
       .mockReturnValue(lk as never);
-    return { service, lk };
+    return {
+      service,
+      lk,
+      prisma: prisma as unknown as {
+        membership: { findFirst: jest.Mock };
+        guildMembership: { findFirst: jest.Mock };
+        voiceBan: Record<
+          'findUnique' | 'upsert' | 'deleteMany' | 'findMany',
+          jest.Mock
+        >;
+      },
+    };
   }
 
   it('guild token: own-org guild room, 50 cap, host flag', async () => {
@@ -417,6 +435,46 @@ describe('VoiceService hosted guild voice (unit)', () => {
     await expect(
       service.moderate('u1', { room: 'guild', action: 'kick', userId: 'u1' }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('owner can ban; non-owners and self-bans are refused', async () => {
+    const owner = build({ canModerate: true });
+    owner.prisma.membership.findFirst = jest
+      .fn()
+      // 1st call: resolveGuildAccess (the owner's own roster row)…
+      .mockResolvedValueOnce({ orgId: 'org-1', isOwner: true, role: 'PLAYER' })
+      // …2nd: the ban target's roster row.
+      .mockResolvedValueOnce({ isOwner: false });
+    owner.prisma.guildMembership.findFirst = jest.fn().mockResolvedValue(null);
+    const res = await owner.service.banUser('u1', {
+      room: 'guild',
+      userId: 'p2',
+    });
+    expect(res.banned).toBe(true);
+    expect(owner.prisma.voiceBan.upsert).toHaveBeenCalled();
+    expect(owner.lk.removeParticipant).toHaveBeenCalledWith('guild:org-1', 'p2');
+    await expect(
+      owner.service.banUser('u1', { room: 'guild', userId: 'u1' }),
+    ).rejects.toThrow(BadRequestException);
+
+    const plain = build({ canModerate: false });
+    await expect(
+      plain.service.banUser('u1', { room: 'guild', userId: 'p2' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      plain.service.unbanUser('u1', { room: 'guild', userId: 'p2' }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('banned users get no join config', async () => {
+    const { service, prisma } = build({ canModerate: false });
+    prisma.voiceBan.findUnique = jest.fn().mockResolvedValue({ id: 'b1' });
+    await expect(service.getConfig('u1', 'guild')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(service.getConfig('u1', 'team')).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('team room only supports kick (no mute controls)', async () => {

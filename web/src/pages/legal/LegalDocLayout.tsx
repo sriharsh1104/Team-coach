@@ -16,7 +16,7 @@ export function LegalDocLayout({ title, updated, children }: Props) {
   return (
     <div className="landing legal-landing">
       <div className="brand-watermark" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
 
       <header className="landing-nav legal-topnav">

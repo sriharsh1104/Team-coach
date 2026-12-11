@@ -1,11 +1,9 @@
 import {
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PushNotificationService } from '../common/push-notification.service';
 import {
   CompleteRoutineDto,
   CreateRoutineDto,
@@ -13,6 +11,7 @@ import {
   UpdateRoutineDto,
   UpsertHealthDayDto,
 } from './dto';
+import { computeBodyMetrics } from './body-metrics';
 import { mergeDeviceSteps } from './merge-device-steps';
 
 const DEFAULT_STEP_GOAL = 10000;
@@ -32,12 +31,6 @@ export function heartPointsFromSteps(steps: number): number {
 
 // Consecutive goal-met days worth a permanent badge.
 const STREAK_BADGE_MILESTONES = [7, 30, 90, 180, 365];
-
-const STEP_THRESHOLD_COPY: Record<number, { title: string; body: string }> = {
-  50: { title: 'Halfway there', body: 'Good work, keep going!' },
-  75: { title: 'Almost there', body: 'Just a few more steps — you got this!' },
-  100: { title: 'Goal achieved', body: 'Good work today — milestone achieved!' },
-};
 
 /** Local calendar day ("YYYY-MM-DD") shifted by `delta` days. */
 function shiftDay(day: string, delta: number): string {
@@ -75,12 +68,7 @@ function todayDay(): string {
 
 @Injectable()
 export class TrackerService {
-  private readonly logger = new Logger(TrackerService.name);
-
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly pushNotifications: PushNotificationService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getGoals(userId: string) {
     const row = await this.prisma.healthGoal.findUnique({ where: { userId } });
@@ -93,10 +81,15 @@ export class TrackerService {
       });
       heartGoal = DEFAULT_HEART_GOAL;
     }
+    const stepGoal = row?.stepGoal ?? DEFAULT_STEP_GOAL;
+    const weightKg = row?.weightKg ?? null;
+    const heightCm = row?.heightCm ?? null;
     return {
-      stepGoal: row?.stepGoal ?? DEFAULT_STEP_GOAL,
+      stepGoal,
       heartGoal,
-      weightKg: row?.weightKg ?? null,
+      weightKg,
+      heightCm,
+      body: computeBodyMetrics({ heightCm, weightKg, stepGoal }),
       currentStreak: row?.currentStreak ?? 0,
       longestStreak: row?.longestStreak ?? 0,
     };
@@ -107,15 +100,22 @@ export class TrackerService {
     const stepGoal = dto.stepGoal ?? current.stepGoal;
     const heartGoal = dto.heartGoal ?? current.heartGoal;
     const weightKg = dto.weightKg ?? current.weightKg ?? undefined;
+    const heightCm = dto.heightCm ?? current.heightCm ?? undefined;
     const row = await this.prisma.healthGoal.upsert({
       where: { userId },
-      create: { userId, stepGoal, heartGoal, weightKg },
-      update: { stepGoal, heartGoal, weightKg },
+      create: { userId, stepGoal, heartGoal, weightKg, heightCm },
+      update: { stepGoal, heartGoal, weightKg, heightCm },
     });
     return {
       stepGoal: row.stepGoal,
       heartGoal: row.heartGoal,
       weightKg: row.weightKg,
+      heightCm: row.heightCm,
+      body: computeBodyMetrics({
+        heightCm: row.heightCm,
+        weightKg: row.weightKg,
+        stepGoal: row.stepGoal,
+      }),
       currentStreak: row.currentStreak,
       longestStreak: row.longestStreak,
     };
@@ -150,6 +150,8 @@ export class TrackerService {
       stepGoal: goals.stepGoal,
       heartGoal: goals.heartGoal,
       weightKg: goals.weightKg,
+      heightCm: goals.heightCm,
+      body: goals.body,
       calories: caloriesBurned(steps, goals.weightKg),
       currentStreak: goals.currentStreak,
       longestStreak: goals.longestStreak,
@@ -250,8 +252,6 @@ export class TrackerService {
         goals.longestStreak,
       );
     }
-    await this.maybeNotifyThreshold(userId, sample, goals.stepGoal);
-
     return this.getToday(userId, sample.day);
   }
 
@@ -296,52 +296,6 @@ export class TrackerService {
         data: earned.map((milestone) => ({ userId, milestone })),
         skipDuplicates: true,
       });
-    }
-  }
-
-  private async maybeNotifyThreshold(
-    userId: string,
-    sample: { day: string; steps: number; notifiedPct: number },
-    stepGoal: number,
-  ) {
-    if (stepGoal <= 0) return;
-    const pct = Math.floor((sample.steps / stepGoal) * 100);
-    const crossed = Object.keys(STEP_THRESHOLD_COPY)
-      .map(Number)
-      .filter((t) => pct >= t && t > sample.notifiedPct)
-      .sort((a, b) => a - b);
-    if (!crossed.length) return;
-
-    const highest = crossed[crossed.length - 1];
-    await this.prisma.dailyHealthSample.update({
-      where: { userId_day: { userId, day: sample.day } },
-      data: { notifiedPct: highest },
-    });
-
-    try {
-      const user = await this.prisma.user.findUnique({
-        where: { id: userId },
-        select: { expoPushToken: true },
-      });
-      const tokens = this.pushNotifications.tokensFor(user?.expoPushToken);
-      if (!tokens.length) return;
-      const copy = STEP_THRESHOLD_COPY[highest];
-      await this.pushNotifications.send(
-        tokens.map((to) => ({
-          to,
-          title: copy.title,
-          body: copy.body,
-          data: { type: 'step-goal', pct: highest },
-          collapseId: `step-goal:${userId}:${sample.day}`,
-          channelId: 'health',
-        })),
-      );
-    } catch (err) {
-      this.logger.error(
-        `Step-goal push failed for user ${userId}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
     }
   }
 

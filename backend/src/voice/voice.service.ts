@@ -20,8 +20,19 @@ import { MembershipService } from '../membership/membership.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { VoiceGateway } from './voice.gateway';
-import { VoiceInviteDto, VoiceModerateDto, VoiceRoomName } from './dto';
+import {
+  VoiceBanDto,
+  VoiceInviteDto,
+  VoiceModerateDto,
+  VoiceRoomName,
+} from './dto';
 import { resolveGuildAccess } from './guild-access';
+import {
+  isVoiceBanned,
+  isVoiceBanRoom,
+  VOICE_BANNED_MESSAGE,
+  VoiceBanRoom,
+} from './voice-ban';
 import { resolveDirectRoomAccess } from './direct-access';
 import {
   applyModeration,
@@ -260,13 +271,15 @@ export class VoiceService {
     // LIVEKIT_* secrets happen to be present in the environment.
     if (this.sfu.isSelfHosted()) {
       // Re-check access (incl. direct peer permission) before advertising join.
-      await this.resolveRoom(userId, room, peerId);
+      const selfCtx = await this.resolveRoom(userId, room, peerId);
+      await this.assertNotBanned(selfCtx, userId);
       return { mode: 'self' as const, max, room };
     }
 
     // Config check first so a missing LiveKit setup fails cleanly before any lookups.
     const creds = this.creds();
     const ctx = await this.resolveRoom(userId, room, peerId);
+    await this.assertNotBanned(ctx, userId);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
@@ -339,6 +352,118 @@ export class VoiceService {
       canModerate: ctx.canModerate,
       max,
     };
+  }
+
+  /** Owner-only gate shared by ban / unban / list. */
+  private async resolveBanContext(userId: string, room: VoiceBanRoom) {
+    if (!isVoiceBanRoom(room)) {
+      throw new BadRequestException('Bans apply to team and guild voice only');
+    }
+    const ctx = await this.resolveRoom(userId, room);
+    if (!ctx.isOwner) {
+      throw new ForbiddenException('Only the org owner can ban from voice');
+    }
+    return { orgId: ctx.orgId, roomName: ctx.roomName };
+  }
+
+  /**
+   * Ban someone from a voice room: stored so they cannot rejoin, and removed
+   * from the call right now if they are in it. Owner only, enforced here.
+   */
+  async banUser(userId: string, dto: VoiceBanDto) {
+    if (dto.userId === userId) {
+      throw new BadRequestException('You cannot ban yourself');
+    }
+    const { orgId, roomName } = await this.resolveBanContext(userId, dto.room);
+    const [roster, guild, owner] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId: dto.userId, orgId },
+        select: { isOwner: true },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId: dto.userId, orgId },
+        select: { id: true },
+      }),
+      this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { name: true },
+      }),
+    ]);
+    if (!roster && !guild) {
+      throw new BadRequestException('That person is not in your org or guild');
+    }
+    if (roster?.isOwner) {
+      throw new BadRequestException('Owners cannot be banned');
+    }
+
+    await this.prisma.voiceBan.upsert({
+      where: {
+        orgId_room_userId: { orgId, room: dto.room, userId: dto.userId },
+      },
+      create: { orgId, room: dto.room, userId: dto.userId, bannedById: userId },
+      update: {},
+    });
+
+    let removed = 0;
+    if (this.sfu.isSelfHosted()) {
+      removed = await this.voiceGateway.removeUserFromRoom(
+        roomName,
+        dto.userId,
+        owner.name,
+        true,
+      );
+    } else {
+      try {
+        await this.roomClient(this.creds()).removeParticipant(
+          roomName,
+          dto.userId,
+        );
+        removed = 1;
+      } catch {
+        // not in the call — the stored ban still blocks the next join
+      }
+    }
+    return { banned: true, removed };
+  }
+
+  async unbanUser(userId: string, dto: VoiceBanDto) {
+    const { orgId } = await this.resolveBanContext(userId, dto.room);
+    const res = await this.prisma.voiceBan.deleteMany({
+      where: { orgId, room: dto.room, userId: dto.userId },
+    });
+    return { unbanned: res.count };
+  }
+
+  async listBans(userId: string, room: VoiceBanRoom) {
+    const { orgId } = await this.resolveBanContext(userId, room);
+    const rows = await this.prisma.voiceBan.findMany({
+      where: { orgId, room },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        createdAt: true,
+        user: { select: { id: true, name: true, avatarUrl: true } },
+      },
+    });
+    return {
+      room,
+      bans: rows.map((r) => ({
+        userId: r.user.id,
+        name: r.user.name,
+        avatarUrl: r.user.avatarUrl,
+        bannedAt: r.createdAt,
+      })),
+    };
+  }
+
+  /** Banned people never get a join config (LiveKit token or socket go-ahead). */
+  private async assertNotBanned(
+    ctx: { kind: string; orgId: string },
+    userId: string,
+  ) {
+    if (!isVoiceBanRoom(ctx.kind)) return;
+    if (await isVoiceBanned(this.prisma, ctx.orgId, ctx.kind, userId)) {
+      throw new ForbiddenException(VOICE_BANNED_MESSAGE);
+    }
   }
 
   /**

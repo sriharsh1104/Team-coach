@@ -40,6 +40,13 @@ export class UpdateHealthGoalsDto {
   @Min(20)
   @Max(400)
   weightKg?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(100)
+  @Max(250)
+  heightCm?: number;
 }
 
 export class HealthTodayQueryDto {

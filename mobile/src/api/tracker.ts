@@ -1,9 +1,44 @@
 import { apiClient } from './client';
 
+export type BodyCategory =
+  | 'underweight'
+  | 'healthy'
+  | 'overweight'
+  | 'obesity'
+  | 'severeObesity';
+
+/** Calculated by the backend from saved height + weight (null until both are set). */
+export type BodyMetrics = {
+  heightCm: number;
+  weightKg: number;
+  bmi: number;
+  category: BodyCategory;
+  categoryLabel: string;
+  healthyMinKg: number;
+  healthyMaxKg: number;
+  excessKg: number;
+  belowHealthyKg: number;
+  firstLossKg: number | null;
+  proteinFloorG: number;
+  proteinCerealFloorG: number;
+  proteinMinG: number;
+  proteinMaxG: number;
+  proteinSuggestG: number;
+  proteinRefKg: number;
+  weeklyActivityMin: number;
+  strengthDaysPerWeek: number;
+  extraModerateMinPerDay: number;
+  goalWalkMin: number;
+  startGently: boolean;
+  weightLossPlan: boolean;
+};
+
 export type HealthGoals = {
   stepGoal: number;
   heartGoal: number;
   weightKg: number | null;
+  heightCm: number | null;
+  body: BodyMetrics | null;
   currentStreak: number;
   longestStreak: number;
 };
@@ -98,7 +133,9 @@ export function upsertHealthDay(
 }
 
 export function updateHealthGoals(
-  body: Partial<Pick<HealthGoals, 'stepGoal' | 'heartGoal' | 'weightKg'>>,
+  body: Partial<
+    Pick<HealthGoals, 'stepGoal' | 'heartGoal' | 'weightKg' | 'heightCm'>
+  >,
 ) {
   return apiClient
     .patch<HealthGoals>('/tracker/health/goals', body)

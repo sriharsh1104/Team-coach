@@ -17,6 +17,7 @@ import { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { MembershipService } from '../membership/membership.service';
 import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { resolveGuildAccess } from './guild-access';
+import { assertNotVoiceBanned } from './voice-ban';
 import { resolveDirectRoomAccess } from './direct-access';
 import { resolveGameAccess, GAME_VOICE_MAX_PARTICIPANTS } from './game-access';
 import { GamesService } from '../games/games.service';
@@ -222,6 +223,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           roomKey = `guild:${orgId}`;
           canModerate = access.canModerate;
           isOwner = access.isOwner;
+          await assertNotVoiceBanned(this.prisma, orgId, 'guild', user.id);
           await this.assertGuildCapacity(roomKey, user.id);
         } else {
           orgId = await this.chatService.getOrgIdForUser(payload.sub);
@@ -231,6 +233,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
             select: { isOwner: true },
           });
           isOwner = !!membership?.isOwner;
+          await assertNotVoiceBanned(this.prisma, orgId, 'team', user.id);
           await this.assertTeamCapacity(roomKey, user.id);
         }
 
@@ -1071,17 +1074,31 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       throw new Error('Only the org owner can kick');
     }
 
-    const sockets = await this.server
-      .in(this.roomFor(data.roomKey))
-      .fetchSockets();
+    return {
+      kicked: await this.removeUserFromRoom(data.roomKey, targetId, data.userName),
+    };
+  }
+
+  /**
+   * Drops every live socket of `targetId` in a room. Used by the socket
+   * `kick` event and by the HTTP ban route (which has no socket of its own).
+   * Returns how many sockets were closed.
+   */
+  async removeUserFromRoom(
+    roomKey: string,
+    targetId: string,
+    by: string,
+    banned = false,
+  ): Promise<number> {
+    const sockets = await this.server.in(this.roomFor(roomKey)).fetchSockets();
     let kicked = 0;
     for (const s of sockets) {
       if ((s.data as Partial<VoiceSocketData>)?.userId !== targetId) continue;
-      s.emit('kicked', { by: data.userName });
+      s.emit('kicked', { by, ...(banned ? { banned: true } : {}) });
       s.disconnect(true); // handleDisconnect closes its media + notifies the room
       kicked += 1;
     }
-    return { kicked };
+    return kicked;
   }
 
   private assertModerator(client: Socket): VoiceSocketData {

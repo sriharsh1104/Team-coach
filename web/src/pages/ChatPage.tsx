@@ -152,6 +152,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const socketRef = useRef<Socket | null>(null);
+  // Per-page (not module-level) so one account's messages can never leak into
+  // another session's chat after a logout/login.
+  const historyCacheRef = useRef(new Map<string, ChatMessage[]>());
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -362,58 +365,100 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       });
   }, [variant]);
 
+  // One socket for the whole page. Previously every channel switch tore the
+  // socket down and reconnected only AFTER history + mark-read had finished,
+  // which is what made switching chats feel slow.
   useEffect(() => {
-    if (!activeKey) return;
-    let cancelled = false;
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!token) return;
+    const socket = chatApi.connectChatSocket(token);
+    socketRef.current = socket;
+    return () => {
+      socket.disconnect();
+      if (socketRef.current === socket) socketRef.current = null;
+    };
+  }, []);
 
-    (async () => {
-      const history = await chatApi.getChatHistory(activeKey).catch(() => []);
-      if (cancelled) return;
-      setMessages(Array.isArray(history) ? history : []);
-      await chatApi.markChatRead(activeKey).catch(() => undefined);
+  useEffect(() => {
+    if (!activeKey) return;
+    const socket = socketRef.current;
+    let cancelled = false;
 
-      socketRef.current?.disconnect();
-      const socket = chatApi.connectChatSocket(token);
-      socketRef.current = socket;
-      socket.on('connect', () => {
-        socket.emit('channel:join', { channelKey: activeKey });
-        socket.emit('channel:delivered', { channelKey: activeKey });
-        socket.emit('channel:read', { channelKey: activeKey });
+    // Show what we already have for this channel straight away, then refresh.
+    // (Avoids both a blank list and the previous channel's messages lingering.)
+    setMessages(historyCacheRef.current.get(activeKey) ?? []);
+
+    const markSeen = () => {
+      socket?.emit('channel:join', { channelKey: activeKey });
+      socket?.emit('channel:delivered', { channelKey: activeKey });
+      socket?.emit('channel:read', { channelKey: activeKey });
+    };
+    let historyLoaded = false;
+    const liveDuringFetch: ChatMessage[] = [];
+    const onMessage = (message: ChatMessage) => {
+      if (message.channelKey && message.channelKey !== activeKey) return;
+      if (!historyLoaded) liveDuringFetch.push(message);
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === message.id)) return prev;
+        const next = [...prev, message];
+        historyCacheRef.current.set(activeKey, next);
+        return next;
       });
-      socket.on('message:new', (message: ChatMessage) => {
-        if (message.channelKey && message.channelKey !== activeKey) return;
-        setMessages((prev) =>
-          prev.some((m) => m.id === message.id) ? prev : [...prev, message],
-        );
-        void chatApi.markChatRead(activeKey);
-        socket.emit('channel:read', { channelKey: activeKey });
-      });
-      socket.on(
-        'poll:updated',
-        (payload: {
-          messageId?: string;
-          channelKey?: string;
-          poll?: ChatMessage['poll'];
-        }) => {
-          if (payload.channelKey && payload.channelKey !== activeKey) return;
-          if (!payload.messageId) return;
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === payload.messageId
-                ? { ...m, poll: payload.poll ?? null }
-                : m,
-            ),
-          );
-        },
+      void chatApi.markChatRead(activeKey).catch(() => undefined);
+      socket?.emit('channel:read', { channelKey: activeKey });
+    };
+    const onPoll = (payload: {
+      messageId?: string;
+      channelKey?: string;
+      poll?: ChatMessage['poll'];
+    }) => {
+      if (payload.channelKey && payload.channelKey !== activeKey) return;
+      if (!payload.messageId) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === payload.messageId
+            ? { ...m, poll: payload.poll ?? null }
+            : m,
+        ),
       );
-    })();
+    };
+
+    if (socket) {
+      // Already connected → join now; otherwise (first load / reconnect) the
+      // 'connect' handler does it.
+      if (socket.connected) markSeen();
+      socket.on('connect', markSeen);
+      socket.on('message:new', onMessage);
+      socket.on('poll:updated', onPoll);
+    }
+
+    // History and mark-read run in parallel with the socket join; mark-read
+    // is fire-and-forget so it never delays the messages appearing.
+    void chatApi
+      .getChatHistory(activeKey)
+      .catch(() => [] as ChatMessage[])
+      .then((history) => {
+        if (cancelled) return;
+        historyLoaded = true;
+        const base = Array.isArray(history) ? history : [];
+        // Keep any live message that arrived while history was in flight.
+        const list = [
+          ...base,
+          ...liveDuringFetch.filter((m) => !base.some((h) => h.id === m.id)),
+        ];
+        historyCacheRef.current.set(activeKey, list);
+        setMessages(list);
+      });
+    void chatApi.markChatRead(activeKey).catch(() => undefined);
 
     return () => {
       cancelled = true;
-      socketRef.current?.disconnect();
-      socketRef.current = null;
+      if (socket) {
+        socket.off('connect', markSeen);
+        socket.off('message:new', onMessage);
+        socket.off('poll:updated', onPoll);
+        if (socket.connected) socket.emit('channel:leave', { channelKey: activeKey });
+      }
     };
   }, [activeKey]);
 
@@ -855,7 +900,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
                 <div className="messages" ref={listRef}>
                   <div className="chat-thread-watermark" aria-hidden="true">
-                    <img src="/sacred-logo-transparent.png" alt="" />
+                    <img src="/sacred-logo-512.png" alt="" />
                   </div>
                   {messages.map((m) => {
                     const mine = m.senderId === user?.id;

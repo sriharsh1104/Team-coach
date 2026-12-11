@@ -3,7 +3,7 @@ import { GuildLoginTab } from './GuildLoginTab';
 const GUILD = {
   name: 'Sacred Esports',
   id: '3015174327',
-  logo: '/sacred-logo-transparent.png',
+  logo: '/sacred-logo-512.png',
 };
 
 const OFFICERS = [

@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import * as authApi from '../api/auth';
@@ -32,6 +33,52 @@ function toAuthUser(me: AuthUser): AuthUser {
     isPlatformAdmin: me.isPlatformAdmin ?? false,
     canDirectVoice: me.canDirectVoice ?? false,
   };
+}
+
+/**
+ * Last known session, kept so a reload / desktop cold start can render the app
+ * immediately instead of sitting on a loader until /auth/me answers. It is a
+ * hint only: /auth/me still runs on every start and replaces it, and a 401
+ * clears it through the normal session-expired path. Tied to the current
+ * token so a different login can never pick up someone else's snapshot.
+ */
+const SNAPSHOT_KEY = 'team_coach_auth_snapshot';
+
+type AuthSnapshot = {
+  tokenTail: string;
+  user: AuthUser;
+  org: OrgSummary | null;
+  guild: GuildSummary | null;
+  pendingOrgCreation: PendingOrgCreation | null;
+};
+
+function readSnapshot(): AuthSnapshot | null {
+  try {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    if (!token || !raw) return null;
+    const snap = JSON.parse(raw) as AuthSnapshot;
+    if (snap?.tokenTail !== token.slice(-16) || !snap.user?.id) return null;
+    return snap;
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot(snap: Omit<AuthSnapshot, 'tokenTail'> | null) {
+  try {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!snap || !token) {
+      localStorage.removeItem(SNAPSHOT_KEY);
+      return;
+    }
+    localStorage.setItem(
+      SNAPSHOT_KEY,
+      JSON.stringify({ ...snap, tokenTail: token.slice(-16) }),
+    );
+  } catch {
+    // storage full / blocked — the app just boots the slower way
+  }
 }
 
 interface AuthContextValue {
@@ -77,12 +124,16 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [isLoading, setIsLoading] = useState(true);
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [org, setOrgState] = useState<OrgSummary | null>(null);
-  const [guild, setGuildState] = useState<GuildSummary | null>(null);
+  const [snapshot] = useState(readSnapshot);
+  // With a snapshot we can render right away and let /auth/me confirm it.
+  const [isLoading, setIsLoading] = useState(!snapshot);
+  const [user, setUser] = useState<AuthUser | null>(snapshot?.user ?? null);
+  const [org, setOrgState] = useState<OrgSummary | null>(snapshot?.org ?? null);
+  const [guild, setGuildState] = useState<GuildSummary | null>(
+    snapshot?.guild ?? null,
+  );
   const [pendingOrgCreation, setPendingOrgCreationState] =
-    useState<PendingOrgCreation | null>(null);
+    useState<PendingOrgCreation | null>(snapshot?.pendingOrgCreation ?? null);
 
   useEffect(() => {
     (async () => {
@@ -97,13 +148,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOrgState(me.org);
         setGuildState(me.guild);
         setPendingOrgCreationState(me.pendingOrgCreation ?? null);
-      } catch {
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
+      } catch (err) {
+        const status = (err as { response?: { status?: number } })?.response
+          ?.status;
+        // Offline / server hiccup while we already have a snapshot: stay
+        // signed in on what we know. Anything else drops the session, as before.
+        if (!snapshot || status === 401) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setUser(null);
+          setOrgState(null);
+          setGuildState(null);
+          setPendingOrgCreationState(null);
+        }
       } finally {
         setIsLoading(false);
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- boot once
   }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+    writeSnapshot(user ? { user, org, guild, pendingOrgCreation } : null);
+  }, [isLoading, user, org, guild, pendingOrgCreation]);
 
   const applyAuthResponse = useCallback(async (response: AuthResponse) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
@@ -225,32 +292,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  return (
-    <AuthContext.Provider
-      value={{
-        isLoading,
-        user,
-        org,
-        guild,
-        pendingOrgCreation,
-        signup,
-        completeEmailVerification,
-        resendEmailVerification,
-        login,
-        loginWithGoogle,
-        completeTwoFactorLogin,
-        applyAuthResponse,
-        logout,
-        refreshOrg,
-        refreshUser,
-        setOrg,
-        setGuild,
-        setPendingOrgCreation,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  // Stable identity: without this every provider render re-rendered every
+  // component that calls useAuth().
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      isLoading,
+      user,
+      org,
+      guild,
+      pendingOrgCreation,
+      signup,
+      completeEmailVerification,
+      resendEmailVerification,
+      login,
+      loginWithGoogle,
+      completeTwoFactorLogin,
+      applyAuthResponse,
+      logout,
+      refreshOrg,
+      refreshUser,
+      setOrg,
+      setGuild,
+      setPendingOrgCreation,
+    }),
+    [
+      isLoading,
+      user,
+      org,
+      guild,
+      pendingOrgCreation,
+      signup,
+      completeEmailVerification,
+      resendEmailVerification,
+      login,
+      loginWithGoogle,
+      completeTwoFactorLogin,
+      applyAuthResponse,
+      logout,
+      refreshOrg,
+      refreshUser,
+      setOrg,
+      setGuild,
+      setPendingOrgCreation,
+    ],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

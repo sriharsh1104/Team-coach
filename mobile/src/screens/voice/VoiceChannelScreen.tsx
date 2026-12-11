@@ -32,6 +32,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useVoiceContext } from '../../voice/VoiceContext';
 import { useVoiceOccupancy } from '../../voice/useVoiceOccupancy';
 import { VoiceChannelController, VoiceParticipant, ConnectionQualityLevel } from '../../voice/types';
+import { localPreviewMirror } from '../../voice/cameraSwitch';
 import { Screen } from '../../brand/Screen';
 import { AppIcon } from '../../ui/AppIcon';
 import { haptic } from '../../ui/haptics';
@@ -331,14 +332,14 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
         streamURL={cam.streamURL}
         style={styles.camVideo}
         objectFit="cover"
-        mirror={cam.isLocal}
+        mirror={localPreviewMirror(cam.isLocal, voice.cameraFacing)}
       />
     ) : VideoView && cam.videoTrack ? (
       <VideoView
         videoTrack={cam.videoTrack}
         style={styles.camVideo}
         objectFit="cover"
-        mirror={cam.isLocal}
+        mirror={localPreviewMirror(cam.isLocal, voice.cameraFacing)}
       />
     ) : (
       <View style={[styles.camVideo, styles.camPlaceholder]}>
@@ -361,14 +362,14 @@ function CameraViewer({ voice }: { voice: VoiceChannelController }) {
             streamURL={voice.localCamera.streamURL}
             style={styles.camSelfPreviewVideo}
             objectFit="cover"
-            mirror
+            mirror={localPreviewMirror(true, voice.cameraFacing)}
           />
         ) : VideoView && voice.localCamera.videoTrack ? (
           <VideoView
             videoTrack={voice.localCamera.videoTrack}
             style={styles.camSelfPreviewVideo}
             objectFit="cover"
-            mirror
+            mirror={localPreviewMirror(true, voice.cameraFacing)}
           />
         ) : null}
       </View>
@@ -498,14 +499,14 @@ function FullscreenVideoCall({
         streamURL={cam.streamURL}
         style={styles.vcMainVideo}
         objectFit="cover"
-        mirror={cam.isLocal}
+        mirror={localPreviewMirror(cam.isLocal, voice.cameraFacing)}
       />
     ) : VideoView && cam.videoTrack ? (
       <VideoView
         videoTrack={cam.videoTrack}
         style={styles.vcMainVideo}
         objectFit="cover"
-        mirror={cam.isLocal}
+        mirror={localPreviewMirror(cam.isLocal, voice.cameraFacing)}
       />
     ) : (
       <View style={[styles.vcMainVideo, styles.camPlaceholder]}>
@@ -526,14 +527,14 @@ function FullscreenVideoCall({
             streamURL={voice.localCamera.streamURL}
             style={styles.vcSelfPreviewVideo}
             objectFit="cover"
-            mirror
+            mirror={localPreviewMirror(true, voice.cameraFacing)}
           />
         ) : VideoView && voice.localCamera.videoTrack ? (
           <VideoView
             videoTrack={voice.localCamera.videoTrack}
             style={styles.vcSelfPreviewVideo}
             objectFit="cover"
-            mirror
+            mirror={localPreviewMirror(true, voice.cameraFacing)}
           />
         ) : null}
         {voice.switchCamera ? (
@@ -1145,6 +1146,65 @@ function VoiceChannelBody({
     : [];
   const lobbyOccupants: VoiceOccupant[] = !inChannel ? occupancy.participants : [];
 
+  // Ban: owner only, team / guild rooms (the server re-checks both). Unlike
+  // kick, a ban also stops them rejoining, and works on people in the lobby.
+  const canBan = !!org?.isOwner && (roomKind === 'team' || roomKind === 'guild');
+  const banRoom: voiceApi.VoiceBanRoom = roomKind === 'guild' ? 'guild' : 'team';
+  const [bans, setBans] = useState<voiceApi.VoiceBanEntry[]>([]);
+  const refreshBans = useCallback(async () => {
+    if (!canBan) return;
+    try {
+      setBans(await voiceApi.getVoiceBans(banRoom));
+    } catch {
+      // convenience list only — ban / unban report their own errors
+    }
+  }, [canBan, banRoom]);
+  useEffect(() => {
+    void refreshBans();
+  }, [refreshBans]);
+
+  const handleBan = (target: { id: string; name: string }) => {
+    Alert.alert(
+      'Ban from Voice',
+      `Ban ${target.name}? They will be removed now and cannot join ${
+        banRoom === 'guild' ? 'Guild' : 'Team'
+      } Voice again until you unban them.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Ban',
+          style: 'destructive',
+          onPress: () => {
+            voiceApi
+              .banVoiceUser(banRoom, target.id)
+              .then(() => {
+                haptic('success');
+                emitToast(`${target.name} was banned from voice`);
+                void refreshBans();
+                void refreshOccupancy();
+              })
+              .catch((err: { response?: { data?: { message?: string } } }) => {
+                haptic('error');
+                emitToast(
+                  err?.response?.data?.message || 'Could not ban this person',
+                );
+              });
+          },
+        },
+      ],
+    );
+  };
+
+  const handleUnban = (target: voiceApi.VoiceBanEntry) => {
+    voiceApi
+      .unbanVoiceUser(banRoom, target.userId)
+      .then(() => {
+        emitToast(`${target.name} can join voice again`);
+      })
+      .catch(() => emitToast('Could not unban this person'))
+      .finally(() => void refreshBans());
+  };
+
   const handleKick = (participant: ListItem) => {
     if (participant.isSelf) return;
     Alert.alert(
@@ -1295,9 +1355,55 @@ function VoiceChannelBody({
                       />
                     </View>
                   </View>
+                  {canBan && item.id !== selfId && (
+                    <Pressable
+                      hitSlop={8}
+                      style={styles.kickBtn}
+                      onPress={() => handleBan(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ban ${item.name}`}
+                    >
+                      <AppIcon name="ban" size={16} color="#f23f43" />
+                    </Pressable>
+                  )}
                 </View>
               )}
             />
+          </>
+        )}
+
+        {!inChannel && canBan && bans.length > 0 && (
+          <>
+            <Text style={themed.sectionTitle}>Banned From Voice</Text>
+            <ScrollView style={{ maxHeight: 200, flexGrow: 0 }}>
+            {bans.map((b) => (
+              <View key={b.userId} style={themed.participantRow}>
+                <View style={styles.avatarWrapper}>
+                  <View style={styles.avatar}>
+                    <ChannelAvatar
+                      uri={b.avatarUrl}
+                      size={32}
+                      fallback={(b.name[0] ?? '?').toUpperCase()}
+                      previewable={false}
+                    />
+                  </View>
+                </View>
+                <View style={styles.participantInfo}>
+                  <Text style={themed.participantName} numberOfLines={1}>
+                    {b.name}
+                  </Text>
+                </View>
+                <Pressable
+                  hitSlop={8}
+                  onPress={() => handleUnban(b)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Unban ${b.name}`}
+                >
+                  <Text style={themed.mutedHint}>Unban</Text>
+                </Pressable>
+              </View>
+            ))}
+            </ScrollView>
           </>
         )}
 
@@ -1512,6 +1618,19 @@ function VoiceChannelBody({
                       accessibilityLabel={`Kick ${item.name}`}
                     >
                       <AppIcon name="person-remove" size={16} color="#f23f43" />
+                    </Pressable>
+                  )}
+
+                  {/* Ban — org owner only; kicks and blocks rejoining */}
+                  {!item.isSelf && canBan && (
+                    <Pressable
+                      hitSlop={8}
+                      style={styles.kickBtn}
+                      onPress={() => handleBan(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ban ${item.name}`}
+                    >
+                      <AppIcon name="ban" size={16} color="#f23f43" />
                     </Pressable>
                   )}
                 </View>

@@ -119,6 +119,8 @@ export interface VoiceChannelController {
   toggleCamera: () => void;
   /** Flip between front and back camera while it's on. No-op if it's off. */
   switchCamera?: () => void;
+  /** Which local lens is live. Used so the back-camera preview is not mirrored. */
+  cameraFacing?: 'user' | 'environment';
   /**
    * Self-hosted: local uplink looks weak (loss/RTT). UI can warn to turn off
    * camera/screen — we never force-stop video.

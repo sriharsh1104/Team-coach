@@ -31,7 +31,7 @@ export function ForgotPasswordPage() {
   return (
     <div className="auth-shell">
       <div className="brand-watermark auth" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
       <form className="auth-card" onSubmit={onSubmit}>
         <h1 className="brand">

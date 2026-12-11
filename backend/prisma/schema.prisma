@@ -182,6 +182,7 @@ model User {
   contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
   contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
   liveSessions          LiveSession[]
+  voiceBans             VoiceBan[]
 
   @@index([profileCompletionExpiresAt])
 }
@@ -393,6 +394,25 @@ model Org {
   gameMatches        GameMatch[]
   contentCreators    ContentCreator[]
   liveSessions       LiveSession[]
+  voiceBans          VoiceBan[]
+}
+
+// Org-owner ban from one voice room ('team' | 'guild'). A banned user is
+// refused at config + socket-connect time (and removed from the live call
+// when the ban is issued), so a modified client cannot rejoin.
+model VoiceBan {
+  id         String   @id @default(cuid())
+  orgId      String
+  room       String
+  userId     String
+  bannedById String
+  createdAt  DateTime @default(now())
+
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, room, userId])
+  @@index([userId])
 }
 
 // Content creator roster — everyone in the org can read; only the org owner
@@ -1166,6 +1186,8 @@ model HealthGoal {
   heartGoal     Int      @default(40)
   /// Body weight in kg, user-set — powers the calorie-burned estimate.
   weightKg      Float?
+  /// Height in cm, user-set — with weight it powers BMI, protein, and the activity plan.
+  heightCm      Float?
   /// Consecutive local days the step goal has been met, up to today.
   currentStreak Int      @default(0)
   longestStreak Int      @default(0)

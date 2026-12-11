@@ -2730,6 +2730,12 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
   background: #0a0a0c;
 }
 
+/* In-page loads: stay invisible for the first moments so a chunk/data fetch
+   that finishes quickly never flashes a loader. */
+.ses-loader:not(.ses-loader-fullscreen) {
+  animation: fade-swap-in 0.28s ease 0.2s backwards;
+}
+
 .ses-loader img {
   width: min(240px, 62vw);
   aspect-ratio: 1;
@@ -6220,7 +6226,64 @@ button.linkish:hover {
 
 .voice-host-actions {
   display: flex;
+  align-items: center;
   gap: 0.35rem;
+  margin-inline-start: auto;
+}
+
+/* Kick / ban icon buttons — red on hover so the destructive intent is clear. */
+.voice-mod-btn {
+  border: 1px solid var(--border);
+}
+
+.voice-mod-btn:hover,
+.voice-mod-btn:focus-visible {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+
+.voice-bans {
+  margin-block-start: 1.5rem;
+}
+
+.voice-bans .voice-person-name {
+  flex: 1;
+}
+
+.voice-confirm-dialog {
+  inline-size: min(100% - 48px, 400px);
+  padding: 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.voice-confirm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.voice-confirm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.voice-confirm-title {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+
+/* Space is always reserved so a late error never shifts the buttons. */
+.voice-confirm-error {
+  min-block-size: 1.2em;
+}
+
+.voice-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
 }
 
 .voice-avatar {

@@ -12,7 +12,7 @@ export function SesLoader({ label, fullscreen = false }: SesLoaderProps) {
       aria-live="polite"
       aria-label={label}
     >
-      <img src="/sacred-logo-transparent.png" alt="" />
+      <img src="/sacred-logo-512.png" alt="" />
     </div>
   );
 }

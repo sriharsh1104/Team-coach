@@ -33,5 +33,20 @@ export default defineConfig({
       : 'modules',
     minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    rollupOptions: {
+      output: {
+        // Pages are lazy chunks (src/routes/lazyPages.ts). Keep the framework
+        // in its own file so it stays cached across app releases; heavy libs
+        // used by one feature (mediasoup, qrcode, phone input) stay inside the
+        // chunks that import them and load only with those pages.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) {
+            return 'react-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

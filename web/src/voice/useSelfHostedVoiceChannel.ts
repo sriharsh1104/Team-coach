@@ -782,17 +782,19 @@ export function useSelfHostedVoiceChannel(
         applyVoiceState(payload);
       });
 
-      socket.on('kicked', (payload: { by?: string }) => {
+      socket.on('kicked', (payload: { by?: string; banned?: boolean }) => {
         sessionWantedRef.current = false;
         teardownMedia();
         closeSocket();
         resetUiState();
         setErrorMessage(
-          payload?.by === 'another device'
-            ? 'You joined voice from another device, so this one was disconnected.'
-            : payload?.by
-              ? `You were removed from the voice channel by ${payload.by}.`
-              : 'You were removed from the voice channel.',
+          payload?.banned
+            ? 'You have been banned from this voice channel by the org owner.'
+            : payload?.by === 'another device'
+              ? 'You joined voice from another device, so this one was disconnected.'
+              : payload?.by
+                ? `You were removed from the voice channel by ${payload.by}.`
+                : 'You were removed from the voice channel.',
         );
         setStatus('error');
       });

@@ -49,6 +49,13 @@ import {
   readInboundAudioStats,
   readOutboundMicStats,
 } from './selfHostedVoiceStability';
+import {
+  releaseCameraStream,
+  switchLocalCamera,
+  type CameraFacing,
+  type CameraSwitchProducer,
+  type CameraSwitchStream,
+} from './cameraSwitch';
 
 function emitAsync<T = any>(socket: Socket, event: string, payload?: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -128,6 +135,7 @@ export function useSelfHostedVoiceChannel(
   const [roomMax, setRoomMax] = useState<number | undefined>(undefined);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isCameraOn, setIsCameraOn] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>('user');
   const [isUplinkWeak, setIsUplinkWeak] = useState(false);
   const [screenShares, setScreenShares] = useState<VoiceScreenShare[]>([]);
   const [cameraShares, setCameraShares] = useState<VoiceScreenShare[]>([]);
@@ -138,6 +146,8 @@ export function useSelfHostedVoiceChannel(
   const selfIdRef = useRef<string | null>(null);
   const isScreenSharingRef = useRef(false);
   const isCameraOnRef = useRef(false);
+  const cameraFacingRef = useRef<CameraFacing>('user');
+  const switchingCameraRef = useRef(false);
   const selectedShareIdRef = useRef<string | null>(null);
   const selectedCameraIdRef = useRef<string | null>(null);
   const localCameraStreamURLRef = useRef<string | null>(null);
@@ -566,10 +576,13 @@ export function useSelfHostedVoiceChannel(
     }
     cameraStreamRef.current = null;
     localCameraStreamURLRef.current = null;
+    cameraFacingRef.current = 'user';
+    switchingCameraRef.current = false;
     isScreenSharingRef.current = false;
     isCameraOnRef.current = false;
     setIsScreenSharing(false);
     setIsCameraOn(false);
+    setCameraFacing('user');
     setVoiceScreenSharing(false);
     setScreenShares([]);
     setCameraShares([]);
@@ -943,18 +956,20 @@ export function useSelfHostedVoiceChannel(
         applyVoiceState(payload);
       });
 
-      socket.on('kicked', (payload: { by?: string }) => {
+      socket.on('kicked', (payload: { by?: string; banned?: boolean }) => {
         sessionWantedRef.current = false;
         stopVoiceBackground();
         teardownMedia();
         closeSocket();
         resetUiState();
         setErrorMessage(
-          payload?.by === 'another device'
-            ? 'You joined voice from another device, so this one was disconnected.'
-            : payload?.by
-              ? `You were removed from the voice channel by ${payload.by}.`
-              : 'You were removed from the voice channel.',
+          payload?.banned
+            ? 'You have been banned from this voice channel by the org owner.'
+            : payload?.by === 'another device'
+              ? 'You joined voice from another device, so this one was disconnected.'
+              : payload?.by
+                ? `You were removed from the voice channel by ${payload.by}.`
+                : 'You were removed from the voice channel.',
         );
         setStatus('error');
       });
@@ -1133,14 +1148,13 @@ export function useSelfHostedVoiceChannel(
         });
         if (p.handRaised) handRaisedIdsRef.current.add(p.userId);
       }
-      // Guild: pull the socket roster so we list people who are already in
-      // even if their producer handshake is still catching up.
-      if (room === 'guild') {
-        try {
-          applyVoiceState(await emitAsync<GuildVoiceState>(socket, 'getVoiceState'));
-        } catch (err) {
-          console.warn('getVoiceState failed:', err);
-        }
+      // Pull the socket roster so we know our own user id (needed to show the
+      // local camera preview) and, in guild, people who are already in even
+      // if their producer handshake is still catching up.
+      try {
+        applyVoiceState(await emitAsync<GuildVoiceState>(socket, 'getVoiceState'));
+      } catch (err) {
+        console.warn('getVoiceState failed:', err);
       }
       refreshParticipants();
       for (const p of existingProducers) {
@@ -1528,15 +1542,14 @@ export function useSelfHostedVoiceChannel(
       }
     }
     cameraProducerRef.current = null;
-    try {
-      cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
-    } catch {
-      /* ignore */
-    }
+    releaseCameraStream(cameraStreamRef.current as unknown as CameraSwitchStream | null);
     cameraStreamRef.current = null;
     localCameraStreamURLRef.current = null;
+    cameraFacingRef.current = 'user';
+    switchingCameraRef.current = false;
     isCameraOnRef.current = false;
     setIsCameraOn(false);
+    setCameraFacing('user');
     refreshParticipants();
   }, [refreshParticipants]);
 
@@ -1710,6 +1723,8 @@ export function useSelfHostedVoiceChannel(
         cameraStreamRef.current = stream;
         cameraProducerRef.current = producer;
         localCameraStreamURLRef.current = stream.toURL();
+        cameraFacingRef.current = 'user';
+        setCameraFacing('user');
         isCameraOnRef.current = true;
         setIsCameraOn(true);
         refreshParticipants();
@@ -1739,15 +1754,50 @@ export function useSelfHostedVoiceChannel(
     })();
   }, [status, stopLocalCamera, refreshParticipants]);
 
-  // react-native-webrtc puts the flip on the track itself (same camera
-  // session, no renegotiation) — nothing to do if the camera isn't on.
+  // Android ignores facingMode changes on an already-open camera track, so
+  // flip by re-opening the other lens and replacing the mediasoup producer
+  // track. Nothing to do if the camera isn't on.
   const switchCamera = useCallback(() => {
-    const stream = cameraStreamRef.current;
-    const track = stream?.getVideoTracks()[0] as
-      | (MediaStreamTrack & { _switchCamera?: () => void })
-      | undefined;
-    track?._switchCamera?.();
-  }, []);
+    if (!isCameraOnRef.current || switchingCameraRef.current) return;
+    const producer = cameraProducerRef.current;
+    if (!producer || producer.closed) return;
+    switchingCameraRef.current = true;
+    const oldStream = cameraStreamRef.current;
+    void (async () => {
+      try {
+        const result = await switchLocalCamera({
+          currentFacing: cameraFacingRef.current,
+          oldStream: oldStream as unknown as CameraSwitchStream | null,
+          producer: producer as unknown as CameraSwitchProducer,
+          getUserMedia: (constraints) =>
+            mediaDevices.getUserMedia(constraints as never) as unknown as Promise<CameraSwitchStream>,
+          isStillActive: () =>
+            isCameraOnRef.current && cameraProducerRef.current === producer,
+        });
+        if (!result) return;
+        if (!isCameraOnRef.current || cameraProducerRef.current !== producer) {
+          releaseCameraStream(result.stream);
+          return;
+        }
+        result.track.onended = () => {
+          void stopLocalCamera();
+        };
+        cameraStreamRef.current = result.stream as unknown as MediaStream;
+        localCameraStreamURLRef.current = result.streamURL;
+        cameraFacingRef.current = result.facing;
+        setCameraFacing(result.facing);
+        refreshParticipants();
+      } catch (err) {
+        console.warn('switch camera failed:', err);
+        emitToast('Could not flip camera');
+        if (isCameraOnRef.current) {
+          void stopLocalCamera();
+        }
+      } finally {
+        switchingCameraRef.current = false;
+      }
+    })();
+  }, [refreshParticipants, stopLocalCamera]);
 
   const startMusicShare = useCallback((_pick: { title: string; mime: string; uri: string }) => {
     emitToast('Music share on self-hosted voice is coming next — screen + camera work now.');
@@ -1798,6 +1848,7 @@ export function useSelfHostedVoiceChannel(
       screenShare,
       selectScreenShare,
       isCameraOn,
+      cameraFacing,
       localCamera,
       remoteCamera,
       cameraShares,
@@ -1848,6 +1899,7 @@ export function useSelfHostedVoiceChannel(
       screenShare,
       selectScreenShare,
       isCameraOn,
+      cameraFacing,
       localCamera,
       remoteCamera,
       cameraShares,

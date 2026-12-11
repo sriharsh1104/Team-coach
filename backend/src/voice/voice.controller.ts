@@ -2,7 +2,7 @@ import { Body, Controller, Get, Logger, Post, Query, UseGuards } from '@nestjs/c
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { VoiceService } from './voice.service';
-import { VoiceInviteDto, VoiceModerateDto } from './dto';
+import { VoiceBanDto, VoiceInviteDto, VoiceModerateDto } from './dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('voice')
@@ -80,6 +80,30 @@ export class VoiceController {
     @Body() dto: VoiceModerateDto,
   ) {
     return this.voiceService.moderate(user.userId, dto);
+  }
+
+  /** Org owner: ban someone from team/guild voice (also removes them from the call). */
+  @Post('ban')
+  ban(@CurrentUser() user: { userId: string }, @Body() dto: VoiceBanDto) {
+    return this.voiceService.banUser(user.userId, dto);
+  }
+
+  /** Org owner: lift a voice ban. */
+  @Post('unban')
+  unban(@CurrentUser() user: { userId: string }, @Body() dto: VoiceBanDto) {
+    return this.voiceService.unbanUser(user.userId, dto);
+  }
+
+  /** Org owner: who is banned from `?room=team|guild`. */
+  @Get('bans')
+  listBans(
+    @CurrentUser() user: { userId: string },
+    @Query('room') room?: string,
+  ) {
+    return this.voiceService.listBans(
+      user.userId,
+      room === 'guild' ? 'guild' : 'team',
+    );
   }
 
   /** Ping teammates that you are waiting in team voice. */

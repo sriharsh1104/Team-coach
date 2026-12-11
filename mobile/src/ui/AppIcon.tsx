@@ -39,6 +39,7 @@ export type AppIconName =
   | 'person-outline'
   | 'person-remove'
   | 'person-remove-outline'
+  | 'ban'
   | 'phone-down'
   | 'phone-portrait-outline'
   | 'desktop-outline'
@@ -83,6 +84,8 @@ export type AppIconName =
   | 'home-outline'
   | 'heart-outline'
   | 'globe-outline'
+  | 'restaurant-outline'
+  | 'barbell-outline'
   | 'mail-outline';
 
 type Props = {
@@ -200,6 +203,12 @@ const ICONS: Record<AppIconName, Renderer> = {
       <Path d="M22 11h-6" stroke={c} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   ),
+  'ban': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="9.5" stroke={c} strokeWidth={2} />
+      <Path d="M5.3 5.3l13.4 13.4" stroke={c} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  ),
   'stop-circle': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Circle cx="12" cy="12" r="10" stroke={c} strokeWidth={2} />
@@ -279,6 +288,19 @@ const ICONS: Record<AppIconName, Renderer> = {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </Svg>
+  ),
+  // Fork + knife — nutrition / protein.
+  'restaurant-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 2v7a2 2 0 002 2h4a2 2 0 002-2V2M7 2v20" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M21 15V2a5 5 0 00-5 5v6a2 2 0 002 2h3zm0 0v7" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  ),
+  // Dumbbell — strength / activity plan.
+  'barbell-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
   'mail-outline': (c, s) => (

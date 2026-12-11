@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TOKEN_STORAGE_KEY, resolveMediaUrl } from '../../api/client';
 import * as voiceApi from '../../api/voice';
@@ -84,6 +84,74 @@ export function VoicePage({ room, peer }: Props) {
       cancelled = true;
     };
   }, [canUse, room, token, peer?.id]);
+
+  // Kick + ban are org-owner only (the server enforces it too); not for 1-on-1.
+  const isOwner = Boolean(org?.isOwner) && room !== 'direct';
+  const banRoom: voiceApi.VoiceBanRoom = room === 'guild' ? 'guild' : 'team';
+  const [bans, setBans] = useState<voiceApi.VoiceBanEntry[]>([]);
+  const [banTarget, setBanTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [banBusy, setBanBusy] = useState(false);
+  const [banError, setBanError] = useState<string | null>(null);
+  const banDialogRef = useRef<HTMLDialogElement>(null);
+
+  const refreshBans = useCallback(async () => {
+    if (!isOwner) return;
+    try {
+      setBans(await voiceApi.getVoiceBans(banRoom));
+    } catch {
+      // list is a convenience — ban/unban errors surface on their own actions
+    }
+  }, [isOwner, banRoom]);
+
+  useEffect(() => {
+    if (!modeReady) return;
+    void refreshBans();
+  }, [modeReady, refreshBans]);
+
+  // Native modal: the browser handles focus, inert page and Esc.
+  useEffect(() => {
+    const dialog = banDialogRef.current;
+    if (!dialog) return;
+    if (banTarget) {
+      setBanError(null);
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [banTarget]);
+
+  const confirmBan = async () => {
+    if (!banTarget || banBusy) return;
+    setBanBusy(true);
+    setBanError(null);
+    try {
+      await voiceApi.banVoiceUser(banRoom, banTarget.id);
+      setBanTarget(null);
+      void refreshBans();
+      void voiceApi
+        .getVoiceOccupancy(room, peer?.id)
+        .then(setOccupancy)
+        .catch(() => undefined);
+    } catch (err: unknown) {
+      setBanError(
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || 'Could not ban this person',
+      );
+    } finally {
+      setBanBusy(false);
+    }
+  };
+
+  const unban = async (userId: string) => {
+    try {
+      await voiceApi.unbanVoiceUser(banRoom, userId);
+    } finally {
+      void refreshBans();
+    }
+  };
 
   useEffect(() => {
     if (controller.status !== 'idle') return;
@@ -352,6 +420,19 @@ export function VoicePage({ room, peer }: Props) {
                     {m.name}
                     <PlatformIcon platform={m.platform} />
                   </span>
+                  {isOwner && m.id !== user?.id ? (
+                    <span className="voice-host-actions">
+                      <button
+                        type="button"
+                        className="btn btn-icon voice-mod-btn"
+                        onClick={() => setBanTarget({ id: m.id, name: m.name })}
+                        title={`Ban ${m.name}`}
+                        aria-label={`Ban ${m.name} from voice`}
+                      >
+                        <BanIcon />
+                      </button>
+                    </span>
+                  ) : null}
                 </li>
               ))
             )}
@@ -391,27 +472,46 @@ export function VoicePage({ room, peer }: Props) {
                       {p.isScreenSharing ? ' · sharing' : ''}
                       {p.isPlayingMusic ? ' · music' : ''}
                     </span>
-                    {controller.canModerate ? (
+                    {controller.canModerate || isOwner ? (
                       <span className="voice-host-actions">
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() =>
-                            controller.setParticipantHostMuted?.(
-                              p.id,
-                              !p.isHostMuted,
-                            )
-                          }
-                        >
-                          {p.isHostMuted ? 'Unmute' : 'Mute'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => controller.kickParticipant?.(p.id)}
-                        >
-                          Kick
-                        </button>
+                        {controller.canModerate ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() =>
+                              controller.setParticipantHostMuted?.(
+                                p.id,
+                                !p.isHostMuted,
+                              )
+                            }
+                          >
+                            {p.isHostMuted ? 'Unmute' : 'Mute'}
+                          </button>
+                        ) : null}
+                        {isOwner ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-icon voice-mod-btn"
+                              onClick={() => controller.kickParticipant?.(p.id)}
+                              title={`Kick ${p.name}`}
+                              aria-label={`Kick ${p.name} from voice`}
+                            >
+                              <KickIcon />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-icon voice-mod-btn"
+                              onClick={() =>
+                                setBanTarget({ id: p.id, name: p.name })
+                              }
+                              title={`Ban ${p.name}`}
+                              aria-label={`Ban ${p.name} from voice`}
+                            >
+                              <BanIcon />
+                            </button>
+                          </>
+                        ) : null}
                       </span>
                     ) : null}
                   </div>
@@ -425,7 +525,98 @@ export function VoicePage({ room, peer }: Props) {
           <p className="muted">Waiting for teammates…</p>
         ) : null}
       </section>
+
+      {isOwner && bans.length > 0 ? (
+        <section className="voice-roster voice-bans" aria-label="Banned from voice">
+          <h2>Banned from voice</h2>
+          <ul className="voice-list">
+            {bans.map((b) => (
+              <li key={b.userId} className="voice-person">
+                <Avatar name={b.name} url={b.avatarUrl} />
+                <span className="voice-person-name">{b.name}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost voice-unban-btn"
+                  onClick={() => void unban(b.userId)}
+                  aria-label={`Unban ${b.name}`}
+                >
+                  Unban
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <dialog
+        ref={banDialogRef}
+        className="voice-confirm-dialog"
+        closedby="any"
+        aria-labelledby="voice-ban-title"
+        onClose={() => setBanTarget(null)}
+      >
+        <h1 id="voice-ban-title" className="voice-confirm-title">
+          Ban {banTarget?.name ?? ''}?
+        </h1>
+        <p className="muted">
+          They will be removed from {title} right now and can’t join again until
+          you unban them.
+        </p>
+        <p className="error voice-confirm-error" role="alert">
+          {banError ?? ''}
+        </p>
+        <form method="dialog" className="voice-confirm-actions">
+          <button type="submit" className="btn btn-ghost" autoFocus>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={banBusy}
+            onClick={() => void confirmBan()}
+          >
+            {banBusy ? 'Banning…' : 'Ban'}
+          </button>
+        </form>
+      </dialog>
     </div>
+  );
+}
+
+function KickIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M17.5 9.5h4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function BanIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="M6 6l12 12"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 

@@ -31,10 +31,20 @@
     <title>Sacred Esports</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Non-blocking: the page paints with the fallback font and swaps in
+         Outfit when it arrives, instead of waiting on Google Fonts. -->
     <link
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media = 'all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root">
@@ -45,7 +55,7 @@
         aria-live="polite"
         aria-label="Loading"
       >
-        <img src="/sacred-logo-transparent.png" alt="" width="160" height="160" />
+        <img src="/sacred-logo-512.png" alt="" width="160" height="160" />
       </div>
     </div>
     <style>

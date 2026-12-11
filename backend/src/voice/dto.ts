@@ -27,6 +27,16 @@ export class VoiceModerateDto {
   userId?: string;
 }
 
+/** Owner-only: ban / unban someone from the team or guild voice room. */
+export class VoiceBanDto {
+  @IsIn(['team', 'guild'])
+  room: 'team' | 'guild';
+
+  @IsString()
+  @MaxLength(64)
+  userId: string;
+}
+
 /**
  * "Ping to join" — nudge specific teammates that you are waiting in voice.
  * Team room only: guild voice is org-wide and would be a megaphone.

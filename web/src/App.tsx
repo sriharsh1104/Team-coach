@@ -1,52 +1,52 @@
+import { Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { postAuthPath } from './auth/postAuthPath';
 import { AppShell } from './layout/AppShell';
-import { AdminPage } from './pages/admin/AdminPage';
-import { AnnouncementsPage } from './pages/AnnouncementsPage';
-import { AchievementsPage } from './pages/AchievementsPage';
-import { OrgSettingsPage } from './pages/OrgSettingsPage';
-import { ChatPage } from './pages/ChatPage';
-import { GuildSpacePage } from './pages/guild/GuildSpacePage';
 import { HomePage } from './pages/HomePage';
-import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { MapsPage } from './pages/MapsPage';
-import { MediaFeedPage } from './pages/MediaFeedPage';
-import { MemberProfilePage } from './pages/MemberProfilePage';
-import { MembersPage } from './pages/MembersPage';
-import { PointsTablePage } from './pages/PointsTablePage';
-import {
-  CreateOrgPage,
-  JoinOrgPage,
-  OrgChoicePage,
-} from './pages/OrgSetupPages';
-import { PlayerStatsPage } from './pages/stats/PlayerStatsPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { RuleBookPage } from './pages/RuleBookPage';
-import { StatsPage } from './pages/StatsPage';
-import { SocialHandlesPage } from './pages/SocialHandlesPage';
-import { AboutPage } from './pages/settings/AboutPage';
-import { AccountSettingsPage } from './pages/settings/AccountSettingsPage';
-import { HelpSupportPage } from './pages/settings/HelpSupportPage';
-import { PermissionsPage } from './pages/settings/PermissionsPage';
-import { SettingsPage } from './pages/settings/SettingsPage';
-import { TwoFactorPage } from './pages/TwoFactorPage';
-import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage';
-import { InviteJoinPage } from './pages/InviteJoinPage';
-import { VerifyEmailPage } from './pages/VerifyEmailPage';
-import { DeleteAccountPage } from './pages/legal/DeleteAccountPage';
-import { PrivacyPolicyPage } from './pages/legal/PrivacyPolicyPage';
-import { TermsOfServicePage } from './pages/legal/TermsOfServicePage';
-import {
-  GuildVoicePage,
-  TeamVoicePage,
-} from './pages/voice/VoicePage';
-import { DirectVoicePage } from './pages/voice/DirectVoicePage';
-import { GamesHubPage } from './pages/games/GamesHubPage';
-import { GameRoomPage } from './pages/games/GameRoomPage';
-import { GoLivePage } from './pages/live/GoLivePage';
 import { SesLoader } from './ui/SesLoader';
+import {
+  AboutPage,
+  AccountSettingsPage,
+  AchievementsPage,
+  AdminPage,
+  AnnouncementsPage,
+  ChatPage,
+  CreateOrgPage,
+  DeleteAccountPage,
+  DirectVoicePage,
+  ForgotPasswordPage,
+  GameRoomPage,
+  GamesHubPage,
+  GoLivePage,
+  GuildSpacePage,
+  GuildVoicePage,
+  HelpSupportPage,
+  InviteJoinPage,
+  JoinOrgPage,
+  MapsPage,
+  MediaFeedPage,
+  MemberProfilePage,
+  MembersPage,
+  OrgChoicePage,
+  OrgSettingsPage,
+  PermissionsPage,
+  PlayerStatsPage,
+  PointsTablePage,
+  PrivacyPolicyPage,
+  ProfilePage,
+  ResetPasswordPage,
+  RuleBookPage,
+  SettingsPage,
+  SocialHandlesPage,
+  StatsPage,
+  TeamVoicePage,
+  TermsOfServicePage,
+  TwoFactorPage,
+  TwoFactorSetupPage,
+  VerifyEmailPage,
+  prefetchCommonPages,
+} from './routes/lazyPages';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isLoading, user } = useAuth();
@@ -100,7 +100,14 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const { user } = useAuth();
+  // Once signed in, quietly fetch the pages people open first.
+  useEffect(() => {
+    if (user) prefetchCommonPages();
+  }, [user]);
+
   return (
+    <Suspense fallback={<SesLoader label="Loading" fullscreen />}>
     <Routes>
       <Route path="/" element={<HomePage />} />
       {/* Same component for every home tab — each gets its own path (see
@@ -377,5 +384,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }

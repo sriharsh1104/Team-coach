@@ -85,6 +85,37 @@ export function getDirectVoicePeers() {
     .then((res) => res.data);
 }
 
+/** Rooms an org owner can ban people from. */
+export type VoiceBanRoom = 'team' | 'guild';
+
+export type VoiceBanEntry = {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  bannedAt: string;
+};
+
+/** Owner only — removes them from the call now and blocks every rejoin. */
+export function banVoiceUser(room: VoiceBanRoom, userId: string) {
+  return apiClient
+    .post<{ banned: boolean; removed: number }>('/voice/ban', { room, userId })
+    .then((res) => res.data);
+}
+
+export function unbanVoiceUser(room: VoiceBanRoom, userId: string) {
+  return apiClient
+    .post<{ unbanned: number }>('/voice/unban', { room, userId })
+    .then((res) => res.data);
+}
+
+export function getVoiceBans(room: VoiceBanRoom) {
+  return apiClient
+    .get<{ room: VoiceBanRoom; bans: VoiceBanEntry[] }>('/voice/bans', {
+      params: { room },
+    })
+    .then((res) => res.data.bans);
+}
+
 export function connectVoiceSocket(
   token: string,
   room: VoiceRoomKind = 'team',

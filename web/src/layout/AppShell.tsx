@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import {
   NavLink,
   Navigate,
@@ -7,10 +7,12 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import * as announcementsApi from '../api/announcements';
-import { ANNOUNCEMENTS_READ_EVENT } from '../pages/AnnouncementsPage';
+import { ANNOUNCEMENTS_READ_EVENT } from '../lib/announcementEvents';
 import { useAuth } from '../auth/AuthContext';
 import { AccountMenu } from './AccountMenu';
 import { RouteTransition } from '../ui/RouteTransition';
+import { SesLoader } from '../ui/SesLoader';
+import { prefetchByPath } from '../routes/lazyPages';
 import { SidebarSection, pathMatchesSection } from './SidebarSection';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
@@ -38,6 +40,8 @@ function NavItems({ items }: { items: NavItem[] }) {
           to={item.to}
           end={item.end}
           className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+          onMouseEnter={() => prefetchByPath(item.to)}
+          onFocus={() => prefetchByPath(item.to)}
         >
           {item.label}
           {item.badge ? (
@@ -72,7 +76,9 @@ export function AppShell() {
   if (!showRoster && !showGuild && !isAdmin) {
     return (
       <RouteTransition className="auth-route-fade">
-        <Outlet />
+        <Suspense fallback={<SesLoader label="Loading" />}>
+          <Outlet />
+        </Suspense>
       </RouteTransition>
     );
   }
@@ -128,7 +134,7 @@ export function AppShell() {
   return (
     <div className="shell">
       <div className="brand-watermark" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
       <aside className="sidebar">
         <div className="sidebar-brand">
@@ -282,7 +288,9 @@ export function AppShell() {
           <AccountMenu />
         </div>
         <RouteTransition>
+          <Suspense fallback={<SesLoader label="Loading" />}>
           <Outlet />
+        </Suspense>
         </RouteTransition>
       </div>
     </div>

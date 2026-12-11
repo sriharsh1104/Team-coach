@@ -36,7 +36,7 @@ function DesktopHome() {
   return (
     <div className="landing landing-desktop">
       <div className="brand-watermark" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
       <main className="landing-main landing-stage" tabIndex={-1}>
         <div className="landing-page">
@@ -84,7 +84,7 @@ function BrowserHome() {
   return (
     <div className="landing">
       <div className="brand-watermark" aria-hidden="true">
-        <img src="/sacred-logo-transparent.png" alt="" />
+        <img src="/sacred-logo-512.png" alt="" />
       </div>
 
       <header className="landing-nav">
