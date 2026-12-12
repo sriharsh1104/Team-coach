@@ -67,7 +67,17 @@ export function getChatLinks(channelKey = 'org', before?: string) {
 
 export function markChatRead(channelKey = 'org') {
   return apiClient
-    .post<{ channelKey: string; unreadCount: number }>('/chat/read', {
+    .post<{ channelKey: string; lastReadAt: string; lastDeliveredAt: string; unreadCount: number }>(
+      '/chat/read',
+      { channelKey },
+    )
+    .then((res) => res.data);
+}
+
+/** POST /chat/delivered — tells the sender the message reached this device. */
+export function markChatDelivered(channelKey = 'org') {
+  return apiClient
+    .post<{ channelKey: string; lastDeliveredAt: string }>('/chat/delivered', {
       channelKey,
     })
     .then((res) => res.data);

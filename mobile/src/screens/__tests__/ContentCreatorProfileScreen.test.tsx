@@ -41,6 +41,27 @@ function renderScreen() {
 describe('ContentCreatorProfileScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedCc.emptyCreatorStats.mockImplementation(() => ({
+      totalSessions: 0,
+      totalMinutes: 0,
+      avgMinutesPerDay: 0,
+      perPlatform: {
+        youtube: { totalSessions: 0, totalMinutes: 0 },
+        twitch: { totalSessions: 0, totalMinutes: 0 },
+        kick: { totalSessions: 0, totalMinutes: 0 },
+      },
+    }));
+    mockedCc.normalizeCreatorStats.mockImplementation((stats) => ({
+      totalSessions: Number(stats?.totalSessions) || 0,
+      totalMinutes: Number(stats?.totalMinutes) || 0,
+      avgMinutesPerDay: Number(stats?.avgMinutesPerDay) || 0,
+      perPlatform: {
+        youtube: { totalSessions: 0, totalMinutes: 0 },
+        twitch: { totalSessions: 0, totalMinutes: 0 },
+        kick: { totalSessions: 0, totalMinutes: 0 },
+        ...stats?.perPlatform,
+      },
+    }));
     mockedCc.getContentCreatorProfile.mockResolvedValue(profile);
   });
 

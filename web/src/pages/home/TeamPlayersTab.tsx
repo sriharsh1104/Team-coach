@@ -1,30 +1,85 @@
-import { TEAM_PLAYERS, TeamPlayer, formatInGameRole } from './teamPlayers';
+import { useEffect, useMemo, useState } from 'react';
+import { resolveMediaUrl } from '../../api/client';
+import {
+  getPublicRoster,
+  PublicRosterPlayer,
+} from '../../api/publicRoster';
+import { formatInGameRole } from './teamPlayers';
 
-function PlayerCard({ player }: { player: TeamPlayer }) {
+function displayIgn(p: PublicRosterPlayer) {
+  return (p.inGameName?.trim() || p.name).trim();
+}
+
+function initials(p: PublicRosterPlayer) {
+  const ign = displayIgn(p).replace(/[^A-Za-z0-9]/g, '');
+  return (ign.slice(0, 2) || '?').toUpperCase();
+}
+
+function roleLabel(p: PublicRosterPlayer) {
+  if (p.isOwner) return 'Mentor';
+  if (p.role === 'COACH') return 'Coach';
+  if (p.role === 'ANALYST') return 'Analyst';
+  return 'Player';
+}
+
+function PlayerRow({ player }: { player: PublicRosterPlayer }) {
+  const ign = displayIgn(player);
+  const avatar = resolveMediaUrl(player.avatarUrl);
+  const tags = (player.inGameRoles ?? []).map(formatInGameRole);
+
   return (
-    <article className="player-card">
-      <div className="player-avatar" aria-hidden="true">
-        {player.ign.slice(0, 2).toUpperCase()}
-      </div>
-      <div className="player-body">
-        <h3>{player.ign}</h3>
-        <p className="player-role">{player.role}</p>
-        <div className="player-tags">
-          {player.inGameRoles.map((r) => (
-            <span key={r} className="player-tag">
-              {formatInGameRole(r)}
-            </span>
-          ))}
+    <article className="roster-row">
+      {avatar ? (
+        <img className="roster-row-avatar" src={avatar} alt="" />
+      ) : (
+        <span className="roster-row-avatar roster-row-avatar--fallback" aria-hidden="true">
+          {initials(player)}
+        </span>
+      )}
+      <div className="roster-row-body">
+        <div className="roster-row-top">
+          <h3>{ign}</h3>
+          <span className="roster-row-role">{roleLabel(player)}</span>
         </div>
-        <p className="player-bio">{player.bio}</p>
+        {player.inGameName && player.inGameName.trim() !== player.name.trim() ? (
+          <p className="roster-row-name">{player.name}</p>
+        ) : null}
+        {tags.length > 0 ? (
+          <p className="roster-row-tags">{tags.join(' · ')}</p>
+        ) : null}
       </div>
     </article>
   );
 }
 
 export function TeamPlayersTab() {
-  const mentor = TEAM_PLAYERS.find((p) => p.role === 'Mentor');
-  const roster = TEAM_PLAYERS.filter((p) => p.role !== 'Mentor');
+  const [players, setPlayers] = useState<PublicRosterPlayer[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getPublicRoster()
+      .then((data) => {
+        if (!alive) return;
+        setPlayers(data.roster ?? data.players ?? []);
+        setError(null);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setPlayers([]);
+        setError('Could not load the Sacred roster right now.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const { mentors, roster } = useMemo(() => {
+    const list = players ?? [];
+    const mentors = list.filter((p) => p.isOwner || p.role === 'COACH');
+    const roster = list.filter((p) => !p.isOwner && p.role !== 'COACH');
+    return { mentors, roster };
+  }, [players]);
 
   return (
     <section className="landing-section landing-tab-panel roster-section">
@@ -43,23 +98,33 @@ export function TeamPlayersTab() {
         </button>
       </div>
 
-      <div className="roster-layout">
-        <div className="roster-block">
-          <h3 className="roster-block-title">Roster</h3>
-          <div className="player-grid">
-            {roster.map((p) => (
-              <PlayerCard key={p.id} player={p} />
-            ))}
+      {error ? <p className="roster-status">{error}</p> : null}
+      {players === null ? (
+        <p className="roster-status">Loading roster…</p>
+      ) : players.length === 0 && !error ? (
+        <p className="roster-status">Roster will appear here once the team is set.</p>
+      ) : (
+        <div className="roster-columns">
+          <div className="roster-column">
+            <h3 className="roster-heading">Roster</h3>
+            <div className="roster-list">
+              {roster.map((p) => (
+                <PlayerRow key={p.userId} player={p} />
+              ))}
+            </div>
           </div>
+          {mentors.length > 0 ? (
+            <aside className="roster-column roster-column--mentor">
+              <h3 className="roster-heading">Mentor</h3>
+              <div className="roster-list">
+                {mentors.map((p) => (
+                  <PlayerRow key={p.userId} player={p} />
+                ))}
+              </div>
+            </aside>
+          ) : null}
         </div>
-
-        {mentor ? (
-          <aside className="mentor-block">
-            <h3 className="roster-block-title">Mentor</h3>
-            <PlayerCard player={mentor} />
-          </aside>
-        ) : null}
-      </div>
+      )}
     </section>
   );
 }

@@ -6,16 +6,18 @@ import { RoomView } from '../../api/games';
 import { tryGames, useGamesSocket } from '../../games/useGamesSocket';
 import { copyText } from '../../lib/copyText';
 import { ChessBoard } from './ChessBoard';
+import { GameVoiceBar } from './GameVoiceBar';
 import { LudoBoard } from './LudoBoard';
+import { PoolBoard } from './PoolBoard';
+import { CarromBoard } from './CarromBoard';
+import { UnoBoard } from './UnoBoard';
 
-const WEB_GAMES = new Set(['chess', 'ludo']);
+const WEB_GAMES = new Set(['chess', 'ludo', 'pool', 'carrom', 'uno']);
 
 /**
  * One room, all three phases: lobby (players + invite + start), playing
  * (the board), finished (the board shows its own result card). Mirrors
- * mobile's GameRoomScreen.tsx, trimmed to what the web client supports —
- * Chess and Ludo so far, no voice bar, no reactions, no teammate-invite
- * picker yet.
+ * mobile's GameRoomScreen.tsx for Chess, Ludo, Pool, Carrom, and UNO.
  */
 export function GameRoomPage() {
   const { roomId = '' } = useParams<{ roomId: string }>();
@@ -67,18 +69,15 @@ export function GameRoomPage() {
   const isSpectating = !!room && !room.players.some((p) => p.userId === meId);
 
   const leave = useCallback(() => {
-    const doLeave = async () => {
-      if (isSpectating) {
-        await tryGames(() => games.unspectateRoom(), setError);
-      } else {
-        await tryGames(() => games.leaveRoom(), setError);
-      }
-      navigate('/games');
-    };
     if (!isSpectating && room?.status === 'playing') {
       if (!window.confirm('Leaving now counts as a forfeit. Leave anyway?')) return;
     }
-    void doLeave();
+    // Navigate immediately so a slow / failed unspectate cannot trap the
+    // UI on "Games server not reachable" and block the next Watch.
+    navigate('/games');
+    void (isSpectating
+      ? tryGames(() => games.unspectateRoom(), () => undefined)
+      : tryGames(() => games.leaveRoom(), () => undefined));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [games, navigate, isSpectating, room?.status]);
 
@@ -162,6 +161,8 @@ export function GameRoomPage() {
       <div className="content games-room">
         {error ? <p className="error">{error}</p> : null}
 
+        <GameVoiceBar roomId={room.id} status={room.status} />
+
         {room.status === 'lobby' ? (
           <>
             <div className="list">
@@ -243,6 +244,44 @@ export function GameRoomPage() {
             isSpectating={isSpectating}
             onRoll={() => void act(() => games.ludoRoll(room.id))}
             onMove={(tokenIndex) => void act(() => games.ludoMove(room.id, tokenIndex))}
+            onRematch={() => void act(() => games.rematch(room.id))}
+          />
+        ) : room.game === 'pool' ? (
+          <PoolBoard
+            room={room}
+            meId={meId}
+            busy={busy}
+            isSpectating={isSpectating}
+            onShoot={(angle, power, cueBallPos) =>
+              void act(() => games.poolShoot(room.id, angle, power, cueBallPos))
+            }
+            onPowder={(x, y) => void act(() => games.poolPowder(room.id, x, y))}
+            onRematch={() => void act(() => games.rematch(room.id))}
+          />
+        ) : room.game === 'carrom' ? (
+          <CarromBoard
+            room={room}
+            meId={meId}
+            busy={busy}
+            isSpectating={isSpectating}
+            onStrike={(angle, power) =>
+              void act(() => games.carromStrike(room.id, angle, power))
+            }
+            onPowder={(x, y) => void act(() => games.carromPowder(room.id, x, y))}
+            onRematch={() => void act(() => games.rematch(room.id))}
+          />
+        ) : room.game === 'uno' ? (
+          <UnoBoard
+            room={room}
+            meId={meId}
+            busy={busy}
+            isSpectating={isSpectating}
+            onPlay={(cardId, color) =>
+              void act(() => games.unoPlay(room.id, cardId, color))
+            }
+            onDraw={() => void act(() => games.unoDraw(room.id))}
+            onPass={() => void act(() => games.unoPass(room.id))}
+            onCallUno={() => void act(() => games.unoCall(room.id))}
             onRematch={() => void act(() => games.rematch(room.id))}
           />
         ) : (

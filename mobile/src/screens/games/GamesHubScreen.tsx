@@ -66,7 +66,16 @@ export function GamesHubScreen() {
   const games = useGamesSocket({
     onRoomsChanged: () => void refresh(),
     onRoom: (room) => {
+      // Keep hub counts / names live while this screen is open.
+      setRooms((prev) => {
+        const i = prev.findIndex((r) => r.id === room.id);
+        if (i < 0) return prev;
+        const next = prev.slice();
+        next[i] = room;
+        return next;
+      });
       if (room.players.some((p) => p.userId === user?.id)) setMine(room);
+      else setMine((cur) => (cur?.id === room.id ? null : cur));
     },
     // Invites are handled app-wide by <GameInviteBridge/> (one alert, any screen).
   });
@@ -214,34 +223,19 @@ export function GamesHubScreen() {
                     </Text>
                     <VoiceBadge count={mine.voiceCount} />
                   </View>
-                  <Text style={styles.mineSub}>
-                    {mine.players.length}/{mine.maxPlayers} players · tap to open
+                  <Text style={styles.mineSub} numberOfLines={2}>
+                    {mine.players.map((p) =>
+                      p.userId === user?.id ? `${p.name} (You)` : p.name,
+                    ).join(' · ')}
+                    {' · '}
+                    {mine.players.length}/{mine.maxPlayers} joined
                   </Text>
                 </View>
               </Pressable>
             ) : null}
 
-            <View style={staticStyles.cards}>
-              {GAME_CATALOG.map((g) => (
-                <Pressable
-                  key={g.id}
-                  style={styles.card}
-                  onPress={() => void create(g.id)}
-                  disabled={busy}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Create ${g.title} room`}
-                >
-                  <Text style={staticStyles.cardEmoji}>{g.emoji}</Text>
-                  <Text style={styles.cardTitle}>{g.title}</Text>
-                  <Text style={styles.cardTag}>{g.tagline}</Text>
-                  <View style={styles.cardPill}>
-                    <Text style={styles.cardPillText}>{g.players}</Text>
-                  </View>
-                  <Text style={styles.cardCta}>Create room</Text>
-                </Pressable>
-              ))}
-            </View>
-
+            {/* Live / open rooms sit above the catalog so a match is visible
+                the moment someone opens or joins — no scrolling past cards. */}
             {liveToWatch.length > 0 ? (
               <>
                 <Text style={styles.section}>Live now</Text>
@@ -252,13 +246,13 @@ export function GamesHubScreen() {
                       <Text style={staticStyles.roomEmoji}>{spec?.emoji ?? '🎮'}</Text>
                       <View style={{ flex: 1 }}>
                         <View style={staticStyles.roomTitleRow}>
-                          <Text style={styles.roomTitle} numberOfLines={1}>
+                          <Text style={styles.roomTitle} numberOfLines={2}>
                             {item.players.map((p) => p.name).join(' vs ')}
                           </Text>
                           <VoiceBadge count={item.voiceCount} />
                         </View>
                         <Text style={styles.roomSub}>
-                          {item.title}
+                          {item.title} · {item.players.length}/{item.maxPlayers} playing
                           {item.spectators.length > 0
                             ? ` · ${item.spectators.length} watching`
                             : ''}
@@ -288,6 +282,28 @@ export function GamesHubScreen() {
                 No one is hosting right now. Create a room and your teammates will see it here.
               </Text>
             ) : null}
+
+            <Text style={styles.section}>Create a game</Text>
+            <View style={staticStyles.cards}>
+              {GAME_CATALOG.map((g) => (
+                <Pressable
+                  key={g.id}
+                  style={styles.card}
+                  onPress={() => void create(g.id)}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Create ${g.title} room`}
+                >
+                  <Text style={staticStyles.cardEmoji}>{g.emoji}</Text>
+                  <Text style={styles.cardTitle}>{g.title}</Text>
+                  <Text style={styles.cardTag}>{g.tagline}</Text>
+                  <View style={styles.cardPill}>
+                    <Text style={styles.cardPillText}>{g.players}</Text>
+                  </View>
+                  <Text style={styles.cardCta}>Create room</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         }
         renderItem={({ item }) => {
@@ -305,8 +321,17 @@ export function GamesHubScreen() {
                   </Text>
                   <VoiceBadge count={item.voiceCount} />
                 </View>
-                <Text style={styles.roomSub}>
-                  {host?.name ?? 'Someone'} · {item.players.length}/{item.maxPlayers} players
+                <Text style={styles.roomSub} numberOfLines={2}>
+                  {item.players.length === 0
+                    ? 'Waiting for players'
+                    : item.players
+                        .map((p) =>
+                          p.userId === user?.id ? `${p.name} (You)` : p.name,
+                        )
+                        .join(' · ')}
+                  {' · '}
+                  {item.players.length}/{item.maxPlayers} joined
+                  {host?.name ? ` · host ${host.name}` : ''}
                 </Text>
               </View>
               <Pressable

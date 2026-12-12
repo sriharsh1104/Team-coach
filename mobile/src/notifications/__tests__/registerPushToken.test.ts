@@ -5,7 +5,11 @@ jest.mock('expo-notifications', () => ({
   setNotificationHandler: jest.fn(),
   setNotificationCategoryAsync: jest.fn().mockResolvedValue(undefined),
   addNotificationResponseReceivedListener: jest.fn(),
+  addNotificationReceivedListener: jest.fn(),
   dismissNotificationAsync: jest.fn().mockResolvedValue(undefined),
+  getPresentedNotificationsAsync: jest.fn().mockResolvedValue([]),
+  setBadgeCountAsync: jest.fn().mockResolvedValue(undefined),
+  registerTaskAsync: jest.fn().mockResolvedValue(undefined),
   AndroidImportance: { MAX: 5 },
 }));
 
@@ -24,8 +28,15 @@ jest.mock('../../api/users', () => ({
 
 jest.mock('../../api/chat', () => ({
   markChatRead: jest.fn().mockResolvedValue(undefined),
+  markChatDelivered: jest.fn().mockResolvedValue(undefined),
   sendChatMessage: jest.fn().mockResolvedValue(undefined),
   setChannelMuted: jest.fn().mockResolvedValue(undefined),
+  getUnreadSummary: jest.fn().mockResolvedValue({ totalUnread: 0 }),
+}));
+
+jest.mock('../backgroundChatDelivery', () => ({
+  registerBackgroundChatDeliveryTask: jest.fn(),
+  BACKGROUND_CHAT_DELIVERY_TASK: 'BACKGROUND_CHAT_DELIVERY',
 }));
 
 import * as Notifications from 'expo-notifications';
@@ -78,11 +89,34 @@ describe('registerPushTokenWithBackend', () => {
       ).mock.calls[0][0];
     });
 
-    it('registers Reply, Mark as read, and Mute as notification actions', () => {
-      expect(actionIds).toEqual(['REPLY', 'MARK_READ', 'MUTE']);
+    it('registers Mark as read, Mute, Reply as notification actions (in that order)', () => {
+      // MARK_READ first so Android OEMs don't hide it when Reply (textInput) leads.
+      expect(actionIds).toEqual(['MARK_READ', 'MUTE', 'REPLY']);
     });
 
     it('marks the chat read without sending a message when Mark as read is tapped', async () => {
+      // Simulate two stacked notifications for the same channel.
+      (Notifications.getPresentedNotificationsAsync as jest.Mock).mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'notif-1',
+            content: { data: { channelKey: 'org' } },
+          },
+        },
+        {
+          request: {
+            identifier: 'notif-stacked',
+            content: { data: { channelKey: 'org' } },
+          },
+        },
+        {
+          // Different channel — should NOT be dismissed.
+          request: {
+            identifier: 'notif-other',
+            content: { data: { channelKey: 'dm:a:b' } },
+          },
+        },
+      ]);
       listener({
         actionIdentifier: 'MARK_READ',
         notification: {
@@ -95,8 +129,14 @@ describe('registerPushTokenWithBackend', () => {
       // finished — the OS's own "sending…" spinner on the action only clears
       // once the notification is dismissed, so without this the action chip
       // (and, for Reply, the whole notification) looked stuck forever.
+      // Multiple flushes needed for the nested promise chain.
       await flushPromises();
+      await flushPromises();
+      await flushPromises();
+      // Both notifications for the matched channel should be dismissed.
       expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-1');
+      expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-stacked');
+      expect(Notifications.dismissNotificationAsync).not.toHaveBeenCalledWith('notif-other');
     });
 
     it('mutes the channel when Mute is tapped', async () => {
@@ -134,14 +174,24 @@ describe('registerPushTokenWithBackend', () => {
       expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-3');
     });
 
-    it('still dismisses the notification when the action itself fails', async () => {
+    it('still dismisses matching notifications when the mark-as-read API fails', async () => {
       (chatApi.markChatRead as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+      (Notifications.getPresentedNotificationsAsync as jest.Mock).mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'notif-4',
+            content: { data: { channelKey: 'org' } },
+          },
+        },
+      ]);
       listener({
         actionIdentifier: 'MARK_READ',
         notification: {
           request: { identifier: 'notif-4', content: { data: { channelKey: 'org' } } },
         },
       });
+      await flushPromises();
+      await flushPromises();
       await flushPromises();
       expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('notif-4');
     });

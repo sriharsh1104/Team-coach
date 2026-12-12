@@ -1,6 +1,6 @@
 export type VoiceChannelStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
-export type VoiceRoomKind = 'team' | 'guild' | 'direct';
+export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
 
 /** Client device class — display only. */
 export type VoiceClientPlatform = 'mobile' | 'desktop' | 'web';

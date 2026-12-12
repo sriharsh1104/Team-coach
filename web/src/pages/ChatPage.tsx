@@ -1,5 +1,7 @@
 import {
   FormEvent,
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -22,6 +24,7 @@ import {
   splitMentionParts,
   type MentionCandidate,
 } from '../lib/chatMentions';
+import { ImageEditDialog } from '../media/ImageEditDialog';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -112,6 +115,85 @@ function PollCard({
   );
 }
 
+/**
+ * One chat bubble. Memoised: typing in the composer re-renders ChatPage on
+ * every keystroke, and without this every message in the thread re-rendered
+ * with it (visible lag in long chats).
+ */
+const MessageBubble = memo(function MessageBubble({
+  m,
+  mine,
+  highlighted,
+  knownIgns,
+  onVotePoll,
+}: {
+  m: ChatMessage;
+  mine: boolean;
+  highlighted: boolean;
+  knownIgns: string[];
+  onVotePoll: (optionId: string) => void;
+}) {
+  const mediaSrc = resolveMediaUrl(m.mediaUrl);
+  const hasCaption = !!m.text?.trim() && !m.poll;
+  const mediaOnly =
+    !m.poll &&
+    !hasCaption &&
+    (m.mediaType === 'IMAGE' ||
+      m.mediaType === 'VIDEO' ||
+      m.mediaType === 'AUDIO');
+  return (
+    <div
+      id={`msg-${m.id}`}
+      className={`bubble${mine ? ' mine' : ''}${
+        mediaOnly ? ' media-only' : ''
+      }${highlighted ? ' hit' : ''}`}
+    >
+      {!mine ? (
+        <div className="sender">{m.senderName}</div>
+      ) : null}
+      {m.mediaType === 'IMAGE' && mediaSrc ? (
+        <a
+          href={mediaSrc}
+          target="_blank"
+          rel="noreferrer"
+          className="chat-media-link"
+        >
+          <img
+            src={mediaSrc}
+            alt=""
+            className="chat-media"
+          />
+        </a>
+      ) : null}
+      {m.mediaType === 'VIDEO' && mediaSrc ? (
+        <video
+          className="chat-media"
+          src={mediaSrc}
+          controls
+          preload="metadata"
+        />
+      ) : null}
+      {m.mediaType === 'AUDIO' && mediaSrc ? (
+        <audio
+          className="chat-audio"
+          src={mediaSrc}
+          controls
+          preload="metadata"
+        />
+      ) : null}
+      {m.poll ? (
+        <PollCard
+          poll={m.poll}
+          onVote={onVotePoll}
+        />
+      ) : hasCaption ? (
+        <MessageBody text={m.text} knownIgns={knownIgns} />
+      ) : null}
+      <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
+    </div>
+  );
+});
+
 export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' }) {
   const { user, org, guild } = useAuth();
   const canDirectVoice = !!user?.canDirectVoice;
@@ -131,6 +213,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [startedDmKeys, setStartedDmKeys] = useState<Set<string>>(
     () => new Set(),
   );
+  /** Filter inside the New-chat contact popover (long teammate lists). */
+  const [newDmQuery, setNewDmQuery] = useState('');
+  const newDmSearchRef = useRef<HTMLInputElement | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -151,10 +236,21 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  /** Image waiting in the crop/effects editor before upload. */
+  const [editImage, setEditImage] = useState<File | null>(null);
   const socketRef = useRef<Socket | null>(null);
   // Per-page (not module-level) so one account's messages can never leak into
   // another session's chat after a logout/login.
   const historyCacheRef = useRef(new Map<string, ChatMessage[]>());
+  const onVotePoll = useCallback((optionId: string) => {
+    void chatApi.voteChatPoll(optionId).then((res) => {
+      setMessages((prev) =>
+        prev.map((row) =>
+          row.id === res.messageId ? { ...row, poll: res.poll } : row,
+        ),
+      );
+    });
+  }, []);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -281,6 +377,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     const open = new Set(dmChannels.map((d) => d.channelKey));
     return teammates.filter((t) => !open.has(t.channelKey));
   }, [teammates, dmChannels]);
+
+  const filteredNewChatCandidates = useMemo(() => {
+    const q = newDmQuery.trim().toLowerCase();
+    if (!q) return newChatCandidates;
+    return newChatCandidates.filter((t) => {
+      const name = t.name.toLowerCase();
+      const ign = (t.inGameName ?? '').toLowerCase();
+      return name.includes(q) || ign.includes(q);
+    });
+  }, [newChatCandidates, newDmQuery]);
 
   const mentionables = useMemo(() => {
     const key = activeKey ?? (variant === 'guild' ? 'guild' : 'org');
@@ -608,6 +714,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   function onPickedFiles(files: FileList | null) {
     const file = files?.[0];
     if (!file) return;
+    if (file.type.startsWith('image/')) {
+      setEditImage(file);
+      setShowAttach(false);
+      return;
+    }
     void sendMediaFile(file);
   }
 
@@ -723,7 +834,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           <p>{variant === 'guild' ? 'Guild chat' : 'Team chat'}</p>
         </div>
       </div>
-      <div className="content flush">
+      <div className="content flush chat-page">
         <div className="chat-layout">
           <div className="chat-inbox">
             <h2 className="chat-inbox-section chat-inbox-section-first">
@@ -769,14 +880,41 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     className="chat-new-dm-popover"
                     role="dialog"
                     aria-label="Start a direct chat"
+                    onToggle={(e) => {
+                      const ev = e.nativeEvent as ToggleEvent;
+                      if (ev.newState === 'open') {
+                        setNewDmQuery('');
+                        requestAnimationFrame(() =>
+                          newDmSearchRef.current?.focus(),
+                        );
+                      }
+                    }}
                   >
-                    <p className="chat-new-dm-popover-title">Contacts</p>
-                    <div className="list">
-                      {newChatCandidates.map((t) => (
+                    <div className="chat-new-dm-popover-head">
+                      <p className="chat-new-dm-popover-title" id="chat-new-dm-title">
+                        Contacts
+                      </p>
+                      <input
+                        ref={newDmSearchRef}
+                        type="search"
+                        className="chat-new-dm-search"
+                        value={newDmQuery}
+                        onChange={(e) => setNewDmQuery(e.target.value)}
+                        placeholder="Search name or IGN…"
+                        aria-label="Search contacts"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="search"
+                      />
+                    </div>
+                    <div className="list chat-new-dm-list" role="listbox" aria-labelledby="chat-new-dm-title">
+                      {filteredNewChatCandidates.map((t) => (
                         <button
                           key={t.userId}
                           type="button"
-                          className="list-row"
+                          role="option"
+                          className="list-row chat-new-dm-row"
                           onClick={(e) => {
                             startDirectChat(t.channelKey);
                             const pop = (
@@ -797,6 +935,13 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                           </div>
                         </button>
                       ))}
+                      {filteredNewChatCandidates.length === 0 ? (
+                        <p className="muted chat-new-dm-empty">
+                          {newDmQuery.trim()
+                            ? 'No contacts match that search.'
+                            : 'No contacts left to start.'}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </>
@@ -902,79 +1047,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   <div className="chat-thread-watermark" aria-hidden="true">
                     <img src="/sacred-logo-512.png" alt="" />
                   </div>
-                  {messages.map((m) => {
-                    const mine = m.senderId === user?.id;
-                    const mediaSrc = resolveMediaUrl(m.mediaUrl);
-                    const hasCaption = !!m.text?.trim() && !m.poll;
-                    const mediaOnly =
-                      !m.poll &&
-                      !hasCaption &&
-                      (m.mediaType === 'IMAGE' ||
-                        m.mediaType === 'VIDEO' ||
-                        m.mediaType === 'AUDIO');
-                    return (
-                      <div
-                        key={m.id}
-                        id={`msg-${m.id}`}
-                        className={`bubble${mine ? ' mine' : ''}${
-                          mediaOnly ? ' media-only' : ''
-                        }${highlightId === m.id ? ' hit' : ''}`}
-                      >
-                        {!mine ? (
-                          <div className="sender">{m.senderName}</div>
-                        ) : null}
-                        {m.mediaType === 'IMAGE' && mediaSrc ? (
-                          <a
-                            href={mediaSrc}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="chat-media-link"
-                          >
-                            <img
-                              src={mediaSrc}
-                              alt=""
-                              className="chat-media"
-                            />
-                          </a>
-                        ) : null}
-                        {m.mediaType === 'VIDEO' && mediaSrc ? (
-                          <video
-                            className="chat-media"
-                            src={mediaSrc}
-                            controls
-                            preload="metadata"
-                          />
-                        ) : null}
-                        {m.mediaType === 'AUDIO' && mediaSrc ? (
-                          <audio
-                            className="chat-audio"
-                            src={mediaSrc}
-                            controls
-                            preload="metadata"
-                          />
-                        ) : null}
-                        {m.poll ? (
-                          <PollCard
-                            poll={m.poll}
-                            onVote={(optionId) => {
-                              void chatApi.voteChatPoll(optionId).then((res) => {
-                                setMessages((prev) =>
-                                  prev.map((row) =>
-                                    row.id === res.messageId
-                                      ? { ...row, poll: res.poll }
-                                      : row,
-                                  ),
-                                );
-                              });
-                            }}
-                          />
-                        ) : hasCaption ? (
-                          <MessageBody text={m.text} knownIgns={knownIgns} />
-                        ) : null}
-                        <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
-                      </div>
-                    );
-                  })}
+                  {messages.map((m) => (
+                    <MessageBubble
+                      key={m.id}
+                      m={m}
+                      mine={m.senderId === user?.id}
+                      highlighted={highlightId === m.id}
+                      knownIgns={knownIgns}
+                      onVotePoll={onVotePoll}
+                    />
+                  ))}
                 </div>
 
                 {showAttach ? (
@@ -1311,6 +1393,18 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           </div>
         </div>
       </div>
+
+      {editImage ? (
+        <ImageEditDialog
+          file={editImage}
+          doneLabel="Send"
+          onCancel={() => setEditImage(null)}
+          onDone={(next) => {
+            setEditImage(null);
+            void sendMediaFile(next);
+          }}
+        />
+      ) : null}
     </>
   );
 }

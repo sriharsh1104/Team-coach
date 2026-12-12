@@ -1,0 +1,130 @@
+/**
+ * Background push delivery ACK task.
+ *
+ * iOS fires this when the backend sends a push with `_contentAvailable: true`
+ * alongside the alert (APNs content-available = 1). The OS wakes the app in
+ * the background so we can POST /chat/delivered without the user opening it —
+ * this is what makes the sender's double grey tick appear promptly even when
+ * the recipient's app is killed.
+ *
+ * Android: expo-task-manager's background notification task also covers the
+ * "app backgrounded" case; Doze-mode devices with high-priority FCM (which
+ * the backend already requests via priority: 'high') wake and run this.
+ *
+ * IMPORTANT: This file must be imported in mobile/index.ts BEFORE
+ * registerRootComponent so TaskManager.defineTask runs at process start
+ * (required by Expo's task manager).
+ */
+
+import * as TaskManager from 'expo-task-manager';
+import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+import { getToken } from '../storage/tokenStorage';
+
+export const BACKGROUND_CHAT_DELIVERY_TASK = 'BACKGROUND_CHAT_DELIVERY';
+
+/** Resolve the API base URL the same way the axios client does, but without
+ *  importing the whole client (which may not be safe in a headless JS context). */
+function resolveApiBase(): string {
+  return (
+    (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ??
+    'http://localhost:3000'
+  );
+}
+
+/** Extract channelKey from the various payload shapes Expo / APNs / FCM produce. */
+function extractChannelKey(
+  taskData: TaskManager.TaskManagerTaskBody['data'],
+): string | null {
+  if (!taskData || typeof taskData !== 'object') return null;
+  const d = taskData as Record<string, unknown>;
+
+  // Shape 1: { notification: { request: { content: { data: { channelKey } } } } }
+  const notif = d['notification'] as
+    | { request?: { content?: { data?: Record<string, unknown> } } }
+    | undefined;
+  if (notif?.request?.content?.data?.['channelKey']) {
+    return notif.request.content.data['channelKey'] as string;
+  }
+
+  // Shape 2: { data: { channelKey } } (Expo bare data push)
+  const inner = d['data'] as Record<string, unknown> | undefined;
+  if (typeof inner?.['channelKey'] === 'string') return inner['channelKey'];
+
+  // Shape 3: top-level channelKey
+  if (typeof d['channelKey'] === 'string') return d['channelKey'];
+
+  // Shape 4: { body: { channelKey } } (some Android wrappers)
+  const body = d['body'] as Record<string, unknown> | undefined;
+  if (typeof body?.['channelKey'] === 'string') return body['channelKey'];
+
+  return null;
+}
+
+/** True when the push type or presence of a channelKey indicates a chat message. */
+function isChatPush(
+  taskData: TaskManager.TaskManagerTaskBody['data'],
+): boolean {
+  if (!taskData || typeof taskData !== 'object') return false;
+  const d = taskData as Record<string, unknown>;
+
+  const type =
+    (d['type'] as string | undefined) ??
+    ((d['data'] as Record<string, unknown> | undefined)?.['type'] as
+      | string
+      | undefined) ??
+    ((d['notification'] as Record<string, unknown> | undefined)?.[
+      'request'
+    ] as Record<string, unknown> | undefined)?.['content'] as
+      | Record<string, unknown>
+      | undefined;
+
+  if (type === 'chat_unread' || type === 'chat_mention') return true;
+  // If we can find a channelKey, treat it as a chat push.
+  return extractChannelKey(taskData) !== null;
+}
+
+TaskManager.defineTask(
+  BACKGROUND_CHAT_DELIVERY_TASK,
+  async ({ data, error }: TaskManager.TaskManagerTaskBody) => {
+    if (error) {
+      console.warn('[bgDelivery] task error:', error);
+      return;
+    }
+    try {
+      if (!isChatPush(data)) return;
+      const channelKey = extractChannelKey(data) ?? 'org';
+      const token = await getToken();
+      if (!token) return;
+
+      const apiBase = resolveApiBase();
+      // Use fetch directly — axios interceptors may not be safe in a headless
+      // task context (no React Native bridge guarantees in background).
+      await fetch(`${apiBase}/chat/delivered`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ channelKey }),
+      });
+    } catch (err) {
+      // Soft-fail — a missed delivery tick is never fatal.
+      console.warn('[bgDelivery] POST /chat/delivered failed:', err);
+    }
+  },
+);
+
+/**
+ * Register the background task with expo-notifications.
+ * Must be called after doRegister() sets up the category, inside doRegister.
+ */
+export function registerBackgroundChatDeliveryTask(): void {
+  Notifications.registerTaskAsync(BACKGROUND_CHAT_DELIVERY_TASK).catch(
+    (err: unknown) => {
+      // Best-effort — may throw if the task wasn't defined yet or if the
+      // platform doesn't support background tasks.
+      console.warn('[bgDelivery] registerTaskAsync failed:', err);
+    },
+  );
+}

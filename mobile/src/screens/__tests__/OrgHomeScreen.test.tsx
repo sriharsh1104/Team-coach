@@ -44,6 +44,7 @@ const detail = {
   id: 'org-1',
   name: 'Alpha Squad',
   orgCode: '75HCP3AB',
+  freeFireGuildId: '3015174327',
   referralLink: 'token',
   myRole: 'COACH',
   isOwner: true,
@@ -97,7 +98,8 @@ describe('OrgHomeScreen', () => {
     );
 
     await screen.findByText('Org Code: 75HCP3AB');
-    expect(screen.getByText(/2 Member\(s\)/)).toBeTruthy();
+    expect(screen.getByText(/Guild UID: 3015174327/)).toBeTruthy();
+    expect(screen.queryByText(/Member\(s\)/)).toBeNull();
     expect(screen.getByText('Alpha Squad')).toBeTruthy();
     expect(screen.getByText('Embedded Team Chat')).toBeTruthy();
   });

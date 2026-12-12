@@ -125,7 +125,11 @@ export function AppShell() {
     { to: '/profile?tab=social', label: 'My Social Handles' },
   ];
 
-  const streamingItems: NavItem[] = [{ to: '/app/go-live', label: 'Go Live' }];
+  // Next to Go Live — same home as mobile's content-creator entry under streaming.
+  const streamingItems: NavItem[] = [
+    { to: '/app/go-live', label: 'Go Live' },
+    { to: '/app/content-creators', label: 'Content Creators' },
+  ];
   const platformItems: NavItem[] = [{ to: '/admin', label: 'Dashboard' }];
 
   const search = location.search;

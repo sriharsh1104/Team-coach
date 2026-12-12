@@ -83,6 +83,8 @@ class LiveStreamService : Service() {
   /** User wants face cam on — re-attached after pause BRB clears filters. */
   private val faceCamWanted = AtomicBoolean(false)
   private var endpoints: List<String> = emptyList()
+  /** Parallel display names for [endpoints] (YouTube / Kick / …). */
+  private var endpointLabels: List<String> = emptyList()
   private var liveEndpoints: List<LiveEndpoint> = emptyList()
   private val successCount = AtomicInteger(0)
   private val failCount = AtomicInteger(0)
@@ -320,6 +322,7 @@ class LiveStreamService : Service() {
           isPaused = { LiveBridge.paused.get() },
           isMuted = { LiveBridge.muted.get() },
           isFaceCam = { faceCamWanted.get() },
+          startedAtMs = System.currentTimeMillis(),
         )
       }
       controlsBubble?.show()
@@ -505,34 +508,44 @@ class LiveStreamService : Service() {
     }
   }
 
+  private fun labelAt(index: Int): String {
+    return endpointLabels.getOrNull(index)?.takeIf { it.isNotBlank() }
+      ?: "Platform ${index + 1}"
+  }
+
   private fun makeChecker(index: Int): ConnectChecker {
     return object : ConnectChecker {
       override fun onConnectionStarted(url: String) {
-        Log.i(TAG, "connecting[$index] $url")
+        Log.i(TAG, "connecting[$index] ${labelAt(index)} $url")
       }
 
       override fun onConnectionSuccess() {
         val first = successCount.getAndIncrement() == 0
-        Log.i(TAG, "connected[$index] (first=$first)")
+        Log.i(TAG, "connected[$index] ${labelAt(index)} (first=$first)")
         // YouTube needs an early IDR or Studio sits on “Starting…” with no preview.
         bumpKeyframes()
         if (first) {
           LiveBridge.resolveStart()
           showControlsBubble()
-          val manager = getSystemService(NotificationManager::class.java)
-          manager.notify(NOTIF_ID, buildNotification("LIVE", liveNotifText()))
         }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIF_ID, buildNotification("LIVE", liveNotifText()))
       }
 
       override fun onConnectionFailed(reason: String) {
         val fails = failCount.incrementAndGet()
-        Log.e(TAG, "connection failed[$index]: $reason")
+        val label = labelAt(index)
+        Log.e(TAG, "connection failed[$index] $label: $reason")
         val nice = friendlyIngestError(reason)
         // Keep going if at least one destination is up; only hard-fail when none connected.
         if (successCount.get() == 0 && fails >= totalTargets) {
-          fail(nice)
+          fail("$label: $nice")
         } else if (successCount.get() > 0) {
-          LiveBridge.emitSoftError("One platform failed to connect: $nice")
+          LiveBridge.emitSoftError(
+            "$label failed ($nice). Other platforms keep streaming — check that key in Studio/dashboard.",
+          )
+          val manager = getSystemService(NotificationManager::class.java)
+          manager.notify(NOTIF_ID, buildNotification("LIVE", liveNotifText()))
         }
       }
 
@@ -551,10 +564,15 @@ class LiveStreamService : Service() {
   }
 
   private fun liveNotifText(): String {
-    val n = endpoints.size.coerceAtLeast(1)
+    val ok = successCount.get().coerceAtLeast(0)
+    val n = totalTargets.coerceAtLeast(1)
     val where =
-      if (n == 1) "Streaming to your channel."
-      else "Streaming to $n platforms."
+      when {
+        n == 1 -> "Streaming to ${labelAt(0)}."
+        ok >= n -> "Streaming to all $n platforms."
+        ok > 0 -> "Streaming to $ok of $n platforms."
+        else -> "Connecting to $n platforms…"
+      }
     val muted = if (LiveBridge.muted.get()) " Mic muted." else ""
     return "$where Use the LIVE bubble or Pause/Mute/End here.$muted"
   }
@@ -603,6 +621,10 @@ class LiveStreamService : Service() {
       return
     }
     endpoints = urls
+    val rawLabels = intent.getStringArrayListExtra(EXTRA_LABELS) ?: ArrayList()
+    endpointLabels = urls.indices.map { i ->
+      rawLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "Platform ${i + 1}"
+    }
     bannerUri = intent.getStringExtra(EXTRA_BANNER)?.takeIf { it.isNotBlank() }
     applyQuality(intent.getStringExtra(EXTRA_QUALITY))
     brbFilter = null
@@ -836,27 +858,34 @@ class LiveStreamService : Service() {
     liveEndpoints =
       rtmpUrls.mapIndexed { i, u -> LiveEndpoint(u, MultiType.RTMP, i) } +
         srtUrls.mapIndexed { i, u -> LiveEndpoint(u, MultiType.SRT, i) }
-    liveEndpoints.forEach { ep ->
-      try {
-        if (ep.type == MultiType.RTMP) {
-          configureRtmpClient(
-            multi.getStreamClient(MultiType.RTMP, ep.typeIndex),
-            ep.url,
-          )
-        } else {
-          try {
-            multi.getStreamClient(ep.type, ep.typeIndex).setReTries(15)
-          } catch (_: Exception) {
+    // Stagger RTMP/SRT starts slightly so YouTube + Kick/IVS do not fight the
+    // same encode pipeline in the same millisecond (partial connects look like
+    // "only Kick went live").
+    liveEndpoints.forEachIndexed { order, ep ->
+      val globalIndex = endpoints.indexOf(ep.url).takeIf { it >= 0 } ?: order
+      main.postDelayed({
+        if (stopping.get() || stream !== multi) return@postDelayed
+        try {
+          if (ep.type == MultiType.RTMP) {
+            configureRtmpClient(
+              multi.getStreamClient(MultiType.RTMP, ep.typeIndex),
+              ep.url,
+            )
+          } else {
+            try {
+              multi.getStreamClient(ep.type, ep.typeIndex).setReTries(15)
+            } catch (_: Exception) {
+            }
           }
+          Log.i(TAG, "startStream ${ep.type}[${ep.typeIndex}] ${labelAt(globalIndex)} ${ep.url}")
+          multi.startStream(ep.type, ep.typeIndex, ep.url)
+          bumpKeyframes()
+        } catch (err: Exception) {
+          Log.e(TAG, "startStream ${ep.type}[${ep.typeIndex}] failed", err)
+          makeChecker(globalIndex).onConnectionFailed(err.message ?: "Could not connect")
         }
-        Log.i(TAG, "startStream ${ep.type}[${ep.typeIndex}] ${ep.url}")
-        multi.startStream(ep.type, ep.typeIndex, ep.url)
-      } catch (err: Exception) {
-        Log.e(TAG, "startStream ${ep.type}[${ep.typeIndex}] failed", err)
-        makeChecker(0).onConnectionFailed(err.message ?: "Could not connect")
-      }
+      }, order * 450L)
     }
-    bumpKeyframes()
   }
 
   private fun stopAllClients(s: MultiStream) {
@@ -901,6 +930,7 @@ class LiveStreamService : Service() {
     wakeLock?.let { if (it.isHeld) it.release() }
     wakeLock = null
     endpoints = emptyList()
+    endpointLabels = emptyList()
     liveEndpoints = emptyList()
     bannerUri = null
     brbFilter = null
@@ -943,6 +973,7 @@ class LiveStreamService : Service() {
     wakeLock?.let { if (it.isHeld) it.release() }
     wakeLock = null
     endpoints = emptyList()
+    endpointLabels = emptyList()
     liveEndpoints = emptyList()
     bannerUri = null
     brbFilter = null
@@ -1049,6 +1080,7 @@ class LiveStreamService : Service() {
     const val EXTRA_RESULT_CODE = "resultCode"
     const val EXTRA_DATA = "data"
     const val EXTRA_ENDPOINTS = "endpoints"
+    const val EXTRA_LABELS = "labels"
     const val EXTRA_BANNER = "banner"
     const val EXTRA_QUALITY = "quality"
     private const val NOTIF_ID = 4412

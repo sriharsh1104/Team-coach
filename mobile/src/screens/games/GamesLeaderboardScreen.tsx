@@ -27,6 +27,8 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppIcon } from '../../ui/AppIcon';
 import { SkeletonList } from '../../ui/Skeleton';
 import { emitToast } from '../../ui/toastBus';
+import { CHESS_BOARD_THEMES } from '../../games/chessBoardThemes';
+import { isChessThemeUnlocked } from '../../games/chessThemeUnlocks';
 
 /** Below this many matches a rank-1/2/3 finish doesn't earn a crown yet — mirrors the backend's leaderboard floor. */
 const CROWN_MIN_MATCHES = 20;
@@ -285,6 +287,46 @@ export function GamesLeaderboardScreen() {
                     </Text>
                   </View>
                 </View>
+
+                {(() => {
+                  const chessWins =
+                    detail.byGame.find((g) => g.game === 'CHESS')?.wins ?? 0;
+                  const perks = CHESS_BOARD_THEMES.filter((t) =>
+                    isChessThemeUnlocked(t.id, chessWins),
+                  );
+                  return (
+                    <>
+                      <Text style={styles.sheetSection}>Perks</Text>
+                      {perks.length > 0 ? (
+                        perks.map((t) => (
+                          <View key={t.id} style={styles.breakdownRow}>
+                            <View
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: 4,
+                                overflow: 'hidden',
+                                flexDirection: 'row',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <View style={{ width: '50%', height: '50%', backgroundColor: t.squareLight }} />
+                              <View style={{ width: '50%', height: '50%', backgroundColor: t.squareDark }} />
+                              <View style={{ width: '50%', height: '50%', backgroundColor: t.squareDark }} />
+                              <View style={{ width: '50%', height: '50%', backgroundColor: t.squareLight }} />
+                            </View>
+                            <Text style={styles.breakdownName}>{t.name} board</Text>
+                            <Text style={styles.breakdownStat}>Chess</Text>
+                          </View>
+                        ))
+                      ) : (
+                        <Text style={styles.empty}>
+                          No chess boards unlocked yet · {chessWins}/25 wins to first perk
+                        </Text>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {detail.byGame.filter((g) => !HIDDEN_GAMES.has(g.game.toLowerCase() as GameKind)).length > 0 ? (
                   <>

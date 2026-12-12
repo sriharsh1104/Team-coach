@@ -42,7 +42,12 @@ type NativeLiveStreamer = {
   ) => { remove: () => void };
 };
 
-export type LiveDestination = { rtmpUrl: string; streamKey: string };
+export type LiveDestination = {
+  rtmpUrl: string;
+  streamKey: string;
+  /** Shown in soft-fail toasts when one of several destinations drops. */
+  label?: string;
+};
 
 export type LiveStartResult = 'started' | 'unavailable' | 'unsupported';
 
@@ -71,6 +76,7 @@ export function startLiveStream(options: {
     .map((d) => ({
       url: d.rtmpUrl.trim(),
       key: d.streamKey.trim(),
+      label: (d.label ?? '').trim(),
     }))
     .filter((d) => {
       if (!d.url) return false;

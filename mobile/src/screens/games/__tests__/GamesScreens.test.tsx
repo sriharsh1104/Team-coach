@@ -126,7 +126,7 @@ describe('GamesHubScreen', () => {
     expect(screen.getByText('Stone Paper Scissors')).toBeTruthy();
     expect(screen.getByText('Ludo')).toBeTruthy();
     expect(screen.getByText('Cut')).toBeTruthy();
-    await screen.findByText(/Riya · 1\/2 players/);
+    await screen.findByText(/Riya · 1\/2 joined/);
     fireEvent.press(screen.getByLabelText('Join Stone Paper Scissors'));
     await waitFor(() => expect(joinRoom).toHaveBeenCalledWith('open1'));
     expect(mockNavigate).toHaveBeenCalledWith('GameRoom', { roomId: 'r1', game: 'rps' });

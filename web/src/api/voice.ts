@@ -3,7 +3,7 @@ import { apiClient, apiBaseUrl } from './client';
 import { isDesktopApp } from '../lib/platform';
 import type { VoiceClientPlatform } from '../voice/types';
 
-export type VoiceRoomKind = 'team' | 'guild' | 'direct';
+export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
 
 export type VoiceConfig = {
   mode: 'self' | 'hosted';
@@ -120,14 +120,17 @@ export function connectVoiceSocket(
   token: string,
   room: VoiceRoomKind = 'team',
   peerId?: string,
+  gameRoomId?: string,
 ): Socket {
   const platform = voiceClientPlatform();
   const auth =
     room === 'direct'
       ? { token, room, peerId, platform }
-      : room === 'guild'
-        ? { token, room, platform }
-        : { token, platform };
+      : room === 'game'
+        ? { token, room, gameRoomId, platform }
+        : room === 'guild'
+          ? { token, room, platform }
+          : { token, platform };
   return io(`${apiBaseUrl}/voice`, {
     auth,
     transports: ['websocket'],

@@ -66,3 +66,9 @@ export function cacheFetch<T>(
   inflight.set(key, request);
   return request;
 }
+
+/** Drop everything — called on login/logout so one account never sees another's cached data. */
+export function cacheClear() {
+  store.clear();
+  inflight.clear();
+}

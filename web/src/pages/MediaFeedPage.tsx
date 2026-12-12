@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { resolveMediaUrl } from '../api/client';
 import * as mediaApi from '../api/media';
 import * as orgApi from '../api/org';
-import { MediaPost, OrgMember } from '../api/types';
-import { SesLoader } from '../ui/SesLoader';
+import { MediaPost } from '../api/types';
+import { useCachedQuery } from '../hooks/useCachedQuery';
+import { ListSkeleton } from '../ui/ListSkeleton';
 
 function errorMessage(err: unknown, fallback: string) {
   const msg = (err as { response?: { data?: { message?: string | string[] } } })
@@ -15,39 +16,23 @@ function errorMessage(err: unknown, fallback: string) {
 /** Org media feed — every scrim/stream screenshot and clip uploaded by a
  * teammate, filterable by uploader. Mirrors mobile's MediaFeedScreen. */
 export function MediaFeedPage() {
-  const [members, setMembers] = useState<OrgMember[]>([]);
-  const [posts, setPosts] = useState<MediaPost[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [viewer, setViewer] = useState<MediaPost | null>(null);
   const [uploaderId, setUploaderId] = useState<string | null>(null);
 
-  useEffect(() => {
-    orgApi
-      .getMyOrg()
-      .then((org) => setMembers(org.members ?? []))
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    mediaApi
-      .listMedia(uploaderId ?? undefined)
-      .then((data) => {
-        if (!cancelled) setPosts(data);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err, 'Could not load media'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [uploaderId]);
+  const { data: org } = useCachedQuery('org:me', orgApi.getMyOrg);
+  const members = org?.members ?? [];
+  const {
+    data: postsData,
+    error: postsError,
+    loading,
+  } = useCachedQuery<MediaPost[]>(`media:${uploaderId ?? 'all'}`, () =>
+    mediaApi.listMedia(uploaderId ?? undefined),
+  );
+  const posts = postsData ?? [];
+  const error =
+    postsError && !postsData
+      ? errorMessage(postsError, 'Could not load media')
+      : null;
 
   return (
     <>
@@ -80,7 +65,7 @@ export function MediaFeedPage() {
         {error ? <p className="error">{error}</p> : null}
 
         {loading ? (
-          <SesLoader label="Loading media" />
+          <ListSkeleton rows={4} />
         ) : (
           <div className="media-grid">
             {posts.map((post) => {

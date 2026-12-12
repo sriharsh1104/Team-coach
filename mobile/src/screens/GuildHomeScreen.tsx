@@ -64,6 +64,12 @@ export function GuildHomeScreen({ navigation }: Props) {
     showToast(`${guildLabel} code copied`);
   };
 
+  const copyGuildUid = async () => {
+    if (!detail?.freeFireGuildId) return;
+    await Clipboard.setStringAsync(detail.freeFireGuildId);
+    showToast('Guild UID copied');
+  };
+
   const unreadAnnouncements = useUnreadAnnouncements(menuOpen, 'GuildHome');
 
   const guildLabel = guildLabelFor(detail?.game ?? 'FREE_FIRE');
@@ -135,8 +141,7 @@ export function GuildHomeScreen({ navigation }: Props) {
         subtitle={
           detail ? (
             <View style={styles.subtitleRow}>
-              {/* Plain members get no code from the API (leadership only) —
-                  show the head count alone rather than an empty label. */}
+              {/* Plain members get no code from the API (leadership only). */}
               {detail.orgCode ? (
                 <SoftPressable
                   onPress={() => void copyGuildCode()}
@@ -151,10 +156,23 @@ export function GuildHomeScreen({ navigation }: Props) {
                   </Text>
                 </SoftPressable>
               ) : null}
-              <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-                {detail.orgCode ? ' · ' : ''}
-                {detail.members.length} Member(s)
-              </Text>
+              {detail.freeFireGuildId ? (
+                <SoftPressable
+                  onPress={() => void copyGuildUid()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy Guild UID"
+                  hitSlop={8}
+                  pressScale={0.97}
+                  style={styles.guildCodeChip}
+                >
+                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+                    {detail.orgCode ? ' · ' : ''}
+                  </Text>
+                  <Text style={[styles.guildCode, { color: theme.link }]}>
+                    Guild UID: {detail.freeFireGuildId}
+                  </Text>
+                </SoftPressable>
+              ) : null}
             </View>
           ) : (
             `${guildLabel} · Chat`

@@ -4,6 +4,7 @@ import * as usersApi from '../api/users';
 import * as chatApi from '../api/chat';
 import { getActiveChatChannel } from './activeChatChannel';
 import { getToken } from '../storage/tokenStorage';
+import { registerBackgroundChatDeliveryTask } from './backgroundChatDelivery';
 
 const CHAT_REPLY_CATEGORY = 'chat_reply';
 const CHAT_REPLY_ACTION = 'REPLY';
@@ -11,6 +12,7 @@ const CHAT_MARK_READ_ACTION = 'MARK_READ';
 const CHAT_MUTE_ACTION = 'MUTE';
 
 let replyListenerAttached = false;
+let deliveryListenerAttached = false;
 let appStateListenerAttached = false;
 let registerInFlight: Promise<void> | null = null;
 
@@ -101,9 +103,27 @@ async function doRegister() {
       });
     }
 
-    // WhatsApp-style shade actions: Reply · Mark as read · Mute.
+    // WhatsApp-style shade actions: Mark as read · Mute · Reply.
+    // MARK_READ first — some Android OEMs hide sibling actions when a
+    // text-input (Reply) action appears first, so keep it last.
     // categoryId on every chat push (chat.service.ts) must match this id.
     await Notifications.setNotificationCategoryAsync(CHAT_REPLY_CATEGORY, [
+      {
+        identifier: CHAT_MARK_READ_ACTION,
+        buttonTitle: 'Mark as read',
+        options: {
+          opensAppToForeground: false,
+          isAuthenticationRequired: false,
+        },
+      },
+      {
+        identifier: CHAT_MUTE_ACTION,
+        buttonTitle: 'Mute',
+        options: {
+          opensAppToForeground: false,
+          isAuthenticationRequired: false,
+        },
+      },
       {
         identifier: CHAT_REPLY_ACTION,
         buttonTitle: 'Reply',
@@ -113,24 +133,15 @@ async function doRegister() {
         },
         options: {
           opensAppToForeground: false,
-        },
-      },
-      {
-        identifier: CHAT_MARK_READ_ACTION,
-        buttonTitle: 'Mark as read',
-        options: {
-          opensAppToForeground: false,
-        },
-      },
-      {
-        identifier: CHAT_MUTE_ACTION,
-        buttonTitle: 'Mute',
-        options: {
-          opensAppToForeground: false,
+          isAuthenticationRequired: false,
         },
       },
     ]);
     attachReplyListener(Notifications);
+    attachDeliveryListener(Notifications);
+    // Register background task so iOS can POST /chat/delivered even when
+    // the app is killed (content-available push wakes it).
+    registerBackgroundChatDeliveryTask();
 
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
@@ -184,6 +195,34 @@ function ensureAppStateReregister() {
   });
 }
 
+/**
+ * When a push arrives while the app is foregrounded (or woken to foreground
+ * by the OS), immediately POST /chat/delivered so the sender's double grey
+ * tick updates without the recipient opening the channel.
+ */
+function attachDeliveryListener(
+  Notifications: typeof import('expo-notifications'),
+) {
+  if (deliveryListenerAttached) return;
+  deliveryListenerAttached = true;
+  Notifications.addNotificationReceivedListener((notification) => {
+    const data = notification.request.content.data as
+      | { channelKey?: string; type?: string }
+      | undefined;
+    const isChatPush =
+      data?.type === 'chat_unread' ||
+      data?.type === 'chat_mention' ||
+      !!data?.channelKey;
+    if (!isChatPush) return;
+    const channelKey =
+      typeof data?.channelKey === 'string' ? data.channelKey : 'org';
+    // Fire-and-forget — delivery tick is best-effort, never block anything.
+    void chatApi
+      .markChatDelivered(channelKey)
+      .catch(() => undefined);
+  });
+}
+
 function attachReplyListener(
   Notifications: typeof import('expo-notifications'),
 ) {
@@ -212,7 +251,37 @@ function attachReplyListener(
       void chatApi
         .markChatRead(channelKey)
         .catch((err) => console.warn('Notification mark-as-read failed:', err))
-        .finally(settle);
+        .finally(() => {
+          // Dismiss all tray notifications for the same channel — the user
+          // has seen them, no point leaving stale banners around.
+          void Notifications.getPresentedNotificationsAsync()
+            .then((presented) => {
+              const toRemove = presented.filter((n) => {
+                const d = n.request.content.data as
+                  | { channelKey?: string }
+                  | undefined;
+                return d?.channelKey === channelKey;
+              });
+              return Promise.all(
+                toRemove.map((n) =>
+                  Notifications.dismissNotificationAsync(
+                    n.request.identifier,
+                  ).catch(() => undefined),
+                ),
+              );
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              // Update badge count best-effort — don't block on it.
+              void chatApi
+                .getUnreadSummary()
+                .then((s) =>
+                  Notifications.setBadgeCountAsync(s.totalUnread ?? 0),
+                )
+                .catch(() => Notifications.setBadgeCountAsync(0).catch(() => undefined));
+              settle();
+            });
+        });
       return;
     }
 

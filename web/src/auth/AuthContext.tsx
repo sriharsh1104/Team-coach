@@ -17,6 +17,7 @@ import {
   PendingOrgCreation,
   TwoFactorChallengeResponse,
 } from '../api/types';
+import { cacheClear } from '../api/queryCache';
 import { setSessionExpiredListener } from './sessionExpiredBus';
 
 function toAuthUser(me: AuthUser): AuthUser {
@@ -173,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isLoading, user, org, guild, pendingOrgCreation]);
 
   const applyAuthResponse = useCallback(async (response: AuthResponse) => {
+    cacheClear();
     localStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
     setUser(response.user);
     setOrgState(response.org);
@@ -238,6 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const clearLocalSession = useCallback(() => {
+    cacheClear();
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setUser(null);
     setOrgState(null);

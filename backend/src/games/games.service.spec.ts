@@ -36,6 +36,26 @@ describe('GamesService — listRooms voice indicator', () => {
     expect(mediasoup.forceCloseRoom).toHaveBeenCalledWith(`game:${room.id}`);
   });
 
+  it('finish force-closes game voice so watchers/players do not linger after the match', () => {
+    const mediasoup = {
+      roomVoiceParticipantCount: jest.fn().mockReturnValue(1),
+      forceCloseRoom: jest.fn(),
+    } as unknown as MediasoupSfuService;
+    const games = new GamesService(undefined, mediasoup);
+    const room = games.createRoom('org', p('a'), 'rps');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+    (
+      games as unknown as { finish: (r: unknown, cause?: string) => void }
+    ).finish(
+      (
+        games as unknown as { rooms: Map<string, unknown> }
+      ).rooms.get(room.id)!,
+      'complete',
+    );
+    expect(mediasoup.forceCloseRoom).toHaveBeenCalledWith(`game:${room.id}`);
+  });
+
   it('prunes rooms past ROOM_TTL so abandoned lobbies cannot pin memory forever', () => {
     const mediasoup = {
       roomVoiceParticipantCount: jest.fn().mockReturnValue(0),

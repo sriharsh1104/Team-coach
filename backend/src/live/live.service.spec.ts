@@ -26,9 +26,13 @@ describe('LiveService live sessions', () => {
   describe('startLiveSession', () => {
     it('records the session against the roster org when the caller has one', async () => {
       const { service, create } = build({ roster: { orgId: 'org-roster' } });
-      await service.startLiveSession('u1');
+      await service.startLiveSession('u1', ['youtube', 'twitch', 'youtube']);
       expect(create).toHaveBeenCalledWith({
-        data: { orgId: 'org-roster', userId: 'u1' },
+        data: {
+          orgId: 'org-roster',
+          userId: 'u1',
+          platforms: ['youtube', 'twitch'],
+        },
         select: { id: true },
       });
     });
@@ -37,7 +41,7 @@ describe('LiveService live sessions', () => {
       const { service, create } = build({ roster: null, guild: { orgId: 'org-guild' } });
       await service.startLiveSession('u1');
       expect(create).toHaveBeenCalledWith({
-        data: { orgId: 'org-guild', userId: 'u1' },
+        data: { orgId: 'org-guild', userId: 'u1', platforms: [] },
         select: { id: true },
       });
     });

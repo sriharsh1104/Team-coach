@@ -19,6 +19,8 @@ import {
   GameRoomPage,
   GamesHubPage,
   GoLivePage,
+  ContentCreatorsPage,
+  ContentCreatorProfilePage,
   GuildSpacePage,
   GuildVoicePage,
   HelpSupportPage,
@@ -246,6 +248,22 @@ export default function App() {
           element={
             <RequireProfileComplete>
               <GoLivePage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/app/content-creators"
+          element={
+            <RequireProfileComplete>
+              <ContentCreatorsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/app/content-creators/:userId"
+          element={
+            <RequireProfileComplete>
+              <ContentCreatorProfilePage />
             </RequireProfileComplete>
           }
         />

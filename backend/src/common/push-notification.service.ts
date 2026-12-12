@@ -30,6 +30,11 @@ type ExpoMessage = {
   categoryId?: string;
   badge?: number;
   priority?: 'default' | 'normal' | 'high';
+  // Expo Push HTTP API field that maps to APNs content-available = 1.
+  // Wakes iOS background notification extensions / BGAppRefreshTask so the
+  // app can POST /chat/delivered without the user opening it.
+  // See: https://docs.expo.dev/push-notifications/sending-notifications/#message-request-format
+  _contentAvailable?: true;
 };
 
 type ExpoTicket = {
@@ -107,6 +112,10 @@ export class PushNotificationService {
         ...(m.channelId ? { channelId: m.channelId } : {}),
         ...(m.categoryId ? { categoryId: m.categoryId } : {}),
         ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
+        // chat_reply pushes carry the shade actions (Reply / Mark as read /
+        // Mute). Setting _contentAvailable also wakes iOS background tasks
+        // so the app can POST /chat/delivered without the user opening it.
+        ...(m.categoryId === 'chat_reply' ? { _contentAvailable: true as const } : {}),
       });
       byProject.set(key, list);
     }

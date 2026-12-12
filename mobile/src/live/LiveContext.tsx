@@ -29,11 +29,14 @@ import {
 import { isVoiceCallActive } from '../voice/voiceAudioProfile';
 import { isVoiceScreenSharing } from '../voice/voiceScreenShareGate';
 import { emitToast } from '../ui/toastBus';
+import { confirmAsync } from '../ui/confirmAsync';
 import { endLiveSession, startLiveSession } from '../api/live';
 
 export type LiveStartOpts = {
   /** One to three RTMP destinations — same screen goes to all of them. */
-  destinations: Array<{ rtmpUrl: string; streamKey: string }>;
+  destinations: Array<{ rtmpUrl: string; streamKey: string; label?: string }>;
+  /** Platform ids for stats (youtube / twitch / kick), same order as destinations when possible. */
+  platforms?: string[];
   title?: string;
   bannerUri?: string | null;
   /** YouTube watch/live URL or video id — pulls public Live Chat onto overlay. */
@@ -55,7 +58,10 @@ type LiveCtx = {
   bannerUri: string | null;
   youtubeLiveUrl: string | null;
   startLive: (opts: LiveStartOpts) => Promise<boolean>;
+  /** Stops without asking — used after confirm or from the native bubble dialog. */
   stopLive: () => Promise<void>;
+  /** Asks "Do you want to end live?" then stops on Yes. */
+  requestEndLive: () => Promise<void>;
   pauseLive: () => Promise<void>;
   resumeLive: () => Promise<void>;
   toggleMute: () => Promise<void>;
@@ -74,6 +80,7 @@ const LiveContext = createContext<LiveCtx>({
   youtubeLiveUrl: null,
   startLive: async () => false,
   stopLive: async () => undefined,
+  requestEndLive: async () => undefined,
   pauseLive: async () => undefined,
   resumeLive: async () => undefined,
   toggleMute: async () => undefined,
@@ -97,6 +104,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   /** Backend LiveSession id for the Content Creator stats record — separate
    * from the RTMP broadcast; null until startLiveSession resolves. */
   const liveSessionIdRef = useRef<string | null>(null);
+  /** Platforms for the in-flight start — read when native onStarted fires. */
+  const pendingPlatformsRef = useRef<string[]>([]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -106,6 +115,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tickElapsed = useCallback(() => {
+    if (!startEpochRef.current) return;
     const pauseExtra =
       pauseStartedRef.current != null
         ? Date.now() - pauseStartedRef.current
@@ -115,14 +125,20 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     setElapsedSec(Math.max(0, Math.floor(runningMs / 1000)));
   }, []);
 
+  const ensureTimerRunning = useCallback(() => {
+    if (timerRef.current) return;
+    timerRef.current = setInterval(tickElapsed, 1000);
+    tickElapsed();
+  }, [tickElapsed]);
+
   const beginTimer = useCallback(() => {
     clearTimer();
     startEpochRef.current = Date.now();
     pausedAccumRef.current = 0;
     pauseStartedRef.current = null;
     setElapsedSec(0);
-    timerRef.current = setInterval(tickElapsed, 1000);
-  }, [clearTimer, tickElapsed]);
+    ensureTimerRunning();
+  }, [clearTimer, ensureTimerRunning]);
 
   useEffect(() => {
     const unsubStart = addLiveStartedListener(() => {
@@ -132,9 +148,11 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setFaceCam(false);
       setStarting(false);
       beginTimer();
+      const platforms = pendingPlatformsRef.current;
+      pendingPlatformsRef.current = [];
       // Fire-and-forget: a Content Creator usage record, never a gate on
       // actually streaming.
-      startLiveSession()
+      startLiveSession(platforms)
         .then((res) => {
           liveSessionIdRef.current = res.id;
         })
@@ -147,10 +165,12 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setFaceCam(false);
       setStarting(false);
       clearTimer();
+      startEpochRef.current = 0;
       setElapsedSec(0);
       setTitle('');
       setBannerUri(null);
       setYoutubeLiveUrl(null);
+      pendingPlatformsRef.current = [];
       if (error) emitToast(error);
       if (liveSessionIdRef.current) {
         const id = liveSessionIdRef.current;
@@ -190,6 +210,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   }, [beginTimer, clearTimer, tickElapsed]);
 
   // Resync if the user killed the notification while backgrounded.
+  // Also restart the JS timer — Android throttles intervals in the background.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
@@ -200,6 +221,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setFaceCam(still && isLiveFaceCam());
       if (!still) {
         clearTimer();
+        startEpochRef.current = 0;
         setElapsedSec(0);
         setStarting(false);
         setTitle('');
@@ -212,10 +234,12 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
           liveSessionIdRef.current = null;
           void endLiveSession(id).catch(() => {});
         }
+      } else if (startEpochRef.current) {
+        ensureTimerRunning();
       }
     });
     return () => sub.remove();
-  }, [clearTimer]);
+  }, [clearTimer, ensureTimerRunning]);
 
   const startLive = useCallback(
     async (opts: LiveStartOpts) => {
@@ -236,6 +260,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       setTitle((opts.title ?? '').trim());
       setBannerUri(opts.bannerUri?.trim() || null);
       setYoutubeLiveUrl(opts.youtubeLiveUrl?.trim() || null);
+      pendingPlatformsRef.current = (opts.platforms ?? [])
+        .map((p) => String(p).trim().toLowerCase())
+        .filter(Boolean);
       try {
         const result = await startLiveStream({
           destinations: opts.destinations,
@@ -245,11 +272,13 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         });
         if (result === 'unsupported') {
           setStarting(false);
+          pendingPlatformsRef.current = [];
           emitToast('Go Live is only on Android');
           return false;
         }
         if (result === 'unavailable') {
           setStarting(false);
+          pendingPlatformsRef.current = [];
           emitToast('Rebuild the Android app to enable Go Live');
           return false;
         }
@@ -262,6 +291,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         return true;
       } catch (err: any) {
         setStarting(false);
+        pendingPlatformsRef.current = [];
         emitToast(err?.message || 'Could not start live');
         return false;
       }
@@ -275,17 +305,22 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     } catch {
       emitToast('Could not stop live');
     }
-    setLive(false);
-    setPaused(false);
-    setMuted(false);
-    setFaceCam(false);
-    setStarting(false);
-    clearTimer();
-    setElapsedSec(0);
-    setTitle('');
-    setBannerUri(null);
-    setYoutubeLiveUrl(null);
-  }, [clearTimer]);
+    // UI resets in onStopped; keep the timer until native confirms so the
+    // chip doesn't flash 00:00:00 while the stream is still tearing down.
+  }, []);
+
+  const requestEndLive = useCallback(async () => {
+    if (!live && !isLiveStreaming()) return;
+    const ok = await confirmAsync(
+      'End Live?',
+      'Do you want to end live?',
+      'Yes',
+      'No',
+      true,
+    );
+    if (!ok) return;
+    await stopLive();
+  }, [live, stopLive]);
 
   const pauseLive = useCallback(async () => {
     try {
@@ -348,6 +383,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         youtubeLiveUrl,
         startLive,
         stopLive,
+        requestEndLive,
         pauseLive,
         resumeLive,
         toggleMute,

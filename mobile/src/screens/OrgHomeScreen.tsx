@@ -46,6 +46,13 @@ export function OrgHomeScreen({ navigation }: Props) {
   const copyOrgCode = async () => {
     if (!detail?.orgCode) return;
     await Clipboard.setStringAsync(detail.orgCode);
+    emitToast('Org code copied', 1500);
+  };
+
+  const copyGuildUid = async () => {
+    if (!detail?.freeFireGuildId) return;
+    await Clipboard.setStringAsync(detail.freeFireGuildId);
+    emitToast('Guild UID copied', 1500);
   };
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
@@ -255,7 +262,7 @@ export function OrgHomeScreen({ navigation }: Props) {
           detail?.orgCode ? (
             <View style={styles.subtitleRow}>
               <SoftPressable
-                onPress={copyOrgCode}
+                onPress={() => void copyOrgCode()}
                 accessibilityRole="button"
                 accessibilityLabel="Copy Org Code"
                 hitSlop={8}
@@ -267,15 +274,37 @@ export function OrgHomeScreen({ navigation }: Props) {
                   Org Code: {detail.orgCode}
                 </Text>
               </SoftPressable>
-              <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-                {' '}
-                · {detail.members.length} Member(s)
-              </Text>
+              {detail.freeFireGuildId ? (
+                <SoftPressable
+                  onPress={() => void copyGuildUid()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy Guild UID"
+                  hitSlop={8}
+                  pressScale={0.97}
+                  style={styles.orgCodeChip}
+                >
+                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+                    {' · '}
+                  </Text>
+                  <Text style={[styles.orgCode, { color: theme.link }]}>
+                    Guild UID: {detail.freeFireGuildId}
+                  </Text>
+                </SoftPressable>
+              ) : null}
             </View>
-          ) : detail ? (
-            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-              {detail.members.length} Member(s)
-            </Text>
+          ) : detail?.freeFireGuildId ? (
+            <SoftPressable
+              onPress={() => void copyGuildUid()}
+              accessibilityRole="button"
+              accessibilityLabel="Copy Guild UID"
+              hitSlop={8}
+              pressScale={0.97}
+              style={styles.orgCodeChip}
+            >
+              <Text style={[styles.orgCode, { color: theme.link }]}>
+                Guild UID: {detail.freeFireGuildId}
+              </Text>
+            </SoftPressable>
           ) : undefined
         }
       />

@@ -15,6 +15,7 @@
     "desktop:icons": "tauri icon public/sacred-logo-transparent.png --output src-tauri/icons --fit contain"
   },
   "dependencies": {
+    "@fontsource/outfit": "^5.3.1",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "axios": "^1.21.0",

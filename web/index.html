@@ -29,22 +29,7 @@
       } catch (e) {}
     </script>
     <title>Sacred Esports</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- Non-blocking: the page paints with the fallback font and swaps in
-         Outfit when it arrives, instead of waiting on Google Fonts. -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media = 'all'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
+    <!-- Outfit is self-hosted (@fontsource/outfit, imported in main.tsx): no third-party font request. -->
   </head>
   <body>
     <div id="root">

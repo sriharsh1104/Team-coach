@@ -1082,6 +1082,14 @@ export class OrgService {
   }
 
   /** Total times live, minutes streamed, and an average-per-active-day figure. */
+  private emptyPlatformStats() {
+    return {
+      youtube: { totalSessions: 0, totalMinutes: 0 },
+      twitch: { totalSessions: 0, totalMinutes: 0 },
+      kick: { totalSessions: 0, totalMinutes: 0 },
+    };
+  }
+
   private async liveStatsFor(userId: string) {
     const sessions = await this.prisma.liveSession.findMany({
       where: { userId },
@@ -1097,15 +1105,29 @@ export class OrgService {
       ended.map((s) => s.startedAt.toISOString().slice(0, 10)),
     ).size;
     const totalMinutes = Math.round(totalSeconds / 60);
+    // Wall-clock (OR) time is totalMinutes once. Multi-platform streams
+    // credit the full duration to each destination separately.
+    const perPlatform = this.emptyPlatformStats();
+    for (const s of ended) {
+      const mins = Math.round((s.durationSec ?? 0) / 60);
+      for (const raw of s.platforms ?? []) {
+        const id = String(raw).toLowerCase();
+        if (id !== 'youtube' && id !== 'twitch' && id !== 'kick') continue;
+        perPlatform[id].totalSessions += 1;
+        perPlatform[id].totalMinutes += mins;
+      }
+    }
     return {
       totalSessions: sessions.length,
       totalMinutes,
       avgMinutesPerDay: distinctDays > 0 ? Math.round(totalMinutes / distinctDays) : 0,
+      perPlatform,
       history: sessions.map((s) => ({
         id: s.id,
         startedAt: s.startedAt.toISOString(),
         endedAt: s.endedAt?.toISOString() ?? null,
         durationSec: s.durationSec,
+        platforms: s.platforms ?? [],
       })),
     };
   }
@@ -1145,15 +1167,14 @@ export class OrgService {
       include: { user: { select: { id: true, name: true, avatarUrl: true } } },
     });
     if (!row) throw new NotFoundException('Not a content creator here');
-    const { totalSessions, totalMinutes, avgMinutesPerDay, history } =
-      await this.liveStatsFor(targetUserId);
+    const { history, ...stats } = await this.liveStatsFor(targetUserId);
     return {
       userId: row.userId,
       name: row.user.name,
       avatarUrl: row.user.avatarUrl,
       games: row.games,
       addedAt: row.createdAt.toISOString(),
-      stats: { totalSessions, totalMinutes, avgMinutesPerDay },
+      stats,
       history,
     };
   }
@@ -1195,6 +1216,8 @@ export class OrgService {
       include: { user: { select: { id: true, name: true, avatarUrl: true } } },
     });
     this.realtime.publish(current.orgId, 'members.changed');
+    // Always return stats so the list can append without crashing on undefined.
+    const { history: _history, ...stats } = await this.liveStatsFor(targetUserId);
     return {
       id: row.id,
       userId: row.userId,
@@ -1202,6 +1225,7 @@ export class OrgService {
       avatarUrl: row.user.avatarUrl,
       games: row.games,
       addedAt: row.createdAt.toISOString(),
+      stats,
     };
   }
 

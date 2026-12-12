@@ -1,8 +1,25 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { IsArray, IsOptional, IsString } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { LiveService } from './live.service';
+
+class StartLiveSessionDto {
+  /** youtube / twitch / kick — multi-select when streaming to several at once. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  platforms?: string[];
+}
 
 @Controller('live')
 @UseGuards(JwtAuthGuard)
@@ -24,8 +41,11 @@ export class LiveController {
 
   /** Called by GoLiveScreen right as the RTMP broadcast starts. */
   @Post('sessions/start')
-  startSession(@CurrentUser() user: { userId: string }) {
-    return this.liveService.startLiveSession(user.userId);
+  startSession(
+    @CurrentUser() user: { userId: string },
+    @Body() body: StartLiveSessionDto,
+  ) {
+    return this.liveService.startLiveSession(user.userId, body?.platforms ?? []);
   }
 
   /** Called by GoLiveScreen right as the RTMP broadcast stops. */

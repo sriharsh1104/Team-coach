@@ -1271,6 +1271,16 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     room.status = 'finished';
     this.emit(room, { type: 'finished', payload: { cause } });
     this.onOrg(room.orgId);
+    // Tear down this match's voice channel immediately — don't wait for
+    // destroy()/TTL. Watchers and players who forget to leave would otherwise
+    // keep `game:${id}` SFU routers open after the board is already finished.
+    try {
+      this.mediasoup?.forceCloseRoom(`game:${room.id}`);
+    } catch (err) {
+      this.logger.warn(
+        `forceCloseRoom(game:${room.id}) on finish failed: ${(err as Error).message}`,
+      );
+    }
     // Fire-and-forget: a database hiccup must never interrupt the game that
     // just finished for the people in it. The room has already moved on by
     // the time this settles either way.

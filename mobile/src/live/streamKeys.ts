@@ -60,6 +60,9 @@ const PRESETS_KEY = 'sacred.live.presets.v1';
 const ACTIVE_ID_KEY = 'sacred.live.activePresetId.';
 const SELECTED_PLATFORMS_KEY = 'sacred.live.selectedPlatforms';
 const QUALITY_KEY = 'sacred.live.quality';
+/** One shared on-screen title + banner for every destination. */
+const SHARED_TITLE_KEY = 'sacred.live.sharedTitle';
+const SHARED_BANNER_KEY = 'sacred.live.sharedBanner';
 
 export type LiveEncodeQuality = '720' | '1080';
 
@@ -121,6 +124,8 @@ async function claimLegacyUnscopedKeys(): Promise<void> {
   const legacyBases = [
     PRESETS_KEY,
     SELECTED_PLATFORMS_KEY,
+    SHARED_TITLE_KEY,
+    SHARED_BANNER_KEY,
     ...LIVE_PLATFORMS.flatMap((p) => [
       KEY_PREFIX + p.id,
       URL_PREFIX + p.id,
@@ -198,6 +203,42 @@ export async function saveStreamBannerUri(
   uri: string,
 ): Promise<void> {
   return saveString(BANNER_PREFIX + platform, uri);
+}
+
+/**
+ * Title + banner shown on the encoded overlay — shared across YouTube /
+ * Twitch / Kick so you set them once per Go Live, not per platform.
+ */
+export async function loadSharedOverlay(): Promise<{
+  title: string;
+  bannerUri: string;
+}> {
+  const [title, bannerUri] = await Promise.all([
+    loadString(SHARED_TITLE_KEY),
+    loadString(SHARED_BANNER_KEY),
+  ]);
+  if (title || bannerUri) return { title, bannerUri };
+  // First install after the shared-overlay change: seed from any preset.
+  const all = await loadAllPresets().catch(() => [] as StreamPreset[]);
+  const seeded = all.find((p) => p.title?.trim() || p.bannerUri?.trim());
+  const next = {
+    title: seeded?.title?.trim() ?? '',
+    bannerUri: seeded?.bannerUri?.trim() ?? '',
+  };
+  if (next.title || next.bannerUri) {
+    await saveSharedOverlay(next.title, next.bannerUri);
+  }
+  return next;
+}
+
+export async function saveSharedOverlay(
+  title: string,
+  bannerUri: string,
+): Promise<void> {
+  await Promise.all([
+    saveString(SHARED_TITLE_KEY, title),
+    saveString(SHARED_BANNER_KEY, bannerUri),
+  ]);
 }
 
 /** Seed one preset per platform from the older single-slot SecureStore keys. */

@@ -24,6 +24,10 @@ internal object LiveBridge {
   @Volatile
   var pendingEndpoints: ArrayList<String> = ArrayList()
 
+  /** Parallel labels for pendingEndpoints (YouTube / Kick / …) — soft-fail messages. */
+  @Volatile
+  var pendingLabels: ArrayList<String> = ArrayList()
+
   /** "Be right back" image, handed to the service so pause can broadcast it. */
   @Volatile
   var pendingBanner: String = ""
@@ -51,6 +55,7 @@ internal object LiveBridge {
       live.set(false)
       paused.set(false)
       pendingEndpoints = ArrayList()
+      pendingLabels = ArrayList()
       startPromise?.reject(code, message, null)
       startPromise = null
       module?.sendEvent("onError", mapOf("message" to message, "code" to code))
@@ -65,6 +70,7 @@ internal object LiveBridge {
       muted.set(false)
       faceCam.set(false)
       pendingEndpoints = ArrayList()
+      pendingLabels = ArrayList()
       module?.sendEvent("onStopped", emptyMap<String, Any?>())
       stopPromise?.resolve(null)
       stopPromise = null
@@ -79,6 +85,7 @@ internal object LiveBridge {
       muted.set(false)
       faceCam.set(false)
       pendingEndpoints = ArrayList()
+      pendingLabels = ArrayList()
       module?.sendEvent("onError", mapOf("message" to message))
       module?.sendEvent("onStopped", mapOf("error" to message))
       stopPromise?.reject("LIVE_FAILED", message, null)

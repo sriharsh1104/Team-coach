@@ -1,20 +1,16 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as orgApi from '../api/org';
-import { OrgDetail } from '../api/types';
+import { useCachedQuery } from '../hooks/useCachedQuery';
+import { ListSkeleton } from '../ui/ListSkeleton';
 import { InviteSharePanel } from '../ui/InviteSharePanel';
 
 export function MembersPage() {
-  const [org, setOrg] = useState<OrgDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data: org, error: loadError, loading } = useCachedQuery(
+    'org:me',
+    orgApi.getMyOrg,
+  );
+  const error = loadError && !org ? 'Could not load roster' : null;
   const members = org?.members ?? [];
-
-  useEffect(() => {
-    orgApi
-      .getMyOrg()
-      .then(setOrg)
-      .catch(() => setError('Could not load roster'));
-  }, []);
 
   return (
     <>
@@ -38,6 +34,8 @@ export function MembersPage() {
             title="Roster invite"
           />
         ) : null}
+
+        {loading ? <ListSkeleton /> : null}
 
         <div className="list">
           {members.map((m, index) => (

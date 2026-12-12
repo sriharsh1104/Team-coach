@@ -1,4 +1,5 @@
 import { isDesktopApp } from '../../lib/platform';
+import { GuildLoginTab } from './GuildLoginTab';
 
 // Desktop installers are published by .github/workflows/desktop-build.yml to
 // GitHub Releases under STABLE file names, so "latest/download/<name>" always
@@ -40,26 +41,31 @@ export function HomeHeroTab() {
   // only the Android CTA stays.
   const inDesktop = isDesktopApp();
   return (
-    <section className="landing-hero">
-      <div className="landing-hero-glow" aria-hidden="true" />
-      <p className="landing-eyebrow">Competitive Organisation</p>
-      <h1 className="landing-title">Sacred Esports</h1>
-      <p className="landing-lead">
-        Improve every match. Perform as one. Download the team app, join
-        tournaments, or reach the org for tryouts and partnerships.
-      </p>
-      <div className="landing-cta-row">
-        {!inDesktop && (
-          <>
-            <DownloadCta label="Download for Linux (.deb)" href={LINUX_URL} />
-            <DownloadCta
-              label="Download for Windows (.exe)"
-              href={WINDOWS_URL}
-            />
-          </>
-        )}
-        <DownloadCta label="Download Android APK" href={APK_URL} />
+    <section className="landing-home-split">
+      <div className="landing-hero">
+        <div className="landing-hero-glow" aria-hidden="true" />
+        <p className="landing-eyebrow">Competitive Organisation</p>
+        <h1 className="landing-title">Sacred Esports</h1>
+        <p className="landing-lead">
+          Improve every match. Perform as one. Download the team app, join
+          tournaments, or reach the org for tryouts and partnerships.
+        </p>
+        <div className="landing-cta-row">
+          {!inDesktop && (
+            <>
+              <DownloadCta label="Download for Linux (.deb)" href={LINUX_URL} />
+              <DownloadCta
+                label="Download for Windows (.exe)"
+                href={WINDOWS_URL}
+              />
+            </>
+          )}
+          <DownloadCta label="Download Android APK" href={APK_URL} />
+        </div>
       </div>
+      <aside className="landing-home-auth" aria-label="Sign in or sign up">
+        <GuildLoginTab />
+      </aside>
     </section>
   );
 }

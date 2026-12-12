@@ -25,8 +25,10 @@ import {
   loadLiveQuality,
   loadPresetsForPlatform,
   loadSelectedPlatforms,
+  loadSharedOverlay,
   saveLiveQuality,
   saveSelectedPlatforms,
+  saveSharedOverlay,
   upsertPreset,
 } from '../../live/streamKeys';
 import { MainStackParamList } from '../../navigation/types';
@@ -54,14 +56,14 @@ function presetHasIngest(p: { rtmpUrl?: string; streamKey?: string } | null | un
 }
 
 /**
- * Go Live: save YouTube / Twitch / Kick title, banner, stream URL + key.
+ * Go Live: shared title/banner once, then URL + key per platform.
  * Tick 1–3 platforms to stream the same screen to all of them together.
  */
 export function GoLiveScreen(_props: Props) {
   const shared = useSharedStyles();
   const { colors } = useTheme();
   const styles = useThemedStyles(screenStyles);
-  const { live, starting, elapsedSec, startLive, stopLive } = useLive();
+  const { live, starting, elapsedSec, startLive, requestEndLive } = useLive();
 
   /** Platforms included in the next Go Live (multi-select). */
   const [selected, setSelected] = useState<LivePlatform[]>(['youtube']);
@@ -73,6 +75,7 @@ export function GoLiveScreen(_props: Props) {
   const [rtmpUrl, setRtmpUrl] = useState('');
   const [streamKey, setStreamKey] = useState('');
   const [youtubeLiveUrl, setYoutubeLiveUrl] = useState('');
+  /** Shared overlay — one title + banner for every destination. */
   const [title, setTitle] = useState('');
   const [bannerUri, setBannerUri] = useState<string | null>(null);
   const [loadingKeys, setLoadingKeys] = useState(true);
@@ -92,21 +95,22 @@ export function GoLiveScreen(_props: Props) {
     setRtmpUrl(p.rtmpUrl);
     setStreamKey(p.streamKey);
     setYoutubeLiveUrl(p.youtubeLiveUrl ?? '');
-    setTitle(p.title);
-    setBannerUri(p.bannerUri || null);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [platforms, savedQuality] = await Promise.all([
+      const [platforms, savedQuality, overlay] = await Promise.all([
         loadSelectedPlatforms(),
         loadLiveQuality(),
+        loadSharedOverlay(),
       ]);
       if (cancelled) return;
       setSelected(platforms);
       setQuality(savedQuality);
       setEditPlatform(platforms[0] ?? 'youtube');
+      setTitle(overlay.title);
+      setBannerUri(overlay.bannerUri || null);
     })();
     return () => {
       cancelled = true;
@@ -169,6 +173,7 @@ export function GoLiveScreen(_props: Props) {
       platform: editPlatform,
       rtmpUrl: rtmpUrl.trim(),
       streamKey: streamKey.trim(),
+      // Keep last shared overlay mirrored on the preset for older readers.
       title: title.trim(),
       bannerUri: bannerUri ?? '',
       youtubeLiveUrl:
@@ -193,11 +198,12 @@ export function GoLiveScreen(_props: Props) {
     }
     setSaving(true);
     try {
+      await saveSharedOverlay(title.trim(), bannerUri ?? '');
       const saved = buildCurrent();
       const next = await upsertPreset(saved);
       setPresets(next.filter((p) => p.platform === editPlatform));
       setPresetId(saved.id);
-      emitToast(`${meta.label} details saved`);
+      emitToast(`${meta.label} + overlay saved`);
     } catch {
       emitToast('Could not save');
     } finally {
@@ -258,12 +264,17 @@ export function GoLiveScreen(_props: Props) {
   };
 
   const onGoLive = async () => {
-    // Persist the form being edited first.
+    // Persist shared overlay + the platform form being edited first.
+    await saveSharedOverlay(title.trim(), bannerUri ?? '');
     await upsertPreset(buildCurrent());
 
-    const destinations: Array<{ rtmpUrl: string; streamKey: string }> = [];
-    let overlayTitle = title.trim();
-    let overlayBanner = bannerUri;
+    const destinations: Array<{
+      rtmpUrl: string;
+      streamKey: string;
+      label: string;
+    }> = [];
+    const overlayTitle = title.trim();
+    const overlayBanner = bannerUri;
     let overlayYoutubeLiveUrl = '';
 
     for (const platform of selected) {
@@ -275,27 +286,25 @@ export function GoLiveScreen(_props: Props) {
         (platform === editPlatform ? buildCurrent() : null) ||
         list.find((p) => p.id === activeId) ||
         list[0];
+      const name =
+        LIVE_PLATFORMS.find((p) => p.id === platform)?.label ?? platform;
       if (!presetHasIngest(preset)) {
-        const name =
-          LIVE_PLATFORMS.find((p) => p.id === platform)?.label ?? platform;
         emitToast(`Add stream URL + key for ${name} (or uncheck it)`);
         return;
       }
       destinations.push({
         rtmpUrl: preset.rtmpUrl.trim(),
         streamKey: preset.streamKey.trim(),
+        label: name,
       });
       if (platform === 'youtube' && preset.youtubeLiveUrl?.trim()) {
         overlayYoutubeLiveUrl = preset.youtubeLiveUrl.trim();
-      }
-      if (platform === selected[0]) {
-        overlayTitle = preset.title?.trim() || overlayTitle;
-        overlayBanner = preset.bannerUri || overlayBanner;
       }
     }
 
     await startLive({
       destinations,
+      platforms: selected,
       title: overlayTitle,
       bannerUri: overlayBanner,
       youtubeLiveUrl: overlayYoutubeLiveUrl || null,
@@ -334,8 +343,8 @@ export function GoLiveScreen(_props: Props) {
       >
         <Text style={styles.lead}>
           Tick one, two, or all three platforms — the same screen streams to
-          every checked destination. Save title, banner, URL and key per
-          platform so you don&apos;t re-paste next time.
+          every checked destination. Set title and banner once for the overlay;
+          only URL + key are per platform.
         </Text>
 
         <Text style={styles.label}>Quality</Text>
@@ -426,7 +435,70 @@ export function GoLiveScreen(_props: Props) {
           })}
         </View>
 
-        <Text style={styles.label}>Edit details for</Text>
+        <Text style={styles.label}>On-stream overlay (all platforms)</Text>
+        <Text style={styles.help}>
+          Same title and banner on YouTube, Kick, and Twitch — no need to set
+          them three times.
+        </Text>
+        <Text style={styles.label}>Stream Title</Text>
+        <TextInput
+          style={shared.input}
+          value={title}
+          onChangeText={setTitle}
+          editable={!busy}
+          placeholder="Shown on screen while live"
+          placeholderTextColor={colors.textDim}
+          maxLength={80}
+        />
+
+        <Text style={styles.label}>Banner</Text>
+        <View style={styles.bannerRow}>
+          {bannerUri ? (
+            <Image
+              source={{ uri: bannerUri }}
+              style={styles.bannerPreview}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              style={[
+                styles.bannerPreview,
+                styles.bannerEmpty,
+                { borderColor: colors.border },
+              ]}
+            >
+              <Text style={{ color: colors.textDim, fontSize: 12 }}>
+                No banner
+              </Text>
+            </View>
+          )}
+          <View style={styles.bannerActions}>
+            <SoftPressable
+              style={[shared.button, styles.bannerBtn]}
+              disabled={busy}
+              onPress={() => void pickBanner()}
+              pressScale={0.98}
+            >
+              <Text style={shared.buttonText}>
+                {bannerUri ? 'Change Banner' : 'Set Banner'}
+              </Text>
+            </SoftPressable>
+            {bannerUri ? (
+              <Pressable
+                onPress={() => setBannerUri(null)}
+                disabled={busy}
+                hitSlop={8}
+                accessibilityLabel="Remove banner"
+              >
+                <Text style={{ color: colors.link, fontWeight: '700' }}>
+                  Remove
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        <Text style={styles.label}>Edit ingest for</Text>
         <View style={styles.chips}>
           {selected.map((id) => {
             const p = LIVE_PLATFORMS.find((x) => x.id === id)!;
@@ -495,64 +567,6 @@ export function GoLiveScreen(_props: Props) {
           maxLength={40}
         />
 
-        <Text style={styles.label}>Stream Title</Text>
-        <TextInput
-          style={shared.input}
-          value={title}
-          onChangeText={setTitle}
-          editable={!busy}
-          placeholder="Shown on screen while live"
-          placeholderTextColor={colors.textDim}
-          maxLength={80}
-        />
-
-        <Text style={styles.label}>Banner</Text>
-        <View style={styles.bannerRow}>
-          {bannerUri ? (
-            <Image
-              source={{ uri: bannerUri }}
-              style={styles.bannerPreview}
-              resizeMode="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.bannerPreview,
-                styles.bannerEmpty,
-                { borderColor: colors.border },
-              ]}
-            >
-              <Text style={{ color: colors.textDim, fontSize: 12 }}>
-                No banner
-              </Text>
-            </View>
-          )}
-          <View style={styles.bannerActions}>
-            <SoftPressable
-              style={[shared.button, styles.bannerBtn]}
-              disabled={busy}
-              onPress={() => void pickBanner()}
-              pressScale={0.98}
-            >
-              <Text style={shared.buttonText}>
-                {bannerUri ? 'Change Banner' : 'Set Banner'}
-              </Text>
-            </SoftPressable>
-            {bannerUri ? (
-              <Pressable
-                onPress={() => setBannerUri(null)}
-                disabled={busy}
-                hitSlop={8}
-                accessibilityLabel="Remove banner"
-              >
-                <Text style={{ color: colors.link, fontWeight: '700' }}>
-                  Remove
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-
         <Text style={styles.label}>{meta.urlHint}</Text>
         <SecretField
           value={rtmpUrl}
@@ -596,10 +610,10 @@ export function GoLiveScreen(_props: Props) {
         ) : null}
 
         <Text style={styles.help}>
-          Save each platform once. At Go Live, every checked platform that has
-          a URL + key receives the same screen. Kick accepts RTMPS or SRT
-          (paste the full srt://… URL from the dashboard). Pause mutes audio;
-          End stops all destinations.
+          Save each platform&apos;s URL + key once. At Go Live, every checked
+          destination gets the same screen and the same overlay. Kick accepts
+          RTMPS or SRT. If one platform fails, the others keep streaming — you
+          will see which one failed.
         </Text>
 
         {live ? (
@@ -610,7 +624,7 @@ export function GoLiveScreen(_props: Props) {
             </Text>
             <SoftPressable
               style={[shared.button, { backgroundColor: colors.danger }]}
-              onPress={() => void stopLive()}
+              onPress={() => void requestEndLive()}
               pressScale={0.98}
             >
               <Text style={[shared.buttonText, { color: '#fff' }]}>

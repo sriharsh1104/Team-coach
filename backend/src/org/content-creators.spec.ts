@@ -17,6 +17,7 @@ describe('OrgService content creators', () => {
       startedAt: Date;
       endedAt: Date | null;
       durationSec: number | null;
+      platforms?: string[];
     }>;
   }) {
     const upsert = jest.fn().mockResolvedValue({
@@ -87,12 +88,16 @@ describe('OrgService content creators', () => {
       );
     });
 
-    it('upserts the content creator row, deduping games', async () => {
+    it('upserts the content creator row, deduping games, and returns zeroed stats', async () => {
       const { service, upsert } = build({
         callerRoster: { orgId: 'o1', isOwner: true },
         targetGuild: { orgId: 'o1' },
       });
-      await service.addContentCreator('u1', 'target', ['FREE_FIRE', 'FREE_FIRE', ' BGMI ']);
+      const row = await service.addContentCreator('u1', 'target', [
+        'FREE_FIRE',
+        'FREE_FIRE',
+        ' BGMI ',
+      ]);
       expect(upsert).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { orgId_userId: { orgId: 'o1', userId: 'target' } },
@@ -100,6 +105,16 @@ describe('OrgService content creators', () => {
           update: { games: ['FREE_FIRE', 'BGMI'] },
         }),
       );
+      expect(row.stats).toEqual({
+        totalSessions: 0,
+        totalMinutes: 0,
+        avgMinutesPerDay: 0,
+        perPlatform: {
+          youtube: { totalSessions: 0, totalMinutes: 0 },
+          twitch: { totalSessions: 0, totalMinutes: 0 },
+          kick: { totalSessions: 0, totalMinutes: 0 },
+        },
+      });
     });
   });
 
@@ -149,6 +164,7 @@ describe('OrgService content creators', () => {
             startedAt: new Date('2026-01-01T10:00:00.000Z'),
             endedAt: new Date('2026-01-01T11:00:00.000Z'),
             durationSec: 3600,
+            platforms: ['youtube', 'twitch'],
           },
           {
             id: 's2',
@@ -156,6 +172,7 @@ describe('OrgService content creators', () => {
             startedAt: new Date('2026-01-02T10:00:00.000Z'),
             endedAt: new Date('2026-01-02T10:30:00.000Z'),
             durationSec: 1800,
+            platforms: ['kick'],
           },
           // Still live — no duration yet, must not break the average.
           {
@@ -164,6 +181,7 @@ describe('OrgService content creators', () => {
             startedAt: new Date('2026-01-03T10:00:00.000Z'),
             endedAt: null,
             durationSec: null,
+            platforms: ['youtube'],
           },
         ],
       });
@@ -172,10 +190,21 @@ describe('OrgService content creators', () => {
 
       expect(profile.stats).toEqual({
         totalSessions: 3,
-        totalMinutes: 90, // 60 + 30
+        totalMinutes: 90, // OR / wall-clock: 60 + 30
         avgMinutesPerDay: 45, // 90 minutes over 2 distinct days actually ended
+        perPlatform: {
+          // Multi-platform session credits full duration to each destination.
+          youtube: { totalSessions: 1, totalMinutes: 60 },
+          twitch: { totalSessions: 1, totalMinutes: 60 },
+          kick: { totalSessions: 1, totalMinutes: 30 },
+        },
       });
       expect(profile.history).toHaveLength(3);
+      expect(profile.history.map((h) => h.platforms)).toEqual([
+        ['youtube', 'twitch'],
+        ['kick'],
+        ['youtube'],
+      ]);
     });
   });
 });

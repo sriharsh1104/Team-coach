@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { knownRolesOnly, roleLabel } from '../api/roles';
 import * as usersApi from '../api/users';
 import { MembershipRole, Profile } from '../api/types';
+import { useCachedQuery } from '../hooks/useCachedQuery';
 import { copyText } from '../lib/copyText';
 import { SesLoader } from '../ui/SesLoader';
 import { IconButton } from '../ui/IconButton';
@@ -59,33 +60,21 @@ function CopyRow({ label, value }: { label: string; value: string }) {
 export function MemberProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!userId) {
-      setError('Missing member id');
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    usersApi
-      .getMemberProfile(userId)
-      .then((next) => {
-        if (!cancelled) setProfile(next);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
+  const {
+    data: profile,
+    error: loadError,
+    loading: queryLoading,
+  } = useCachedQuery(`member:${userId ?? ''}`, () =>
+    userId
+      ? usersApi.getMemberProfile(userId)
+      : Promise.reject(new Error('Missing member id')),
+  );
+  const error = !userId
+    ? 'Missing member id'
+    : loadError && !profile
+      ? errorMessage(loadError)
+      : null;
+  const loading = userId ? queryLoading : false;
 
   if (loading) return <SesLoader label="Loading profile" />;
 

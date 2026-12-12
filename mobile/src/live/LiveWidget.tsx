@@ -25,7 +25,7 @@ export function LiveWidget() {
     muted,
     faceCam,
     elapsedSec,
-    stopLive,
+    requestEndLive,
     pauseLive,
     resumeLive,
     toggleMute,
@@ -177,7 +177,7 @@ export function LiveWidget() {
             </Pressable>
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <Pressable
-              onPress={() => void stopLive()}
+              onPress={() => void requestEndLive()}
               hitSlop={10}
               accessibilityLabel="End live"
               style={({ pressed }) => [styles.actionBtn, pressed && styles.actionPressed]}

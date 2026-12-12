@@ -51,13 +51,18 @@ describe('ContentCreatorsScreen', () => {
     expect(mockedCc.listContentCreators).toHaveBeenCalledWith(undefined);
   });
 
-  it('re-queries narrowed to one game when its chip is tapped', async () => {
+  it('re-queries narrowed to one game when picked from the filter dropdown', async () => {
     mockedUseAuth.mockReturnValue({ org: { isOwner: false } });
     renderScreen();
     await screen.findByText('Rhea');
 
-    fireEvent.press(screen.getByLabelText('Show BGMI content creators'));
-    await waitFor(() => expect(mockedCc.listContentCreators).toHaveBeenCalledWith('BGMI'));
+    fireEvent.press(
+      screen.getByLabelText('Filter by game, currently All'),
+    );
+    fireEvent.press(screen.getByLabelText('BGMI'));
+    await waitFor(() =>
+      expect(mockedCc.listContentCreators).toHaveBeenCalledWith('BGMI'),
+    );
   });
 
   it('opens a creator’s profile when their row is tapped', async () => {

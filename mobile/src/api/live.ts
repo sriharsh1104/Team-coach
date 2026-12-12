@@ -33,11 +33,11 @@ export function fetchYoutubeLiveChat(videoIdOrUrl: string, pageToken?: string | 
  * RTMP broadcast itself, so a failure here must never block/interrupt going
  * live. Callers should swallow rejections.
  */
-export function startLiveSession() {
+export function startLiveSession(platforms: string[] = []) {
   return apiClient
     .post<{ id: string }>(
       '/live/sessions/start',
-      {},
+      { platforms },
       { skipErrorToast: true, skipLoader: true } as Record<string, unknown>,
     )
     .then((res) => res.data);

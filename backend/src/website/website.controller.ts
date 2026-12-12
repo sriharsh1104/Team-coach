@@ -28,6 +28,16 @@ export class WebsiteController {
     );
   }
 
+  /**
+   * Public Sacred Esports guild page data — esports roster, guild members,
+   * and achievements. No auth. Resolves the org by name / Free Fire guild id
+   * (not PRIMARY_ORG_ID / orgCode).
+   */
+  @Get('public/roster')
+  listPublicRoster() {
+    return this.websiteService.listPublicRoster();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('tournament-records')
   listForTeam(@Query() query: ListTournamentRecordsQueryDto) {

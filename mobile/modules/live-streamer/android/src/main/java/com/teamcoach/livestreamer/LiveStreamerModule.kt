@@ -89,12 +89,22 @@ class LiveStreamerModule : Module() {
       }
 
       val endpoints = ArrayList<String>()
+      val labels = ArrayList<String>()
       try {
         val arr = JSONArray(destinationsJson)
         for (i in 0 until arr.length()) {
           val obj = arr.getJSONObject(i)
           val base = obj.optString("url", "").trim()
           val key = obj.optString("key", "").trim()
+          val label = obj.optString("label", "").trim().ifBlank {
+            when {
+              base.contains("youtube", ignoreCase = true) -> "YouTube"
+              base.contains("twitch", ignoreCase = true) -> "Twitch"
+              base.contains("live-video.net", ignoreCase = true) ||
+                base.contains("kick", ignoreCase = true) -> "Kick"
+              else -> "Platform ${i + 1}"
+            }
+          }
           val joined = joinIngestEndpoint(base, key)
           if (joined == null) {
             if (base.isNotEmpty()) {
@@ -109,6 +119,7 @@ class LiveStreamerModule : Module() {
             continue
           }
           endpoints.add(joined)
+          labels.add(label)
         }
       } catch (err: Exception) {
         LiveBridge.starting.set(false)
@@ -134,6 +145,7 @@ class LiveStreamerModule : Module() {
         return@AsyncFunction
       }
       LiveBridge.pendingEndpoints = endpoints
+      LiveBridge.pendingLabels = labels
       LiveBridge.pendingBanner = bannerUri.trim()
       LiveBridge.pendingQuality =
         when (quality.trim().lowercase()) {

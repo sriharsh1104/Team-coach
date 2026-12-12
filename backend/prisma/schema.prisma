@@ -445,7 +445,10 @@ model LiveSession {
   startedAt   DateTime  @default(now())
   // Null while still live; set together with durationSec on end.
   endedAt     DateTime?
+  /// Wall-clock seconds the stream ran (OR time — counted once even on multi-platform).
   durationSec Int?
+  /// Destinations for this broadcast, e.g. ["youtube","twitch"]. Each gets the full duration credited.
+  platforms   String[]  @default([])
 
   org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

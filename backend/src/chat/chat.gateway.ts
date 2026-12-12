@@ -85,6 +85,42 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     });
   }
 
+  /** Broadcast chat:read from the REST POST /chat/read path (no socket required). */
+  broadcastChatRead(
+    orgId: string,
+    actorUserId: string,
+    userName: string,
+    channelKey: string,
+    lastReadAt: Date,
+  ) {
+    this.server
+      .to(this.receiptRooms(orgId, actorUserId, channelKey))
+      .emit('chat:read', {
+        userId: actorUserId,
+        userName,
+        channelKey,
+        lastReadAt,
+      });
+  }
+
+  /** Broadcast chat:delivered from the REST POST /chat/delivered path (no socket required). */
+  broadcastChatDelivered(
+    orgId: string,
+    actorUserId: string,
+    userName: string,
+    channelKey: string,
+    lastDeliveredAt: Date,
+  ) {
+    this.server
+      .to(this.receiptRooms(orgId, actorUserId, channelKey))
+      .emit('chat:delivered', {
+        userId: actorUserId,
+        userName,
+        channelKey,
+        lastDeliveredAt,
+      });
+  }
+
   /** Soft-delete for everyone — REST and socket paths share this emit. */
   broadcastMessagesDeleted(
     deleted: Array<{ id: string; channelKey: string; orgId: string }>,

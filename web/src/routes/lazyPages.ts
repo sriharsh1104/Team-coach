@@ -34,6 +34,8 @@ const loaders = {
   gamesHub: () => import('../pages/games/GamesHubPage'),
   gameRoom: () => import('../pages/games/GameRoomPage'),
   goLive: () => import('../pages/live/GoLivePage'),
+  contentCreators: () => import('../pages/ContentCreatorsPage'),
+  contentCreatorProfile: () => import('../pages/ContentCreatorProfilePage'),
   admin: () => import('../pages/admin/AdminPage'),
   orgSetup: () => import('../pages/OrgSetupPages'),
   settings: () => import('../pages/settings/SettingsPage'),
@@ -73,6 +75,14 @@ export const DirectVoicePage = lazyNamed(loaders.directVoice, 'DirectVoicePage')
 export const GamesHubPage = lazyNamed(loaders.gamesHub, 'GamesHubPage');
 export const GameRoomPage = lazyNamed(loaders.gameRoom, 'GameRoomPage');
 export const GoLivePage = lazyNamed(loaders.goLive, 'GoLivePage');
+export const ContentCreatorsPage = lazyNamed(
+  loaders.contentCreators,
+  'ContentCreatorsPage',
+);
+export const ContentCreatorProfilePage = lazyNamed(
+  loaders.contentCreatorProfile,
+  'ContentCreatorProfilePage',
+);
 export const AdminPage = lazyNamed(loaders.admin, 'AdminPage');
 export const OrgChoicePage = lazyNamed(loaders.orgSetup, 'OrgChoicePage');
 export const CreateOrgPage = lazyNamed(loaders.orgSetup, 'CreateOrgPage');
@@ -138,6 +148,7 @@ export function prefetchByPath(path: string) {
     [/^\/achievements/, loaders.achievements],
     [/^\/org-settings/, loaders.orgSettings],
     [/^\/app\/go-live/, loaders.goLive],
+    [/^\/app\/content-creators/, loaders.contentCreators],
     [/^\/admin/, loaders.admin],
     [/^\/social|^\/profile/, loaders.profile],
     [/^\/guild/, loaders.guildSpace],

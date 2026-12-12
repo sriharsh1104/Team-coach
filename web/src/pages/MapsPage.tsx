@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FreeFireMap, MapPin, listMaps, mapPins } from '../api/maps';
+import { useCachedQuery } from '../hooks/useCachedQuery';
 import { SesLoader } from '../ui/SesLoader';
 import { IconButton } from '../ui/IconButton';
 
@@ -91,29 +92,16 @@ function PinThumb({ pin, onOpen }: { pin: MapPin; onOpen: () => void }) {
 }
 
 export function MapsPage() {
-  const [maps, setMaps] = useState<FreeFireMap[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: mapsData, error: loadError, loading } = useCachedQuery(
+    'maps:list',
+    listMaps,
+  );
+  const maps = mapsData ?? [];
+  const error =
+    loadError && !mapsData ? 'Could not load maps from the server' : null;
   const [viewer, setViewer] = useState<ViewerTarget | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pinFilter, setPinFilter] = useState<PinFilter>('all');
-
-  useEffect(() => {
-    let cancelled = false;
-    listMaps()
-      .then((next) => {
-        if (!cancelled) setMaps(next);
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not load maps from the server');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!viewer) {

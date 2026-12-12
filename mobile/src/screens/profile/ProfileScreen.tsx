@@ -43,6 +43,12 @@ import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { resolveMediaUrl } from '../../api/client';
+import { getMyGameStats } from '../../api/gameStats';
+import { CHESS_BOARD_THEMES } from '../../games/chessBoardThemes';
+import {
+  chessWinsNeeded,
+  isChessThemeUnlocked,
+} from '../../games/chessThemeUnlocks';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
 
 type ProfileTab = 'user' | 'game' | 'devices' | 'social';
@@ -470,6 +476,62 @@ function lockedPrimaryGame(profile: Profile): GameId | null {
   return null;
 }
 
+function ChessPerksBlock() {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(profileStyles);
+  const [chessWins, setChessWins] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    void getMyGameStats()
+      .then((stats) => {
+        if (!alive) return;
+        setChessWins(stats.byGame.find((g) => g.game === 'CHESS')?.wins ?? 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const unlocked = CHESS_BOARD_THEMES.filter((t) =>
+    isChessThemeUnlocked(t.id, chessWins),
+  );
+
+  return (
+    <View style={{ marginTop: 18 }}>
+      <Text style={staticStyles.sectionLabel}>Perks</Text>
+      <Text style={[styles.optionalHint, { marginTop: 0, marginBottom: 8 }]}>
+        Chess board themes · {chessWins} chess win{chessWins === 1 ? '' : 's'}
+      </Text>
+      {unlocked.length === 0 ? (
+        <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+          First board unlocks at {chessWinsNeeded('classic')} chess wins.
+        </Text>
+      ) : (
+        unlocked.map((t) => (
+          <Text
+            key={t.id}
+            style={{ color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 6 }}
+          >
+            {t.name} board
+          </Text>
+        ))
+      )}
+      {CHESS_BOARD_THEMES.filter((t) => !isChessThemeUnlocked(t.id, chessWins)).map(
+        (t) => (
+          <Text
+            key={t.id}
+            style={{ color: colors.textDim, fontSize: 12, marginBottom: 4 }}
+          >
+            {t.name} · unlock at {chessWinsNeeded(t.id)} wins
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
 function GameProfileSection({
   profile,
   mustComplete,
@@ -577,6 +639,8 @@ function GameProfileSection({
             </View>
           ))
         )}
+
+        <ChessPerksBlock />
 
         {gameLocked ? (
           <Text style={styles.optionalHint}>

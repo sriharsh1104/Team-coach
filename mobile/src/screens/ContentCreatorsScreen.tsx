@@ -23,6 +23,7 @@ import { ThemeColors } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { SoftPressable } from '../ui/SoftPressable';
+import { AppIcon } from '../ui/AppIcon';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -59,6 +60,7 @@ export function ContentCreatorsScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const load = useCallback(async (next: Filter) => {
     try {
@@ -108,33 +110,34 @@ export function ContentCreatorsScreen({ navigation }: Props) {
     { value: 'all', label: 'All' },
     ...GAME_OPTIONS.map((g) => ({ value: g.id, label: g.label })),
   ];
+  const filterLabel =
+    filters.find((f) => f.value === filter)?.label ?? 'All';
 
   return (
     <Screen>
       <View style={staticStyles.root}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={staticStyles.chipRow}
-        >
-          {filters.map((f) => {
-            const active = filter === f.value;
-            return (
-              <Pressable
-                key={f.value}
-                onPress={() => setFilter(f.value)}
-                style={[styles.chip, active && styles.chipActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Show ${f.label} content creators`}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {f.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <View style={staticStyles.filterBar}>
+          <Text style={styles.filterLabel}>Game</Text>
+          <Pressable
+            style={[
+              styles.filterDropdown,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+            ]}
+            onPress={() => setFilterOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Filter by game, currently ${filterLabel}`}
+          >
+            <Text style={[styles.filterDropdownText, { color: colors.text }]} numberOfLines={1}>
+              {filterLabel}
+            </Text>
+            <AppIcon
+              name="chevron-back"
+              size={16}
+              color={colors.textMuted}
+              style={{ transform: [{ rotate: '-90deg' }] }}
+            />
+          </Pressable>
+        </View>
 
         {isOwner ? (
           <Pressable
@@ -143,7 +146,7 @@ export function ContentCreatorsScreen({ navigation }: Props) {
             accessibilityRole="button"
             accessibilityLabel="Add content creator"
           >
-            <Text style={styles.addText}>+ Add content creator</Text>
+            <Text style={styles.addText}>+ Add Content Creator</Text>
           </Pressable>
         ) : null}
 
@@ -180,12 +183,16 @@ export function ContentCreatorsScreen({ navigation }: Props) {
                   </Text>
                 </View>
                 <View style={staticStyles.statsCol}>
-                  <Text style={styles.statValue}>{row.stats.totalSessions}</Text>
-                  <Text style={styles.statLabel}>lives</Text>
+                  <Text style={styles.statValue}>
+                    {row.stats?.totalSessions ?? 0}
+                  </Text>
+                  <Text style={styles.statLabel}>Lives</Text>
                 </View>
                 <View style={staticStyles.statsCol}>
-                  <Text style={styles.statValue}>{fmtMinutes(row.stats.totalMinutes)}</Text>
-                  <Text style={styles.statLabel}>total</Text>
+                  <Text style={styles.statValue}>
+                    {fmtMinutes(row.stats?.totalMinutes ?? 0)}
+                  </Text>
+                  <Text style={styles.statLabel}>Live</Text>
                 </View>
               </Pressable>
             ))
@@ -199,6 +206,61 @@ export function ContentCreatorsScreen({ navigation }: Props) {
         </ScrollView>
       </View>
 
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFilterOpen(false)}
+      >
+        <Pressable
+          style={staticStyles.filterBackdrop}
+          onPress={() => setFilterOpen(false)}
+        >
+          <Pressable
+            style={[
+              styles.filterSheet,
+              { backgroundColor: colors.bg, borderColor: colors.border },
+            ]}
+            onPress={(e) => e.stopPropagation?.()}
+          >
+            <Text style={[styles.filterSheetTitle, { color: colors.text }]}>
+              Filter by game
+            </Text>
+            {filters.map((f) => {
+              const active = filter === f.value;
+              return (
+                <Pressable
+                  key={f.value}
+                  style={[
+                    styles.filterOption,
+                    active && { backgroundColor: 'rgba(201,204,209,0.12)' },
+                  ]}
+                  onPress={() => {
+                    setFilter(f.value);
+                    setFilterOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={f.label}
+                >
+                  <Text
+                    style={[
+                      styles.filterOptionText,
+                      { color: active ? colors.text : colors.textMuted },
+                    ]}
+                  >
+                    {f.label}
+                  </Text>
+                  {active ? (
+                    <AppIcon name="checkmark" size={18} color={colors.link} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {isOwner ? (
         <AddContentCreatorSheet
           visible={showAdd}
@@ -206,7 +268,17 @@ export function ContentCreatorsScreen({ navigation }: Props) {
           onClose={() => setShowAdd(false)}
           onAdded={(row) => {
             setShowAdd(false);
-            setRows((prev) => (prev ? [...prev, row] : [row]));
+            const safe = {
+              ...row,
+              stats: ccApi.normalizeCreatorStats(row.stats),
+            };
+            setRows((prev) => {
+              if (!prev) return [safe];
+              if (prev.some((r) => r.userId === safe.userId)) {
+                return prev.map((r) => (r.userId === safe.userId ? safe : r));
+              }
+              return [...prev, safe];
+            });
           }}
         />
       ) : null}
@@ -295,7 +367,7 @@ function AddContentCreatorSheet({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={staticStyles.backdrop}>
         <View style={styles.sheet}>
-          <Text style={styles.sheetTitle}>Add content creator</Text>
+          <Text style={styles.sheetTitle}>Add Content Creator</Text>
 
           {!picked ? (
             <>
@@ -337,7 +409,7 @@ function AddContentCreatorSheet({
                   <Text style={styles.changeLink}>Change</Text>
                 </Pressable>
               </View>
-              <Text style={styles.section}>Games (optional — blank means all)</Text>
+              <Text style={styles.section}>Games (Optional — Blank Means All)</Text>
               <View style={staticStyles.gameChips}>
                 {GAME_OPTIONS.map((g) => {
                   const active = games.includes(g.id);
@@ -377,7 +449,18 @@ function AddContentCreatorSheet({
 
 const staticStyles = {
   root: { flex: 1 },
-  chipRow: { flexDirection: 'row' as const, gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  filterBar: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 6,
+  },
+  filterBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center' as const,
+    padding: 24,
+  },
   addRow: { paddingHorizontal: 16, paddingBottom: 8 },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 4 },
   flex: { flex: 1, minWidth: 0 },
@@ -392,6 +475,43 @@ const staticStyles = {
 
 function screenStyles(c: ThemeColors) {
   return {
+    filterLabel: {
+      color: c.textMuted,
+      fontSize: 11,
+      fontWeight: '700' as const,
+      textTransform: 'uppercase' as const,
+      letterSpacing: 0.6,
+    },
+    filterDropdown: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 8,
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    filterDropdownText: { flex: 1, fontSize: 15, fontWeight: '700' as const },
+    filterSheet: {
+      borderRadius: 16,
+      borderWidth: 1,
+      paddingVertical: 8,
+      maxHeight: '70%' as const,
+    },
+    filterSheetTitle: {
+      fontSize: 15,
+      fontWeight: '800' as const,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    filterOption: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    filterOptionText: { flex: 1, fontSize: 15, fontWeight: '600' as const },
     chip: {
       paddingHorizontal: 14,
       paddingVertical: 8,

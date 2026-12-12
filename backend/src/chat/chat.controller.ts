@@ -419,11 +419,62 @@ export class ChatController {
 
   @UseGuards(JwtAuthGuard)
   @Post('read')
-  markRead(@CurrentUser() user: { userId: string }, @Body() dto: MarkReadDto) {
-    return this.chatService.markRead(
+  async markRead(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: MarkReadDto,
+  ) {
+    const channelKey = dto.channelKey?.trim() || ORG_CHANNEL;
+    const [{ lastReadAt }, { lastDeliveredAt }, profile, ctx] =
+      await Promise.all([
+        this.chatService.markRead(user.userId, channelKey),
+        this.chatService.markDelivered(user.userId, channelKey),
+        this.prisma.user.findUnique({
+          where: { id: user.userId },
+          select: { name: true },
+        }),
+        this.chatService.getChatContext(user.userId),
+      ]);
+    const userName = profile?.name?.trim() || 'Someone';
+    this.chatGateway.broadcastChatRead(
+      ctx.orgId,
       user.userId,
-      dto.channelKey?.trim() || ORG_CHANNEL,
+      userName,
+      channelKey,
+      lastReadAt,
     );
+    this.chatGateway.broadcastChatDelivered(
+      ctx.orgId,
+      user.userId,
+      userName,
+      channelKey,
+      lastDeliveredAt,
+    );
+    return { channelKey, lastReadAt, lastDeliveredAt, unreadCount: 0 };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('delivered')
+  async markDelivered(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: MarkReadDto,
+  ) {
+    const channelKey = dto.channelKey?.trim() || ORG_CHANNEL;
+    const [{ lastDeliveredAt }, profile, ctx] = await Promise.all([
+      this.chatService.markDelivered(user.userId, channelKey),
+      this.prisma.user.findUnique({
+        where: { id: user.userId },
+        select: { name: true },
+      }),
+      this.chatService.getChatContext(user.userId),
+    ]);
+    this.chatGateway.broadcastChatDelivered(
+      ctx.orgId,
+      user.userId,
+      profile?.name?.trim() || 'Someone',
+      channelKey,
+      lastDeliveredAt,
+    );
+    return { channelKey, lastDeliveredAt };
   }
 
   /**

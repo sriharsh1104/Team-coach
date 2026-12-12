@@ -50,6 +50,22 @@ export function setFreeFireGuildId(freeFireGuildId: string | null) {
     .then((res) => res.data);
 }
 
+/** Owner-only — pass ownership to another roster member. */
+export function transferOwnership(targetUserId: string) {
+  return apiClient
+    .post<{ success: true }>('/orgs/transfer-ownership', { targetUserId })
+    .then((res) => res.data);
+}
+
+/** Owner-only — whether new members see Team Chat before their join. */
+export function updateOrgSettings(historyVisibleToNewMembers: boolean) {
+  return apiClient
+    .patch<{ historyVisibleToNewMembers: boolean }>('/orgs/settings', {
+      historyVisibleToNewMembers,
+    })
+    .then((res) => res.data);
+}
+
 export function setOwnRosterRole(role: MembershipRole | null) {
   return apiClient
     .patch<{ role: MembershipRole | null }>('/orgs/me/role', { role })

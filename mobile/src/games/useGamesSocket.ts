@@ -107,8 +107,9 @@ export function useGamesSocket(listener: Listener) {
       cancelled = true;
       detach?.();
       listeners.delete(proxy);
-      // Give navigation transitions a beat before dropping the connection.
-      setTimeout(releaseSocket, 1500);
+      // Keep the socket across hub ↔ room remounts so leave→re-watch
+      // does not cold-reconnect into a false "not reachable".
+      setTimeout(releaseSocket, 8000);
     };
   }, []);
 
@@ -116,12 +117,39 @@ export function useGamesSocket(listener: Listener) {
     const s = await ensureSocket();
     if (!s) throw new Error('You are signed out');
     if (!s.connected) {
+      // Re-check after registering the listener — connect can win the race
+      // between `!s.connected` and `once('connect')`, which used to hang
+      // until the 6s timeout ("Games server not reachable") and then block
+      // re-watch / leave.
       await new Promise<void>((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error('Games server not reachable')), 6000);
-        s.once('connect', () => {
+        let settled = false;
+        const finish = (err?: Error) => {
+          if (settled) return;
+          settled = true;
           clearTimeout(t);
-          resolve();
-        });
+          s.off('connect', onConnect);
+          s.off('connect_error', onErr);
+          if (err) reject(err);
+          else resolve();
+        };
+        const onConnect = () => finish();
+        const onErr = () =>
+          finish(new Error('Games server not reachable'));
+        const t = setTimeout(
+          () => finish(new Error('Games server not reachable')),
+          6000,
+        );
+        s.once('connect', onConnect);
+        s.once('connect_error', onErr);
+        if (s.connected) {
+          finish();
+          return;
+        }
+        try {
+          s.connect();
+        } catch {
+          /* connect() is idempotent; ignore */
+        }
       });
     }
     return gamesEmit<T>(s, event, payload);

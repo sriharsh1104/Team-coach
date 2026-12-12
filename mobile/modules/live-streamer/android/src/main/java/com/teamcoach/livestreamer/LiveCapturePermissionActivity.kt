@@ -134,6 +134,10 @@ class LiveCapturePermissionActivity : Activity() {
       putExtra(LiveStreamService.EXTRA_RESULT_CODE, resultCode)
       putExtra(LiveStreamService.EXTRA_DATA, data)
       putStringArrayListExtra(LiveStreamService.EXTRA_ENDPOINTS, endpoints)
+      putStringArrayListExtra(
+        LiveStreamService.EXTRA_LABELS,
+        ArrayList(LiveBridge.pendingLabels),
+      )
       putExtra(LiveStreamService.EXTRA_BANNER, LiveBridge.pendingBanner)
       putExtra(LiveStreamService.EXTRA_QUALITY, LiveBridge.pendingQuality)
     }

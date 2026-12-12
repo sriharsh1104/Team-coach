@@ -41,7 +41,31 @@ export class LiveService {
    * separate from the RTMP broadcast itself (GoLiveScreen / liveStreamer),
    * which keeps working even if this call fails.
    */
-  async startLiveSession(userId: string): Promise<{ id: string }> {
+  private static readonly LIVE_PLATFORMS = new Set([
+    'youtube',
+    'twitch',
+    'kick',
+  ]);
+
+  /** Keep known platform ids only, de-duped, order preserved. */
+  normalizePlatforms(raw: string[] | undefined | null): string[] {
+    if (!raw?.length) return [];
+    const out: string[] = [];
+    for (const p of raw) {
+      const id = String(p ?? '')
+        .trim()
+        .toLowerCase();
+      if (!LiveService.LIVE_PLATFORMS.has(id)) continue;
+      if (out.includes(id)) continue;
+      out.push(id);
+    }
+    return out;
+  }
+
+  async startLiveSession(
+    userId: string,
+    platforms: string[] = [],
+  ): Promise<{ id: string }> {
     const [roster, guild] = await Promise.all([
       this.prisma.membership.findFirst({
         where: { userId },
@@ -54,8 +78,9 @@ export class LiveService {
     ]);
     const orgId = roster?.orgId ?? guild?.orgId;
     if (!orgId) throw new NotFoundException('You are not part of an org yet');
+    const cleanPlatforms = this.normalizePlatforms(platforms);
     const session = await this.prisma.liveSession.create({
-      data: { orgId, userId },
+      data: { orgId, userId, platforms: cleanPlatforms },
       select: { id: true },
     });
     return session;

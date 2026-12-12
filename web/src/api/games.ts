@@ -1,10 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { apiBaseUrl } from './client';
 
-// ── Types mirrored from backend/src/games (web ships Chess + Ludo so far —
-// the other game kinds still arrive from the server on a shared room, so
-// GameKind and RoomView stay general even though this client only renders
-// those two). ──────────────────────────────────────────────────────────────
+// ── Types mirrored from backend/src/games ──────────────────────────────────
 
 export type GameKind =
   | 'rps'
@@ -18,7 +15,6 @@ export type GameKind =
   | 'pool'
   | 'carrom';
 
-/** Chess and Ludo are playable from the web client so far. */
 export const GAME_CATALOG: Array<{
   id: GameKind;
   title: string;
@@ -45,6 +41,33 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 4,
     emoji: '🎲',
+  },
+  {
+    id: 'pool',
+    title: '8-Ball Pool',
+    tagline: 'Aim and shoot — sink your group, then the 8-ball',
+    players: '2 players',
+    minPlayers: 2,
+    maxPlayers: 2,
+    emoji: '🎱',
+  },
+  {
+    id: 'carrom',
+    title: 'Carrom',
+    tagline: 'Flick the striker — pocket coins, cover the queen',
+    players: '2–4 players',
+    minPlayers: 2,
+    maxPlayers: 4,
+    emoji: '🟤',
+  },
+  {
+    id: 'uno',
+    title: 'UNO',
+    tagline: 'Match colour or number — shout UNO on your last card',
+    players: '2–4 players',
+    minPlayers: 2,
+    maxPlayers: 4,
+    emoji: '🃏',
   },
 ];
 
@@ -128,6 +151,203 @@ export interface LudoState {
   version: number;
 }
 
+/* ---------------- Physics replay timing ---------------- */
+
+/**
+ * How far apart, in real time, the physics snapshots in a Pool/Carrom
+ * `frames` array actually are — both engines sample every 1/30 s.
+ */
+export const GAME_PHYSICS_FRAME_MS = 1000 / 30;
+
+/* ---------------- UNO ---------------- */
+
+export const UNO_COLORS = ['red', 'blue', 'green', 'yellow'] as const;
+export type UnoColor = (typeof UNO_COLORS)[number];
+
+export type UnoValue =
+  | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+  | 'skip'
+  | 'reverse'
+  | 'draw2'
+  | 'wild'
+  | 'wild4';
+
+/** `color` is null on a wild that has not been played yet. */
+export type UnoCard = { id: string; color: UnoColor | null; value: UnoValue };
+
+export type UnoEndReason = 'empty-hand' | 'forfeit';
+
+/** Viewer-scoped: your own cards in full, everyone else's as a count. */
+export type UnoPublicState = {
+  playerIds: string[];
+  hand: UnoCard[];
+  counts: Record<string, number>;
+  topCard: UnoCard | null;
+  activeColor: UnoColor;
+  turnIndex: number;
+  turnId: string;
+  /** 1 = down the seat order, -1 = back up it. */
+  direction: 1 | -1;
+  drawPileCount: number;
+  discardCount: number;
+  phase: 'play' | 'done';
+  /** Card ids in `hand` that are legal right now — server-decided. */
+  playable: string[];
+  /** You have taken your card this turn: play it or pass. */
+  youDrew: boolean;
+  drawnCardId: string | null;
+  calledUno: Record<string, boolean>;
+  winnerId: string | null;
+  endReason: UnoEndReason | null;
+  lastEvent: string | null;
+  version: number;
+};
+
+/** Short face label — what is printed big in the middle of the card. */
+export function unoLabel(card: UnoCard): string {
+  switch (card.value) {
+    case 'draw2': return '+2';
+    case 'skip': return '⊘';
+    case 'reverse': return '⇄';
+    case 'wild': return 'W';
+    case 'wild4': return '+4';
+    default: return card.value;
+  }
+}
+
+/* ---------------- 8-Ball Pool ---------------- */
+
+export const POOL_TABLE_WIDTH = 200;
+export const POOL_TABLE_HEIGHT = 100;
+export const POOL_BALL_RADIUS = 2.5;
+export const POOL_POCKET_RADIUS = 6;
+
+/** Four corners, two centred on the long rails. */
+export const POOL_POCKETS: { x: number; y: number }[] = [
+  { x: 0, y: 0 },
+  { x: POOL_TABLE_WIDTH / 2, y: 0 },
+  { x: POOL_TABLE_WIDTH, y: 0 },
+  { x: 0, y: POOL_TABLE_HEIGHT },
+  { x: POOL_TABLE_WIDTH / 2, y: POOL_TABLE_HEIGHT },
+  { x: POOL_TABLE_WIDTH, y: POOL_TABLE_HEIGHT },
+];
+
+export type PoolGroup = 'solids' | 'stripes';
+export type PoolPhase = 'break' | 'play' | 'done';
+export type PoolFoul = 'scratch' | 'no-contact' | 'wrong-ball-first' | null;
+export type PoolEndReason = 'eight-ball' | 'eight-early' | 'foul-eight' | 'forfeit' | null;
+
+/** `id` doubles as its index — 0 is always the cue ball. */
+export type PoolBall = { id: number; x: number; y: number; potted: boolean };
+
+export type PoolShotResult = {
+  frames: { x: number; y: number }[][];
+  potted: number[];
+  foul: PoolFoul;
+};
+
+/** Fully public — nothing is hidden on a pool table. */
+export type PoolPublicState = {
+  playerIds: [string, string];
+  balls: PoolBall[];
+  groups: Record<string, PoolGroup | null>;
+  turnIndex: 0 | 1;
+  phase: PoolPhase;
+  ballInHand: boolean;
+  openTable: boolean;
+  winnerId: string | null;
+  endReason: PoolEndReason;
+  lastShot: PoolShotResult | null;
+  lastEvent: string | null;
+  version: number;
+  powderLeft: Record<string, number>;
+  powderSpots: Array<{ x: number; y: number; by: string }>;
+};
+
+export const POOL_POWDER_PER_PLAYER = 5;
+export const POOL_POWDER_RADIUS = 28;
+
+export function poolBallGroup(id: number): PoolGroup | null {
+  if (id >= 1 && id <= 7) return 'solids';
+  if (id >= 9 && id <= 15) return 'stripes';
+  return null;
+}
+
+/** Billiard-standard face colour, by number. */
+export const POOL_BALL_HEX: Record<number, string> = {
+  1: '#eab308', 2: '#3b82f6', 3: '#ef4444', 4: '#7c3aed',
+  5: '#f97316', 6: '#16a34a', 7: '#7f1d1d', 8: '#111827',
+  9: '#eab308', 10: '#3b82f6', 11: '#ef4444', 12: '#7c3aed',
+  13: '#f97316', 14: '#16a34a', 15: '#7f1d1d',
+};
+
+/* ---------------- Carrom ---------------- */
+
+export const CARROM_BOARD_SIZE = 200;
+export const CARROM_COIN_RADIUS = 5;
+export const CARROM_STRIKER_RADIUS = 6.5;
+export const CARROM_POCKET_RADIUS = 14;
+export const CARROM_BASELINE_INSET = 22;
+
+export type CarromSide = 'bottom' | 'right' | 'top' | 'left';
+
+export function carromBaselineSpot(side: CarromSide): { x: number; y: number } {
+  const c = CARROM_BOARD_SIZE / 2;
+  switch (side) {
+    case 'bottom': return { x: c, y: CARROM_BOARD_SIZE - CARROM_BASELINE_INSET };
+    case 'top': return { x: c, y: CARROM_BASELINE_INSET };
+    case 'left': return { x: CARROM_BASELINE_INSET, y: c };
+    case 'right': return { x: CARROM_BOARD_SIZE - CARROM_BASELINE_INSET, y: c };
+  }
+}
+
+export type CarromPieceKind = 'striker' | 'queen' | 'coin';
+
+export function carromPieceKind(id: number): CarromPieceKind {
+  if (id === 0) return 'striker';
+  if (id === 1) return 'queen';
+  return 'coin';
+}
+
+/** `id` doubles as its index — 0 is the striker, 1 the queen, 2–19 the coins. */
+export type CarromPiece = { id: number; x: number; y: number; potted: boolean };
+
+export type CarromFoul = 'scratch' | null;
+export type CarromEndReason = 'cleared' | 'forfeit' | null;
+
+export type CarromShotResult = {
+  frames: { x: number; y: number }[][];
+  potted: number[];
+  foul: CarromFoul;
+  queenCovered: boolean;
+};
+
+/** Fully public — no colour ownership. */
+export type CarromPublicState = {
+  playerIds: string[];
+  sides: Record<string, CarromSide>;
+  pieces: CarromPiece[];
+  scores: Record<string, number>;
+  turnIndex: number;
+  phase: 'play' | 'done';
+  pendingQueen: string | null;
+  winnerId: string | null;
+  endReason: CarromEndReason;
+  lastShot: CarromShotResult | null;
+  lastEvent: string | null;
+  version: number;
+  powderLeft: Record<string, number>;
+  powderSpots: Array<{ x: number; y: number; by: string }>;
+};
+
+export const CARROM_POWDER_PER_PLAYER = 5;
+export const CARROM_POWDER_RADIUS = 28;
+
+/** Cosmetic only — ids 2-10 render white, 11-19 black. */
+export function carromCoinHex(id: number): string {
+  return id <= 10 ? '#f8fafc' : '#1f2937';
+}
+
 /* ---------------- Rooms (shared shape with mobile) ---------------- */
 
 export interface RoomPlayer {
@@ -152,7 +372,7 @@ export interface RoomView {
   hostId: string;
   status: 'lobby' | 'playing' | 'finished';
   players: RoomPlayer[];
-  /** Non-players watching a live match (Chess / Ludo only). */
+  /** Non-players watching a live match. */
   spectators: RoomSpectator[];
   /** Whether this game can be watched at all. */
   spectatable: boolean;
@@ -161,6 +381,9 @@ export interface RoomView {
   createdAt: number;
   chess: ChessPublicState | null;
   ludo: LudoState | null;
+  uno: UnoPublicState | null;
+  pool: PoolPublicState | null;
+  carrom: CarromPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
   voiceCount: number;

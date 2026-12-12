@@ -31,6 +31,13 @@ import {
   loadChessBoardTheme,
   setChessBoardTheme,
 } from '../../games/chessBoardThemes';
+import {
+  chessWinsNeeded,
+  isChessThemeUnlocked,
+  resolvePlayableChessTheme,
+} from '../../games/chessThemeUnlocks';
+import { getMyGameStats } from '../../api/gameStats';
+import { emitToast } from '../../ui/toastBus';
 
 /**
  * The "Grandmaster" chess shell.
@@ -256,18 +263,33 @@ export function ChessBoard({
   const [boardThemeId, setBoardThemeId] = useState<ChessBoardThemeId>(
     DEFAULT_CHESS_BOARD_THEME.id,
   );
+  const [chessWins, setChessWins] = useState(0);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
-  const boardTheme = chessBoardThemeById(boardThemeId);
+  const boardTheme = chessBoardThemeById(
+    resolvePlayableChessTheme(boardThemeId, chessWins),
+  );
   useEffect(() => {
     let alive = true;
-    void loadChessBoardTheme().then((id) => {
-      if (alive) setBoardThemeId(id);
+    void Promise.all([
+      loadChessBoardTheme(),
+      getMyGameStats().catch(() => null),
+    ]).then(([preferred, stats]) => {
+      if (!alive) return;
+      const wins = stats?.byGame?.find((g) => g.game === 'CHESS')?.wins ?? 0;
+      setChessWins(wins);
+      setBoardThemeId(resolvePlayableChessTheme(preferred, wins));
     });
     return () => {
       alive = false;
     };
   }, []);
   const pickBoardTheme = (id: ChessBoardThemeId) => {
+    if (!isChessThemeUnlocked(id, chessWins)) {
+      emitToast(
+        `Win ${chessWinsNeeded(id)} chess games to unlock ${chessBoardThemeById(id).name} (${chessWins}/${chessWinsNeeded(id)})`,
+      );
+      return;
+    }
     setBoardThemeId(id);
     setThemePickerOpen(false);
     void setChessBoardTheme(id);
@@ -870,31 +892,55 @@ export function ChessBoard({
                 <LineIcon d={PATH_CLOSE} size={18} />
               </Pressable>
             </View>
-            {CHESS_BOARD_THEMES.map((t) => (
-              <Pressable
-                key={t.id}
-                style={styles.themeOptionRow}
-                onPress={() => pickBoardTheme(t.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: t.id === boardTheme.id }}
-                accessibilityLabel={`${t.name} board${t.id === boardTheme.id ? ', selected' : ''}`}
-              >
-                <View style={styles.themeOptionSwatch}>
-                  {[0, 1, 2, 3].map((i) => (
-                    <View
-                      key={i}
-                      style={{
-                        width: '50%',
-                        height: '50%',
-                        backgroundColor: (i + Math.floor(i / 2)) % 2 === 0 ? t.squareLight : t.squareDark,
-                      }}
-                    />
-                  ))}
-                </View>
-                <Text style={styles.themeOptionText}>{t.name}</Text>
-                {t.id === boardTheme.id ? <LineIcon d={PATH_CHECK} size={16} color={C.emerald} /> : null}
-              </Pressable>
-            ))}
+            <Text style={styles.themeUnlockHint}>
+              Chess wins unlock boards · you have {chessWins}
+            </Text>
+            {CHESS_BOARD_THEMES.map((t) => {
+              const unlocked = isChessThemeUnlocked(t.id, chessWins);
+              const need = chessWinsNeeded(t.id);
+              return (
+                <Pressable
+                  key={t.id}
+                  style={[styles.themeOptionRow, !unlocked && { opacity: 0.55 }]}
+                  onPress={() => pickBoardTheme(t.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: t.id === boardTheme.id,
+                    disabled: !unlocked,
+                  }}
+                  accessibilityLabel={
+                    unlocked
+                      ? `${t.name} board${t.id === boardTheme.id ? ', selected' : ''}`
+                      : `${t.name} board locked — ${need} chess wins`
+                  }
+                >
+                  <View style={styles.themeOptionSwatch}>
+                    {[0, 1, 2, 3].map((i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: '50%',
+                          height: '50%',
+                          backgroundColor:
+                            (i + Math.floor(i / 2)) % 2 === 0
+                              ? t.squareLight
+                              : t.squareDark,
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.themeOptionText}>{t.name}</Text>
+                    <Text style={styles.themeOptionMeta}>
+                      {unlocked ? 'Unlocked' : `Unlock at ${need} wins`}
+                    </Text>
+                  </View>
+                  {t.id === boardTheme.id && unlocked ? (
+                    <LineIcon d={PATH_CHECK} size={16} color={C.emerald} />
+                  ) : null}
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       </Modal>
@@ -1055,7 +1101,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.lineSoft,
   },
-  themeOptionText: { flex: 1, fontSize: 13, fontWeight: '700', color: C.text },
+  themeOptionText: { fontSize: 13, fontWeight: '700', color: C.text },
+  themeOptionMeta: {
+    marginTop: 2,
+    fontSize: 11,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  themeUnlockHint: {
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+    fontSize: 11,
+    fontWeight: '600',
+    color: C.muted,
+  },
 
   playerBar: {
     flexDirection: 'row',

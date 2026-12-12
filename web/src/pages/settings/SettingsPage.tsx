@@ -121,71 +121,83 @@ export function SettingsPage() {
         </div>
       </div>
       <div className="content settings-page">
-        <div className="settings-profile-card">
-          <div className="settings-avatar" aria-hidden>
-            {user?.avatarUrl ? (
-              <img src={user.avatarUrl} alt="" />
-            ) : (
-              <span>{initial}</span>
-            )}
+        <div className="settings-block-profile">
+          <div className="settings-profile-card">
+            <div className="settings-avatar" aria-hidden>
+              {user?.avatarUrl ? (
+                <img src={user.avatarUrl} alt="" />
+              ) : (
+                <span>{initial}</span>
+              )}
+            </div>
+            <div className="settings-profile-text">
+              <div className="settings-profile-name">
+                {user?.name ?? 'Player'}
+              </div>
+              <div className="settings-profile-email">{user?.email ?? ''}</div>
+            </div>
+            <Link to="/profile" className="btn btn-primary settings-edit-btn">
+              Edit
+            </Link>
           </div>
-          <div className="settings-profile-text">
-            <div className="settings-profile-name">{user?.name ?? 'Player'}</div>
-            <div className="settings-profile-email">{user?.email ?? ''}</div>
+        </div>
+
+        <div className="settings-block-account">
+          <p className="settings-section-label">Account</p>
+          <div className="settings-group">
+            <SettingsRow to="/settings/account" label="Account Settings" />
+            <SettingsRow to="/settings/permissions" label="Permissions" />
+            <SettingsRow
+              to="/profile?tab=social"
+              label="My Social Handles"
+              subtitle="WhatsApp, Instagram, Discord, and more"
+              last
+            />
           </div>
-          <Link to="/profile" className="btn btn-primary settings-edit-btn">
-            Edit
-          </Link>
         </div>
 
-        <p className="settings-section-label">Account</p>
-        <div className="settings-group">
-          <SettingsRow to="/settings/account" label="Account Settings" />
-          <SettingsRow to="/settings/permissions" label="Permissions" />
-          <SettingsRow
-            to="/profile?tab=social"
-            label="My Social Handles"
-            subtitle="WhatsApp, Instagram, Discord, and more"
-            last
-          />
+        <div className="settings-block-prefs">
+          <p className="settings-section-label">Preferences</p>
+          <div className="settings-group">
+            <SettingsRow
+              label="Theme"
+              value={themeLabel}
+              onClick={() => setThemePickerOpen(true)}
+            />
+            <SettingsRow
+              label="Date & Time Format"
+              value={`${dateLabel} · ${timeLabel}`}
+              onClick={() => setDateTimePickerOpen(true)}
+              last
+            />
+          </div>
         </div>
 
-        <p className="settings-section-label">Preferences</p>
-        <div className="settings-group">
-          <SettingsRow
-            label="Theme"
-            value={themeLabel}
-            onClick={() => setThemePickerOpen(true)}
-          />
-          <SettingsRow
-            label="Date & Time Format"
-            value={`${dateLabel} · ${timeLabel}`}
-            onClick={() => setDateTimePickerOpen(true)}
-            last
-          />
+        <div className="settings-block-support">
+          <p className="settings-section-label">Support</p>
+          <div className="settings-group">
+            <SettingsRow to="/settings/help" label="Help & Support" />
+            <SettingsRow
+              to="/settings/about"
+              label="About"
+              subtitle="Version, legal & publisher"
+              value={`v${appVersion()}`}
+              last
+            />
+          </div>
         </div>
 
-        <p className="settings-section-label">Support</p>
-        <div className="settings-group">
-          <SettingsRow to="/settings/help" label="Help & Support" />
-          <SettingsRow
-            to="/settings/about"
-            label="About"
-            subtitle="Version, legal & publisher"
-            value={`v${appVersion()}`}
-            last
-          />
+        <div className="settings-block-logout">
+          <button
+            type="button"
+            className="settings-logout-btn"
+            onClick={() => {
+              void logout().then(() => navigate('/'));
+            }}
+          >
+            Log Out
+          </button>
         </div>
-
-        <button
-          type="button"
-          className="settings-logout-btn"
-          onClick={() => {
-            void logout().then(() => navigate('/'));
-          }}
-        >
-          Log Out
-        </button>
       </div>
 
       <dialog

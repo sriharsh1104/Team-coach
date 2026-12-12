@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { SoftPressable } from './SoftPressable';
 import { PingLabel } from './PingLabel';
+import { emitToast } from './toastBus';
 import {
   ensureOrgHeaderFetched,
   getOrgHeaderCache,
@@ -17,8 +18,8 @@ export { updateOrgHeaderCache, clearOrgHeaderCache } from './orgHeaderCache';
 
 /**
  * Home-matching shell title: org (or guild) name + live ping on top, org
- * code · member count underneath. Section name lives on the ChatFlowHeader
- * row below (back + title), not here.
+ * code · guild UID underneath (each tappable to copy). Section name lives on
+ * the ChatFlowHeader row below (back + title), not here.
  */
 export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
   const { org, guild } = useAuth();
@@ -31,9 +32,16 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
     return unsub;
   }, [org]);
 
-  const copyCode = async () => {
+  const copyOrgCode = async () => {
     if (!info?.orgCode) return;
     await Clipboard.setStringAsync(info.orgCode);
+    emitToast('Org code copied', 1500);
+  };
+
+  const copyGuildUid = async () => {
+    if (!info?.freeFireGuildId) return;
+    await Clipboard.setStringAsync(info.freeFireGuildId);
+    emitToast('Guild UID copied', 1500);
   };
 
   const identity = org?.name ?? guild?.name ?? fallbackTitle ?? '';
@@ -47,23 +55,37 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
         {identity ? <PingLabel style={styles.ping} /> : null}
       </View>
       {org && info ? (
-        <SoftPressable
-          onPress={copyCode}
-          accessibilityRole="button"
-          accessibilityLabel="Copy Org Code"
-          hitSlop={6}
-          pressScale={0.97}
-        >
-          <Text numberOfLines={1} style={styles.subtitleRow}>
+        <View style={styles.subtitleRow}>
+          <SoftPressable
+            onPress={() => void copyOrgCode()}
+            accessibilityRole="button"
+            accessibilityLabel="Copy Org Code"
+            hitSlop={6}
+            pressScale={0.97}
+          >
             <Text style={[styles.code, { color: colors.link }]}>
               Org Code: {info.orgCode}
             </Text>
-            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              {' · '}
-              {info.memberCount} Member(s)
-            </Text>
-          </Text>
-        </SoftPressable>
+          </SoftPressable>
+          {info.freeFireGuildId ? (
+            <>
+              <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+                {' · '}
+              </Text>
+              <SoftPressable
+                onPress={() => void copyGuildUid()}
+                accessibilityRole="button"
+                accessibilityLabel="Copy Guild UID"
+                hitSlop={6}
+                pressScale={0.97}
+              >
+                <Text style={[styles.code, { color: colors.link }]}>
+                  Guild UID: {info.freeFireGuildId}
+                </Text>
+              </SoftPressable>
+            </>
+          ) : null}
+        </View>
       ) : guild?.name ? (
         <Text
           style={[styles.subtitle, { color: colors.textMuted }]}
@@ -91,7 +113,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   ping: { fontSize: 12, textTransform: 'none' },
-  subtitleRow: { marginTop: 1 },
+  subtitleRow: {
+    marginTop: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    minWidth: 0,
+  },
   subtitle: { fontSize: 11 },
   code: { fontSize: 11, fontWeight: '700' },
 });

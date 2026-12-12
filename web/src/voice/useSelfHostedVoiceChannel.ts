@@ -192,6 +192,7 @@ export function useSelfHostedVoiceChannel(
   room: VoiceRoomKind = 'team',
   selfUserId?: string | null,
   peerId?: string | null,
+  gameRoomId?: string | null,
 ): VoiceChannelController {
   const [status, setStatus] = useState<VoiceChannelController['status']>('idle');
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
@@ -859,6 +860,7 @@ export function useSelfHostedVoiceChannel(
         authToken,
         room,
         room === 'direct' ? peerId ?? undefined : undefined,
+        room === 'game' ? gameRoomId ?? undefined : undefined,
       );
       socketRef.current = socket;
       await new Promise<void>((resolve, reject) => {
@@ -1017,6 +1019,7 @@ export function useSelfHostedVoiceChannel(
     authToken,
     room,
     peerId,
+    gameRoomId,
     attachSocketEvents,
     consumeProducer,
     refreshParticipants,
