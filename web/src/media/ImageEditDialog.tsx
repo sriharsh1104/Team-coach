@@ -6,9 +6,17 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type HTMLAttributes,
   type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+
+/** React DOM typings still treat `hidden` as boolean-only; HTML allows `"until-found"`. */
+function tabPanelVisibility(active: boolean): HTMLAttributes<HTMLDivElement> {
+  return active
+    ? { tabIndex: 0 }
+    : ({ hidden: 'until-found' } as HTMLAttributes<HTMLDivElement>);
+}
 
 type AspectKey = 'free' | '1:1' | '4:3' | '16:9' | '3:4' | '9:16';
 type TabId = 'crop' | 'adjust' | 'effects' | 'resize' | 'text' | 'frames';
@@ -1145,9 +1153,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-crop`}
           aria-labelledby={`${uid}-tab-crop`}
           className="img-edit-panel"
-          {...(tab === 'crop'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'crop')}
         >
           <div className="img-edit-panel-inner">
             <div className="img-edit-row" role="group" aria-label="Aspect ratio">
@@ -1201,9 +1207,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-adjust`}
           aria-labelledby={`${uid}-tab-adjust`}
           className="img-edit-panel"
-          {...(tab === 'adjust'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'adjust')}
         >
           <div className="img-edit-panel-inner">
             <div className="img-edit-row">
@@ -1256,9 +1260,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-effects`}
           aria-labelledby={`${uid}-tab-effects`}
           className="img-edit-panel"
-          {...(tab === 'effects'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'effects')}
         >
           <div className="img-edit-panel-inner">
             <div
@@ -1349,9 +1351,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-resize`}
           aria-labelledby={`${uid}-tab-resize`}
           className="img-edit-panel"
-          {...(tab === 'resize'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'resize')}
         >
           <div className="img-edit-panel-inner">
             <div className="img-edit-row" role="group" aria-label="Size presets">
@@ -1415,9 +1415,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-text`}
           aria-labelledby={`${uid}-tab-text`}
           className="img-edit-panel"
-          {...(tab === 'text'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'text')}
         >
           <div className="img-edit-panel-inner">
             <label className="img-edit-field">
@@ -1494,9 +1492,7 @@ export function ImageEditDialog({
           id={`${uid}-panel-frames`}
           aria-labelledby={`${uid}-tab-frames`}
           className="img-edit-panel"
-          {...(tab === 'frames'
-            ? { tabIndex: 0 }
-            : { hidden: 'until-found' as const })}
+          {...tabPanelVisibility(tab === 'frames')}
         >
           <div className="img-edit-panel-inner">
             <div className="img-edit-row" role="group" aria-label="Border weight">
