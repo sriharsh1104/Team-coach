@@ -349,7 +349,7 @@ export function UnoBoard({ room, meId, busy, isSpectating, onPlay, onDraw, onPas
         <p className="uno-coach-tip">
           {myTurn
             ? mustPass
-              ? 'That card won't go either — tap Pass Turn.'
+              ? "That card won't go either — tap Pass Turn."
               : 'Glowing cards can be played. If none match, tap Draw Deck.'
             : (uno.lastEvent ?? 'Waiting for the next player…')}
         </p>
