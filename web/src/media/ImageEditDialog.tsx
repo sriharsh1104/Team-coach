@@ -15,7 +15,7 @@ import {
 function tabPanelVisibility(active: boolean): HTMLAttributes<HTMLDivElement> {
   return active
     ? { tabIndex: 0 }
-    : ({ hidden: 'until-found' } as HTMLAttributes<HTMLDivElement>);
+    : ({ hidden: 'until-found' } as unknown as HTMLAttributes<HTMLDivElement>);
 }
 
 type AspectKey = 'free' | '1:1' | '4:3' | '16:9' | '3:4' | '9:16';
