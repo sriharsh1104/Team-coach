@@ -35,10 +35,15 @@ export const CHESS_CAMERA = {
 
 /** One board square, in world units. */
 const SQ = 1;
-const WHITE_PIECE = '#efe4cc';
-const BLACK_PIECE = '#33241c';
-const SELECT = '#f5c451';
-const TARGET = '#4ade80';
+
+// Premium ivory white (un-bleached bone) and polished ebony tones.
+const WHITE_PIECE = '#f3ead7';
+const BLACK_PIECE = '#1a1410';
+
+// Highlight accent colours — kept on the same hue family as before so the
+// existing UI legend stays accurate.
+const SELECT    = '#f5c451';
+const TARGET    = '#4ade80';
 const LAST_MOVE = '#60a5fa';
 
 /**
@@ -120,7 +125,8 @@ const LATHE: Record<ChessPieceType, THREE.Vector2[]> = {
 };
 
 /** Lathe segments: enough to look turned, few enough for a mid-range GPU. */
-const LATHE_SEGMENTS = 24;
+/** More segments = rounder profiles at essentially no extra GPU cost on modern mobile. */
+const LATHE_SEGMENTS = 36;
 
 /**
  * Board index (0 = a8) → world position. `flip` turns the board so the
@@ -157,15 +163,20 @@ const PieceMesh = React.memo(
     position: [number, number, number];
   }) {
     const color = piece.color === 'w' ? WHITE_PIECE : BLACK_PIECE;
-    // A dark piece under dark studio light reads as a black blob; a little
-    // emissive lift keeps its shape visible without washing out the white set.
-    const emissive = piece.color === 'w' ? '#000000' : '#0b1020';
+    // Dark ebony under directional light reads as a black silhouette without
+    // a warm lift; white ivory needs zero emissive so the key light stays crisp.
+    const emissive = piece.color === 'w' ? '#000000' : '#120c08';
+    // Lower roughness + slight metalness gives a clearcoat finish without
+    // requiring an env-map or HDR file — just the directional key light
+    // picks up the highlight and makes the material read as polished stone/bone.
+    const roughness  = piece.color === 'w' ? 0.22 : 0.28;
+    const metalness  = piece.color === 'w' ? 0.06 : 0.09;
     const material = (
       <meshStandardMaterial
         color={color}
         emissive={emissive}
-        roughness={0.45}
-        metalness={0.12}
+        roughness={roughness}
+        metalness={metalness}
       />
     );
 
@@ -214,19 +225,21 @@ const PieceMesh = React.memo(
     prev.position[2] === next.position[2],
 );
 
-/** Four blocks round the rook's rim — a lathe can only turn rings, and the
- * notched top is the one feature that says "rook" at a glance. */
-const CRENELLATIONS: [number, number][] = [
-  [0.24, 0],
-  [-0.24, 0],
-  [0, 0.24],
-  [0, -0.24],
+/**
+ * Rook merlons: 4 corner posts give a tower silhouette that reads from
+ * camera distance; the gap between them reads as the embrasure.
+ */
+const MERLON_OFFSETS: [number, number][] = [
+  [ 0.16,  0.16],
+  [-0.16,  0.16],
+  [ 0.16, -0.16],
+  [-0.16, -0.16],
 ];
 
 /**
  * The parts a lathe can't turn, because they aren't symmetric about the
- * axis: the rook's notches, the knight's head, the king's cross and the
- * queen's crown points. Everything else is already in the profile.
+ * axis: the rook's merlons, the knight's head, the king's cross and the
+ * queen's crown pearls. Everything else is already in the profile.
  */
 function PieceDetail({
   type,
@@ -237,11 +250,18 @@ function PieceDetail({
 }) {
   switch (type) {
     case 'r':
+      // Four corner towers — cleaner than a cross pattern and closer to how
+      // a real rook's battlement looks from above.
       return (
         <>
-          {CRENELLATIONS.map(([x, z], i) => (
-            <mesh key={i} position={[x, 0.59, z]} castShadow>
-              <boxGeometry args={[0.13, 0.12, 0.13]} />
+          {/* Thin battlement ring so the towers share a base */}
+          <mesh position={[0, 0.555, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.26, 0.26, 0.04, 20, 1, true]} />
+            {children}
+          </mesh>
+          {MERLON_OFFSETS.map(([x, z], i) => (
+            <mesh key={i} position={[x, 0.605, z]} castShadow receiveShadow>
+              <boxGeometry args={[0.11, 0.1, 0.11]} />
               {children}
             </mesh>
           ))}
@@ -253,48 +273,56 @@ function PieceDetail({
       // as a knight rather than the tilted brick it used to be.
       return (
         <>
-          <mesh position={[0, 0.5, 0.02]} rotation={[0.26, 0, 0]} castShadow>
-            <boxGeometry args={[0.2, 0.34, 0.2]} />
+          {/* Neck */}
+          <mesh position={[0, 0.5, 0.03]} rotation={[0.3, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.19, 0.32, 0.19]} />
             {children}
           </mesh>
-          <mesh position={[0, 0.65, 0.14]} rotation={[0.75, 0, 0]} castShadow>
-            <boxGeometry args={[0.18, 0.24, 0.17]} />
+          {/* Head — tilted forward */}
+          <mesh position={[0, 0.66, 0.15]} rotation={[0.8, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.17, 0.22, 0.16]} />
             {children}
           </mesh>
           {/* Muzzle */}
-          <mesh position={[0, 0.6, 0.26]} rotation={[0.2, 0, 0]} castShadow>
-            <boxGeometry args={[0.15, 0.12, 0.16]} />
+          <mesh position={[0, 0.6, 0.27]} rotation={[0.22, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.14, 0.11, 0.15]} />
             {children}
           </mesh>
-          {/* Mane down the back of the neck */}
-          <mesh position={[0, 0.62, -0.09]} rotation={[-0.3, 0, 0]} castShadow>
-            <boxGeometry args={[0.1, 0.3, 0.1]} />
+          {/* Mane ridge — a thin plank down the back of the neck */}
+          <mesh position={[0, 0.63, -0.08]} rotation={[-0.28, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.07, 0.28, 0.08]} />
             {children}
           </mesh>
-          {/* Ears */}
-          <mesh position={[0.06, 0.78, 0.02]} castShadow>
-            <coneGeometry args={[0.035, 0.1, 8]} />
+          {/* Ears — tighter cones look sharper at distance */}
+          <mesh position={[0.055, 0.79, 0.03]} castShadow>
+            <coneGeometry args={[0.03, 0.09, 8]} />
             {children}
           </mesh>
-          <mesh position={[-0.06, 0.78, 0.02]} castShadow>
-            <coneGeometry args={[0.035, 0.1, 8]} />
+          <mesh position={[-0.055, 0.79, 0.03]} castShadow>
+            <coneGeometry args={[0.03, 0.09, 8]} />
             {children}
           </mesh>
         </>
       );
     case 'q':
-      // Crown points round the flared rim.
+      // Six crown pearls on a thin collar ring — evenly spaced so they
+      // read as a coronet rather than random blobs.
       return (
         <>
+          {/* Thin collar they sit on */}
+          <mesh position={[0, 0.695, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.21, 0.21, 0.025, 20, 1, true]} />
+            {children}
+          </mesh>
           {[0, 1, 2, 3, 4, 5].map((i) => {
             const a = (i / 6) * Math.PI * 2;
             return (
               <mesh
                 key={i}
-                position={[Math.cos(a) * 0.2, 0.71, Math.sin(a) * 0.2]}
+                position={[Math.cos(a) * 0.195, 0.715, Math.sin(a) * 0.195]}
                 castShadow
               >
-                <sphereGeometry args={[0.045, 10, 10]} />
+                <sphereGeometry args={[0.042, 12, 12]} />
                 {children}
               </mesh>
             );
@@ -304,13 +332,20 @@ function PieceDetail({
     case 'k':
       return (
         <>
-          {/* Cross on top — the king is the tallest piece on the board. */}
-          <mesh position={[0, 0.9, 0]} castShadow>
-            <boxGeometry args={[0.07, 0.24, 0.07]} />
+          {/* Collar below the cross, like a real Staunton king has. */}
+          <mesh position={[0, 0.825, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.1, 0.1, 0.025, 16, 1, true]} />
             {children}
           </mesh>
-          <mesh position={[0, 0.93, 0]} castShadow>
-            <boxGeometry args={[0.2, 0.07, 0.07]} />
+          {/* Vertical shaft */}
+          <mesh position={[0, 0.91, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.065, 0.22, 0.065]} />
+            {children}
+          </mesh>
+          {/* Horizontal arm — slightly lower than the top to look like a
+              proper Greek cross, not a T-shape. */}
+          <mesh position={[0, 0.945, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.195, 0.065, 0.065]} />
             {children}
           </mesh>
         </>
@@ -348,18 +383,46 @@ function FitChessCamera() {
   return null;
 }
 
+/**
+ * Premium highlight indicators:
+ *   "ring"  — a flat ring at the square's edge (selected piece, last-move)
+ *   "dot"   — a small filled circle in the centre (legal target)
+ *   "tint"  — a full-square semi-transparent plane (last-move from-square,
+ *             subtle enough not to compete with pieces)
+ */
 const Highlight = React.memo(function Highlight({
   position,
   color,
   opacity,
+  variant = 'ring',
 }: {
   position: [number, number, number];
   color: string;
   opacity: number;
+  variant?: 'ring' | 'dot' | 'tint';
 }) {
+  const y = 0.013; // just above board surface; below piece bases
+  const rot = [-Math.PI / 2, 0, 0] as [number, number, number];
+  if (variant === 'dot') {
+    return (
+      <mesh position={[position[0], y, position[2]]} rotation={rot}>
+        <circleGeometry args={[SQ * 0.19, 24]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
+      </mesh>
+    );
+  }
+  if (variant === 'tint') {
+    return (
+      <mesh position={[position[0], y, position[2]]} rotation={rot}>
+        <planeGeometry args={[SQ * 0.96, SQ * 0.96]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
+      </mesh>
+    );
+  }
+  // 'ring' — innerRadius / outerRadius chosen to leave the piece base visible
   return (
-    <mesh position={[position[0], 0.012, position[2]]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[SQ * 0.94, SQ * 0.94]} />
+    <mesh position={[position[0], y, position[2]]} rotation={rot}>
+      <ringGeometry args={[SQ * 0.3, SQ * 0.46, 36]} />
       <meshBasicMaterial color={color} transparent opacity={opacity} />
     </mesh>
   );
@@ -446,40 +509,83 @@ export function ChessScene3D({
   return (
     <>
       <FitChessCamera />
-      <ambientLight intensity={0.62} />
-      {/* The key light casts: without a shadow the pieces look pasted onto
-          the squares rather than standing on them. */}
+
+      {/* ── Lighting ──────────────────────────────────────────────────────────
+          Hemisphere gives the natural sky/ground gradient that ambient
+          completely misses — warm top light, cool reflected ground.
+          Key directional casts crisp shadows (2048 map is fine on modern
+          mid-range; shadow rendering is already gated to native-only by
+          GameCanvas). Fill and rim keep the dark pieces readable from all
+          angles without washing out the whites.                           */}
+      <hemisphereLight
+        args={['#ffe8b0', '#1a0e06', 0.85]}
+      />
+      {/* Key light — slightly off-axis so shadows have a direction */}
       <directionalLight
-        position={[4, 9, 5]}
-        intensity={1.25}
+        position={[4.5, 10, 6]}
+        intensity={1.45}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
         shadow-camera-left={-7}
         shadow-camera-right={7}
         shadow-camera-top={7}
         shadow-camera-bottom={-7}
         shadow-camera-near={1}
-        shadow-camera-far={24}
+        shadow-camera-far={26}
+        shadow-bias={-0.0005}
       />
-      <directionalLight position={[-5, 6, -4]} intensity={0.32} />
+      {/* Fill — cool side light keeps dark-piece silhouettes legible */}
+      <directionalLight position={[-6, 5, -2]} intensity={0.28} />
+      {/* Rim/back — subtle separation halo behind the near rank */}
+      <directionalLight position={[-1.5, 3.5, -9]} intensity={0.22} />
 
-      {/* Table surround, so the board does not float in a void. */}
-      <mesh position={[0, -0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#141820" roughness={0.95} />
+      {/* ── Table surround ───────────────────────────────────────────────────
+          Dark felt-like surface; slightly warm so it doesn't read as cold
+          grey concrete. A radial-darkening gradient is impractical without
+          a shader, so a large matte plane does the job simply.           */}
+      <mesh position={[0, -0.27, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[18, 18]} />
+        <meshStandardMaterial color="#161210" roughness={0.96} metalness={0.0} />
       </mesh>
 
-      {/* A real board has thickness and a border the coordinates sit on —
-          flat planes on their own read as a printed mat. The top face sits a
-          hair below y=0 rather than exactly at it: coincident with the
-          square planes above, it z-fought with them — the two surfaces
-          flickered against each other on every frame, which is what read as
-          the board "breaking up". */}
-      <mesh position={[0, -0.132, 0]} receiveShadow>
-        <boxGeometry args={[9.1, 0.26, 9.1]} />
-        <meshStandardMaterial color={theme.frame3d} roughness={0.55} metalness={0.08} />
+      {/* ── Board frame ──────────────────────────────────────────────────────
+          Solid slab gives the board real thickness.  The position is tweaked
+          so the frame top protrudes ~1 mm above the square planes, creating
+          a subtle raised wooden lip around the inlaid checkered surface —
+          the board reads as a real object, not a flat printed mat.       */}
+      <mesh position={[0, -0.138, 0]} receiveShadow castShadow>
+        <boxGeometry args={[9.1, 0.265, 9.1]} />
+        <meshStandardMaterial
+          color={theme.frame3d}
+          roughness={0.48}
+          metalness={0.06}
+        />
       </mesh>
+
+      {/* Thin bevel/lip ring just inside the frame edge — sits at y ≈ 0,
+          occupying the gap between the outer frame and the checkered area,
+          with a slightly darker shade to separate the two surfaces.      */}
+      {([-1, 1] as const).flatMap((side) => [
+        // North / South strips
+        <mesh
+          key={`lip-ns-${side}`}
+          position={[0, 0.001, side * 4.275]}
+          receiveShadow
+        >
+          <boxGeometry args={[9.1, 0.006, 0.55]} />
+          <meshStandardMaterial color={theme.frame3d} roughness={0.44} metalness={0.05} />
+        </mesh>,
+        // East / West strips
+        <mesh
+          key={`lip-ew-${side}`}
+          position={[side * 4.275, 0.001, 0]}
+          receiveShadow
+        >
+          <boxGeometry args={[0.55, 0.006, 8.0]} />
+          <meshStandardMaterial color={theme.frame3d} roughness={0.44} metalness={0.05} />
+        </mesh>,
+      ])}
 
       {squares.map((square) => (
         <mesh
@@ -491,7 +597,10 @@ export function ChessScene3D({
           <planeGeometry args={[SQ, SQ]} />
           <meshStandardMaterial
             color={square.light ? theme.squareLight3d : theme.squareDark3d}
-            roughness={0.7}
+            // Light squares slightly more polished (they reflect the key
+            // light); dark squares more matte so the contrast is tonal not
+            // just colour.
+            roughness={square.light ? 0.52 : 0.76}
           />
         </mesh>
       ))}
@@ -528,15 +637,19 @@ export function ChessScene3D({
 
       {lastMove ? (
         <>
+          {/* From-square: subtle full tint — the piece has already left */}
           <Highlight
             position={squareToWorld(chessSquareToIndex(lastMove.from), flip)}
             color={LAST_MOVE}
-            opacity={0.3}
+            opacity={0.22}
+            variant="tint"
           />
+          {/* To-square: ring to frame where the piece landed */}
           <Highlight
             position={squareToWorld(chessSquareToIndex(lastMove.to), flip)}
             color={LAST_MOVE}
-            opacity={0.42}
+            opacity={0.72}
+            variant="ring"
           />
         </>
       ) : null}
@@ -545,16 +658,20 @@ export function ChessScene3D({
         <Highlight
           position={squareToWorld(chessSquareToIndex(selected), flip)}
           color={SELECT}
-          opacity={0.6}
+          opacity={0.88}
+          variant="ring"
         />
       ) : null}
 
       {[...targetSet].map((square) => (
+        // Small dot in the square centre — premium apps (Lichess, Chess.com)
+        // use this convention; it doesn't cover the piece's base.
         <Highlight
           key={`t-${square}`}
           position={squareToWorld(chessSquareToIndex(square), flip)}
           color={TARGET}
-          opacity={0.45}
+          opacity={0.72}
+          variant="dot"
         />
       ))}
 
