@@ -10,6 +10,7 @@ import { CopyableField } from './CopyableField';
 import { CopyButton } from './CopyButton';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles, formatRoleBadge } from '../shared';
+import { ProBadge } from '../../ui/GameBadge';
 import { MainStackParamList } from '../../navigation/types';
 import {
   openSocialUrl,
@@ -125,9 +126,13 @@ export function MemberProfileScreen({ route }: Props) {
             previewable={!!profile.avatarUrl}
           />
           <View style={staticStyles.headerText}>
-            <Text style={styles.displayName} numberOfLines={2}>
-              {displayName}
-            </Text>
+            <View style={staticStyles.nameRow}>
+              <Text style={styles.displayName} numberOfLines={2}>
+                {displayName}
+              </Text>
+              {/* Roster seat only — guild-only members have no role / no PRO. */}
+              {profile.role || profile.isOwner ? <ProBadge /> : null}
+            </View>
             {roleBadge ? (
               <Text style={styles.subtitle}>{roleBadge}</Text>
             ) : null}
@@ -222,6 +227,12 @@ const staticStyles = StyleSheet.create({
     minWidth: 0,
     justifyContent: 'center',
     gap: 4,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   linkRow: {
     flexDirection: 'row',

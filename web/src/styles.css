@@ -9398,14 +9398,32 @@ input[type='checkbox'][switch]:focus-visible {
 .game-badge {
   display: inline-grid;
   place-items: center;
-  width: 1.35rem;
-  height: 1.35rem;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 5px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1;
   color: #0b0c10;
+  flex-shrink: 0;
+}
+.pro-badge {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 6px;
+  height: 1.45rem;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  background: #e8c547;
+  color: #1a1400;
+  border: 1px solid #f5e6a3;
+  vertical-align: middle;
   flex-shrink: 0;
 }
 .game-badge--ff {

@@ -19,6 +19,9 @@ import { emitToast } from '../../ui/toastBus';
 import { SkeletonList } from '../../ui/Skeleton';
 import { confirmAsync } from '../../ui/confirmAsync';
 
+/** FlatList needs a stable empty `data` — open rooms render in the header. */
+const EMPTY_HUB_ROWS: RoomView[] = [];
+
 /** Green "voice is live in this room" badge — tapping the room itself (not
  * this badge) is what navigates in, same as any other room row. */
 function VoiceBadge({ count }: { count: number }) {
@@ -194,9 +197,16 @@ export function GamesHubScreen() {
 
   return (
     <Screen padBottom={false}>
+      {/*
+        Open / live rooms used to be FlatList `data` while "Create a game"
+        lived in ListHeader — so real Join rows always rendered *below* the
+        whole catalog. Everything lives in the header now so live rooms stay
+        at the top (order: mine → live → open → create).
+      */}
       <FlatList
-        data={openRooms}
-        keyExtractor={(r) => r.id}
+        data={EMPTY_HUB_ROWS}
+        keyExtractor={() => 'hub'}
+        renderItem={() => null}
         contentContainerStyle={staticStyles.content}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.chrome} />}
         ListHeaderComponent={
@@ -234,8 +244,6 @@ export function GamesHubScreen() {
               </Pressable>
             ) : null}
 
-            {/* Live / open rooms sit above the catalog so a match is visible
-                the moment someone opens or joins — no scrolling past cards. */}
             {liveToWatch.length > 0 ? (
               <>
                 <Text style={styles.section}>Live now</Text>
@@ -282,6 +290,46 @@ export function GamesHubScreen() {
                 No one is hosting right now. Create a room and your teammates will see it here.
               </Text>
             ) : null}
+            {openRooms.map((item) => {
+              const spec = GAME_CATALOG.find((g) => g.id === item.game);
+              const host = item.players.find((p) => p.userId === item.hostId);
+              const full = item.players.length >= item.maxPlayers;
+              return (
+                <View key={item.id} style={styles.room}>
+                  <Text style={staticStyles.roomEmoji}>{spec?.emoji ?? '🎮'}</Text>
+                  <View style={{ flex: 1 }}>
+                    <View style={staticStyles.roomTitleRow}>
+                      <Text style={styles.roomTitle} numberOfLines={1}>
+                        {host?.name ? `${host.name}'s ` : ''}
+                        {item.title}
+                      </Text>
+                      <VoiceBadge count={item.voiceCount} />
+                    </View>
+                    <Text style={styles.roomSub} numberOfLines={2}>
+                      {item.players.length === 0
+                        ? 'Waiting for players'
+                        : item.players
+                            .map((p) =>
+                              p.userId === user?.id ? `${p.name} (You)` : p.name,
+                            )
+                            .join(' · ')}
+                      {' · '}
+                      {item.players.length}/{item.maxPlayers} joined
+                      {host?.name ? ` · host ${host.name}` : ''}
+                    </Text>
+                  </View>
+                  <Pressable
+                    style={[styles.joinBtn, (full || busy) && staticStyles.dim]}
+                    disabled={full || busy}
+                    onPress={() => confirmSwitch(() => void join(item.id))}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Join ${item.title}`}
+                  >
+                    <Text style={styles.joinText}>{full ? 'Full' : 'Join'}</Text>
+                  </Pressable>
+                </View>
+              );
+            })}
 
             <Text style={styles.section}>Create a game</Text>
             <View style={staticStyles.cards}>
@@ -306,46 +354,6 @@ export function GamesHubScreen() {
             </View>
           </View>
         }
-        renderItem={({ item }) => {
-          const spec = GAME_CATALOG.find((g) => g.id === item.game);
-          const host = item.players.find((p) => p.userId === item.hostId);
-          const full = item.players.length >= item.maxPlayers;
-          return (
-            <View style={styles.room}>
-              <Text style={staticStyles.roomEmoji}>{spec?.emoji ?? '🎮'}</Text>
-              <View style={{ flex: 1 }}>
-                <View style={staticStyles.roomTitleRow}>
-                  <Text style={styles.roomTitle} numberOfLines={1}>
-                    {host?.name ? `${host.name}'s ` : ''}
-                    {item.title}
-                  </Text>
-                  <VoiceBadge count={item.voiceCount} />
-                </View>
-                <Text style={styles.roomSub} numberOfLines={2}>
-                  {item.players.length === 0
-                    ? 'Waiting for players'
-                    : item.players
-                        .map((p) =>
-                          p.userId === user?.id ? `${p.name} (You)` : p.name,
-                        )
-                        .join(' · ')}
-                  {' · '}
-                  {item.players.length}/{item.maxPlayers} joined
-                  {host?.name ? ` · host ${host.name}` : ''}
-                </Text>
-              </View>
-              <Pressable
-                style={[styles.joinBtn, (full || busy) && staticStyles.dim]}
-                disabled={full || busy}
-                onPress={() => confirmSwitch(() => void join(item.id))}
-                accessibilityRole="button"
-                accessibilityLabel={`Join ${item.title}`}
-              >
-                <Text style={styles.joinText}>{full ? 'Full' : 'Join'}</Text>
-              </Pressable>
-            </View>
-          );
-        }}
         ListFooterComponent={
           !games.connected && !loading ? (
             <Text style={styles.offline} onPress={() => emitToast('Reconnecting…')}>

@@ -109,24 +109,7 @@ export function GamesHubPage() {
           </button>
         ) : null}
 
-        <div className="games-cards">
-          {GAME_CATALOG.map((spec) => (
-            <button
-              type="button"
-              key={spec.id}
-              className="games-card"
-              onClick={() => create(spec.id)}
-              disabled={busy}
-            >
-              <span className="games-card-emoji">{spec.emoji}</span>
-              <strong>{spec.title}</strong>
-              <span className="muted">{spec.tagline}</span>
-              <span className="games-pill">{spec.players}</span>
-              <span className="games-card-cta">Create room</span>
-            </button>
-          ))}
-        </div>
-
+        {/* Live + open rooms above the create catalog — matches mobile hub. */}
         {liveToWatch.length > 0 ? (
           <>
             <h2 className="games-section">Live now</h2>
@@ -191,6 +174,25 @@ export function GamesHubPage() {
               </div>
             );
           })}
+        </div>
+
+        <h2 className="games-section">Create a game</h2>
+        <div className="games-cards">
+          {GAME_CATALOG.map((spec) => (
+            <button
+              type="button"
+              key={spec.id}
+              className="games-card"
+              onClick={() => create(spec.id)}
+              disabled={busy}
+            >
+              <span className="games-card-emoji">{spec.emoji}</span>
+              <strong>{spec.title}</strong>
+              <span className="muted">{spec.tagline}</span>
+              <span className="games-pill">{spec.players}</span>
+              <span className="games-card-cta">Create room</span>
+            </button>
+          ))}
         </div>
 
         {!games.connected && !loading ? (

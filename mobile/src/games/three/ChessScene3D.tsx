@@ -36,9 +36,11 @@ export const CHESS_CAMERA = {
 /** One board square, in world units. */
 const SQ = 1;
 
-// Premium ivory white (un-bleached bone) and polished ebony tones.
-const WHITE_PIECE = '#f3ead7';
-const BLACK_PIECE = '#1a1410';
+// Ivory / ebony — pushed for clearcoat + ACES so they pop without looking plastic.
+const WHITE_PIECE = '#f7efdf';
+const BLACK_PIECE = '#14100c';
+/** Soft gold trim on the wooden frame — tournament-set cue. */
+const BRASS = '#c4a35a';
 
 // Highlight accent colours — kept on the same hue family as before so the
 // existing UI legend stays accurate.
@@ -163,20 +165,24 @@ const PieceMesh = React.memo(
     position: [number, number, number];
   }) {
     const color = piece.color === 'w' ? WHITE_PIECE : BLACK_PIECE;
-    // Dark ebony under directional light reads as a black silhouette without
-    // a warm lift; white ivory needs zero emissive so the key light stays crisp.
-    const emissive = piece.color === 'w' ? '#000000' : '#120c08';
-    // Lower roughness + slight metalness gives a clearcoat finish without
-    // requiring an env-map or HDR file — just the directional key light
-    // picks up the highlight and makes the material read as polished stone/bone.
-    const roughness  = piece.color === 'w' ? 0.22 : 0.28;
-    const metalness  = piece.color === 'w' ? 0.06 : 0.09;
+    // Ebony needs a warm emissive lift or it collapses to a flat silhouette;
+    // ivory stays cool so the clearcoat specular stays readable.
+    const emissive = piece.color === 'w' ? '#1a1208' : '#1c140e';
+    const emissiveIntensity = piece.color === 'w' ? 0.04 : 0.18;
+    const roughness = piece.color === 'w' ? 0.28 : 0.34;
+    const metalness = piece.color === 'w' ? 0.08 : 0.12;
+    // Physical + clearcoat = lacquered bone / polished ebony under the key
+    // light — no HDR env map required on mobile.
     const material = (
-      <meshStandardMaterial
+      <meshPhysicalMaterial
         color={color}
         emissive={emissive}
+        emissiveIntensity={emissiveIntensity}
         roughness={roughness}
         metalness={metalness}
+        clearcoat={piece.color === 'w' ? 0.85 : 0.55}
+        clearcoatRoughness={piece.color === 'w' ? 0.12 : 0.28}
+        reflectivity={0.55}
       />
     );
 
@@ -207,6 +213,17 @@ const PieceMesh = React.memo(
 
     return (
       <group ref={groupRef}>
+        {/* Fake contact shadow — always reads even when shadow maps fail or
+            look harsh on mid-range Android GL. */}
+        <mesh position={[0, 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.32, 28]} />
+          <meshBasicMaterial
+            color="#000000"
+            transparent
+            opacity={0.38}
+            depthWrite={false}
+          />
+        </mesh>
         {/* One turned profile per piece — base, stem, collar and finial all
             in a single geometry, the way the real thing is made. */}
         <mesh castShadow receiveShadow>
@@ -401,7 +418,7 @@ const Highlight = React.memo(function Highlight({
   opacity: number;
   variant?: 'ring' | 'dot' | 'tint';
 }) {
-  const y = 0.013; // just above board surface; below piece bases
+  const y = 0.018; // just above inset square tops; below piece bases
   const rot = [-Math.PI / 2, 0, 0] as [number, number, number];
   if (variant === 'dot') {
     return (
@@ -422,8 +439,8 @@ const Highlight = React.memo(function Highlight({
   // 'ring' — innerRadius / outerRadius chosen to leave the piece base visible
   return (
     <mesh position={[position[0], y, position[2]]} rotation={rot}>
-      <ringGeometry args={[SQ * 0.3, SQ * 0.46, 36]} />
-      <meshBasicMaterial color={color} transparent opacity={opacity} />
+      <ringGeometry args={[SQ * 0.28, SQ * 0.47, 40]} />
+      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
     </mesh>
   );
 });
@@ -510,20 +527,12 @@ export function ChessScene3D({
     <>
       <FitChessCamera />
 
-      {/* ── Lighting ──────────────────────────────────────────────────────────
-          Hemisphere gives the natural sky/ground gradient that ambient
-          completely misses — warm top light, cool reflected ground.
-          Key directional casts crisp shadows (2048 map is fine on modern
-          mid-range; shadow rendering is already gated to native-only by
-          GameCanvas). Fill and rim keep the dark pieces readable from all
-          angles without washing out the whites.                           */}
-      <hemisphereLight
-        args={['#ffe8b0', '#1a0e06', 0.85]}
-      />
-      {/* Key light — slightly off-axis so shadows have a direction */}
+      {/* ── Lighting — staged like a product shot of a tournament set ───── */}
+      <hemisphereLight args={['#ffe4b8', '#120a06', 0.55]} />
+      {/* Warm key — drives clearcoat specular + soft PCF shadows */}
       <directionalLight
-        position={[4.5, 10, 6]}
-        intensity={1.45}
+        position={[5.2, 11, 5.5]}
+        intensity={1.65}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -533,74 +542,80 @@ export function ChessScene3D({
         shadow-camera-bottom={-7}
         shadow-camera-near={1}
         shadow-camera-far={26}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.00035}
+        shadow-normalBias={0.03}
       />
-      {/* Fill — cool side light keeps dark-piece silhouettes legible */}
-      <directionalLight position={[-6, 5, -2]} intensity={0.28} />
-      {/* Rim/back — subtle separation halo behind the near rank */}
-      <directionalLight position={[-1.5, 3.5, -9]} intensity={0.22} />
+      {/* Cool fill — keeps ebony readable without washing ivory */}
+      <directionalLight position={[-7, 6, -3]} intensity={0.35} color="#a8c4e8" />
+      {/* Rim — separation halo on the near rank */}
+      <directionalLight position={[-2, 4, -9]} intensity={0.35} color="#ffd9a0" />
+      {/* Soft overhead bounce — tiny specular pops on crowns / crosses */}
+      <pointLight position={[0, 5.5, 0]} intensity={0.45} distance={14} decay={2} color="#fff0d0" />
 
-      {/* ── Table surround ───────────────────────────────────────────────────
-          Dark felt-like surface; slightly warm so it doesn't read as cold
-          grey concrete. A radial-darkening gradient is impractical without
-          a shader, so a large matte plane does the job simply.           */}
+      {/* ── Table felt ───────────────────────────────────────────────────── */}
       <mesh position={[0, -0.27, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[18, 18]} />
-        <meshStandardMaterial color="#161210" roughness={0.96} metalness={0.0} />
+        <planeGeometry args={[20, 20]} />
+        <meshStandardMaterial color="#0c0907" roughness={0.98} metalness={0} />
+      </mesh>
+      {/* Soft vignette ring — darker outer felt so the eye stays on the board */}
+      <mesh position={[0, -0.265, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[6.2, 11.5, 64]} />
+        <meshBasicMaterial color="#000000" transparent opacity={0.45} depthWrite={false} />
       </mesh>
 
-      {/* ── Board frame ──────────────────────────────────────────────────────
-          Solid slab gives the board real thickness.  The position is tweaked
-          so the frame top protrudes ~1 mm above the square planes, creating
-          a subtle raised wooden lip around the inlaid checkered surface —
-          the board reads as a real object, not a flat printed mat.       */}
+      {/* ── Board frame (thick wood slab + raised lip) ───────────────────── */}
       <mesh position={[0, -0.138, 0]} receiveShadow castShadow>
-        <boxGeometry args={[9.1, 0.265, 9.1]} />
+        <boxGeometry args={[9.15, 0.275, 9.15]} />
         <meshStandardMaterial
           color={theme.frame3d}
-          roughness={0.48}
-          metalness={0.06}
+          roughness={0.42}
+          metalness={0.08}
         />
       </mesh>
 
-      {/* Thin bevel/lip ring just inside the frame edge — sits at y ≈ 0,
-          occupying the gap between the outer frame and the checkered area,
-          with a slightly darker shade to separate the two surfaces.      */}
+      {/* Brass inlay strip — thin metallic edge that reads "premium set" */}
       {([-1, 1] as const).flatMap((side) => [
-        // North / South strips
-        <mesh
-          key={`lip-ns-${side}`}
-          position={[0, 0.001, side * 4.275]}
-          receiveShadow
-        >
-          <boxGeometry args={[9.1, 0.006, 0.55]} />
-          <meshStandardMaterial color={theme.frame3d} roughness={0.44} metalness={0.05} />
+        <mesh key={`brass-ns-${side}`} position={[0, 0.008, side * 4.52]} castShadow>
+          <boxGeometry args={[9.05, 0.012, 0.045]} />
+          <meshStandardMaterial color={BRASS} roughness={0.28} metalness={0.75} />
         </mesh>,
-        // East / West strips
-        <mesh
-          key={`lip-ew-${side}`}
-          position={[side * 4.275, 0.001, 0]}
-          receiveShadow
-        >
-          <boxGeometry args={[0.55, 0.006, 8.0]} />
-          <meshStandardMaterial color={theme.frame3d} roughness={0.44} metalness={0.05} />
+        <mesh key={`brass-ew-${side}`} position={[side * 4.52, 0.008, 0]} castShadow>
+          <boxGeometry args={[0.045, 0.012, 8.95]} />
+          <meshStandardMaterial color={BRASS} roughness={0.28} metalness={0.75} />
         </mesh>,
       ])}
+
+      {/* Lip between frame and checkers */}
+      {([-1, 1] as const).flatMap((side) => [
+        <mesh key={`lip-ns-${side}`} position={[0, 0.002, side * 4.275]} receiveShadow>
+          <boxGeometry args={[9.1, 0.008, 0.55]} />
+          <meshStandardMaterial color={theme.frame3d} roughness={0.4} metalness={0.06} />
+        </mesh>,
+        <mesh key={`lip-ew-${side}`} position={[side * 4.275, 0.002, 0]} receiveShadow>
+          <boxGeometry args={[0.55, 0.008, 8.0]} />
+          <meshStandardMaterial color={theme.frame3d} roughness={0.4} metalness={0.06} />
+        </mesh>,
+      ])}
+
+      {/* Dark groove underlay — squares are inset (0.94) so gaps read as
+          carved channels instead of a flat printed mat. */}
+      <mesh position={[0, -0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[8.05, 8.05]} />
+        <meshStandardMaterial color="#0a0705" roughness={0.9} metalness={0} />
+      </mesh>
 
       {squares.map((square) => (
         <mesh
           key={square.key}
-          position={[square.position[0], 0, square.position[2]]}
+          position={[square.position[0], 0.004, square.position[2]]}
           rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
         >
-          <planeGeometry args={[SQ, SQ]} />
+          <planeGeometry args={[SQ * 0.935, SQ * 0.935]} />
           <meshStandardMaterial
             color={square.light ? theme.squareLight3d : theme.squareDark3d}
-            // Light squares slightly more polished (they reflect the key
-            // light); dark squares more matte so the contrast is tonal not
-            // just colour.
-            roughness={square.light ? 0.52 : 0.76}
+            roughness={square.light ? 0.38 : 0.62}
+            metalness={square.light ? 0.04 : 0.02}
           />
         </mesh>
       ))}

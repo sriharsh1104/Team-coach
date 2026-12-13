@@ -1,10 +1,10 @@
-/** Compact game letter badge — mirrors mobile org-chat F/B tags. */
+/** Compact game letter badge for Content Creators. Free Fire → V (afar). */
 
 const META: Record<
   string,
   { letter: string; label: string; tone: string }
 > = {
-  FREE_FIRE: { letter: 'F', label: 'Free Fire', tone: 'ff' },
+  FREE_FIRE: { letter: 'V', label: 'Free Fire', tone: 'ff' },
   BGMI: { letter: 'B', label: 'BGMI', tone: 'bgmi' },
   MOBILE_LEGENDS: { letter: 'M', label: 'Mobile Legends', tone: 'ml' },
   LOL: { letter: 'L', label: 'League of Legends', tone: 'lol' },
@@ -43,6 +43,15 @@ export function GameBadgeRow({ games }: { games: string[] }) {
       {games.map((g) => (
         <GameBadge key={g} game={g} />
       ))}
+    </span>
+  );
+}
+
+/** Gold PRO — roster / esports only. Never for guild-only. */
+export function ProBadge() {
+  return (
+    <span className="pro-badge" title="Esports Pro" aria-label="Esports Pro">
+      PRO
     </span>
   );
 }

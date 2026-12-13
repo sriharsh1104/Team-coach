@@ -23,6 +23,8 @@ export type ContentCreatorRow = {
   avatarUrl: string | null;
   games: string[];
   addedAt: string;
+  /** Roster (esports) seat — PRO. Guild-only = false. */
+  onRoster?: boolean;
   stats: ContentCreatorStats;
 };
 
@@ -40,6 +42,7 @@ export type ContentCreatorProfile = {
   avatarUrl: string | null;
   games: string[];
   addedAt: string;
+  onRoster?: boolean;
   stats: ContentCreatorStats;
   history: LiveSessionHistoryEntry[];
 };

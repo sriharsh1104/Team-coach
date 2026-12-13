@@ -1151,7 +1151,9 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.deep,
+    // Near-black so the 3D clear colour + opaque canvas hide the screen
+    // watermark; avoids the Sacred logo reading as a sticker on the board.
+    backgroundColor: '#0e0b08',
     overflow: 'hidden',
   },
   statusPill: {

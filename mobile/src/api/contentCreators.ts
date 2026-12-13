@@ -28,6 +28,8 @@ export type ContentCreatorRow = {
   /** Esports titles tagged for this creator — empty means all games. */
   games: string[];
   addedAt: string;
+  /** True when they also hold a roster (esports) seat — show PRO. Guild-only = false. */
+  onRoster?: boolean;
   stats: ContentCreatorStats;
 };
 
@@ -47,6 +49,8 @@ export type ContentCreatorProfile = {
   avatarUrl: string | null;
   games: string[];
   addedAt: string;
+  /** Roster seat → PRO badge. Guild-only creators omit this / false. */
+  onRoster?: boolean;
   stats: ContentCreatorStats;
   history: LiveSessionHistoryEntry[];
 };

@@ -34,6 +34,7 @@ import { useBookTabs } from '../../ui/BookTabs';
 import { SegmentedTabs } from '../../ui/SegmentedTabs';
 import { Toast, useToast } from '../../ui/Toast';
 import { useSharedStyles, formatRoleBadge } from '../shared';
+import { ProBadge } from '../../ui/GameBadge';
 import { useAuth } from '../../auth/AuthContext';
 import {
   SOCIAL_PLACEHOLDERS,
@@ -219,9 +220,13 @@ export function ProfileScreen({
             <Text style={styles.avatarHint}>Change photo</Text>
           </SoftPressable>
           <View style={staticStyles.headerText}>
-            <Text style={styles.displayName} numberOfLines={2}>
-              {profile.name}
-            </Text>
+            <View style={staticStyles.nameRow}>
+              <Text style={styles.displayName} numberOfLines={2}>
+                {profile.name}
+              </Text>
+              {/* Roster / esports only — guild-only accounts have no role. */}
+              {profile.role || profile.isOwner ? <ProBadge /> : null}
+            </View>
             {roleBadge ? (
               <View style={staticStyles.rolePill}>
                 <Text style={styles.roleBadge}>{roleBadge}</Text>
@@ -1024,6 +1029,12 @@ const staticStyles = StyleSheet.create({
     minWidth: 0,
     justifyContent: 'center',
     gap: 8,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   avatarBtn: {
     alignItems: 'center',

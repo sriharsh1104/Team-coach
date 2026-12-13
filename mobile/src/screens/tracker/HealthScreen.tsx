@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -28,7 +28,6 @@ import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppIcon, AppIconName } from '../../ui/AppIcon';
-import { FadeIn } from '../../ui/FadeIn';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { emitToast } from '../../ui/toastBus';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
@@ -134,6 +133,9 @@ export function HealthScreen() {
   const [savingGoals, setSavingGoals] = useState(false);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Ref so async refresh / AppState can skip UI thrash without rebinding.
+  const goalModalOpenRef = useRef(false);
+  goalModalOpenRef.current = goalModalOpen;
 
   const isToday = selectedDay === today;
 
@@ -147,6 +149,7 @@ export function HealthScreen() {
 
   const refresh = useCallback(async (day: string) => {
     const viewingToday = day === localDay();
+    const editingGoals = goalModalOpenRef.current;
     let steps: number | null = null;
 
     if (viewingToday) {
@@ -163,7 +166,9 @@ export function HealthScreen() {
       let row: HealthToday;
 
       if (viewingToday && steps != null) {
-        setSyncing(true);
+        // Don't flip "Syncing…" / dim the list while Edit Goals is open —
+        // those state toggles remount the transparent Modal and look like flicker.
+        if (!editingGoals) setSyncing(true);
         const deviceId = await getStepDeviceId();
         // Every phone reports its own today total; backend merges (sum when
         // walks differ, ~max when both phones were in the same pocket).
@@ -172,10 +177,14 @@ export function HealthScreen() {
         row = await getHealthToday(day);
       }
 
-      setData(row);
-      setStepGoalInput(String(row.stepGoal));
-      setWeightInput(row.weightKg != null ? String(row.weightKg) : '');
-      setHeightInput(row.heightCm != null ? String(row.heightCm) : '');
+      // While Edit Goals is open, skip setData too — BodyInsights / progress
+      // bars re-animating behind a transparent Modal reads as screen flicker.
+      if (!goalModalOpenRef.current) {
+        setData(row);
+        setStepGoalInput(String(row.stepGoal));
+        setWeightInput(row.weightKg != null ? String(row.weightKg) : '');
+        setHeightInput(row.heightCm != null ? String(row.heightCm) : '');
+      }
     } catch {
       emitToast('Could not load health data');
     } finally {
@@ -228,6 +237,7 @@ export function HealthScreen() {
       emitToast(
         weightKg != null && heightCm != null ? 'Saved · plan updated' : 'Goal updated',
       );
+      goalModalOpenRef.current = false;
       setGoalModalOpen(false);
       await refresh(selectedDay);
     } catch {
@@ -239,6 +249,9 @@ export function HealthScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      // Modal open: skip — Android focus blips while typing would otherwise
+      // re-fetch, dim the ScrollView (contentBusy), and re-flash the sheet.
+      if (goalModalOpenRef.current) return;
       if (!data) setLoading(true);
       else setListBusy(true);
       void refresh(selectedDay);
@@ -249,7 +262,11 @@ export function HealthScreen() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active' && selectedDay === localDay()) {
+      if (
+        next === 'active' &&
+        selectedDay === localDay() &&
+        !goalModalOpenRef.current
+      ) {
         void refresh(selectedDay);
       }
     });
@@ -316,7 +333,7 @@ export function HealthScreen() {
     <Screen padBottom={false}>
       <ScrollView
         contentContainerStyle={styles.content}
-        style={listBusy ? styles.contentBusy : undefined}
+        style={listBusy && !goalModalOpen ? styles.contentBusy : undefined}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -544,14 +561,20 @@ export function HealthScreen() {
       <Modal
         visible={goalModalOpen}
         transparent
-        animationType="fade"
+        // "fade" re-plays on every parent re-render (sync/ping) → visible flicker.
+        animationType="none"
         statusBarTranslucent
         presentationStyle="overFullScreen"
         onRequestClose={() => setGoalModalOpen(false)}
       >
+        {/*
+          Android `behavior="height"` resizes the whole window on every keyboard
+          frame and fights the transparent Modal — leave it iOS-only.
+        */}
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          enabled={Platform.OS === 'ios'}
         >
           <Pressable
             style={styles.modalDismiss}
@@ -608,26 +631,24 @@ export function HealthScreen() {
                 </View>
               </View>
               {bmiPreview ? (
-                <FadeIn animKey={bmiPreview.category}>
+                <View
+                  style={[
+                    styles.bmiPreview,
+                    { borderColor: categoryTint(bmiPreview.category, colors) },
+                  ]}
+                >
                   <View
                     style={[
-                      styles.bmiPreview,
-                      { borderColor: categoryTint(bmiPreview.category, colors) },
+                      styles.bmiPreviewDot,
+                      {
+                        backgroundColor: categoryTint(bmiPreview.category, colors),
+                      },
                     ]}
-                  >
-                    <View
-                      style={[
-                        styles.bmiPreviewDot,
-                        {
-                          backgroundColor: categoryTint(bmiPreview.category, colors),
-                        },
-                      ]}
-                    />
-                    <Text style={styles.bmiPreviewText}>
-                      BMI {bmiPreview.bmi.toFixed(1)} · {bmiPreview.label}
-                    </Text>
-                  </View>
-                </FadeIn>
+                  />
+                  <Text style={styles.bmiPreviewText}>
+                    BMI {bmiPreview.bmi.toFixed(1)} · {bmiPreview.label}
+                  </Text>
+                </View>
               ) : (
                 <Text style={styles.modalHint}>
                   Add height and weight to see your BMI, daily protein and an

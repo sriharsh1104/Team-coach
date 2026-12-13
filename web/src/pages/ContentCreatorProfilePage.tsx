@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { resolveMediaUrl } from '../api/client';
 import * as ccApi from '../api/contentCreators';
 import type { ContentCreatorProfile } from '../api/contentCreators';
-import { GameBadgeRow } from '../ui/GameBadge';
+import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
 
 function fmtMinutes(mins: number) {
   if (mins < 60) return `${mins}m`;
@@ -94,6 +94,7 @@ export function ContentCreatorProfilePage() {
                 <h2 className="cc-row-name">
                   {profile.name}
                   <GameBadgeRow games={profile.games} />
+                  {profile.onRoster ? <ProBadge /> : null}
                 </h2>
               </div>
             </div>

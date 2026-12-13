@@ -24,6 +24,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AppIcon } from '../ui/AppIcon';
+import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -175,9 +176,13 @@ export function ContentCreatorsScreen({ navigation }: Props) {
               >
                 <ChannelAvatar uri={row.avatarUrl} size={40} fallback={initials(row.name)} previewable={false} />
                 <View style={staticStyles.flex}>
-                  <Text style={styles.rowName} numberOfLines={1}>
-                    {row.name}
-                  </Text>
+                  <View style={staticStyles.nameRow}>
+                    <Text style={styles.rowName} numberOfLines={1}>
+                      {row.name}
+                    </Text>
+                    <GameBadgeRow games={row.games} />
+                    {row.onRoster ? <ProBadge /> : null}
+                  </View>
                   <Text style={styles.rowSub} numberOfLines={1}>
                     {row.games.length ? row.games.map(gameLabel).join(' · ') : 'All games'}
                   </Text>
@@ -464,6 +469,12 @@ const staticStyles = {
   addRow: { paddingHorizontal: 16, paddingBottom: 8 },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 4 },
   flex: { flex: 1, minWidth: 0 },
+  nameRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    flexWrap: 'wrap' as const,
+    gap: 6,
+  },
   statsCol: { alignItems: 'center' as const, minWidth: 44 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' as const },
   memberList: { maxHeight: 280 },

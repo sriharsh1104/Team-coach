@@ -6,7 +6,7 @@ import type { ContentCreatorRow } from '../api/contentCreators';
 import * as orgApi from '../api/org';
 import { GameId } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { GameBadgeRow } from '../ui/GameBadge';
+import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { IconButton } from '../ui/IconButton';
 
 const GAME_FILTERS: Array<{ id: 'all' | GameId; label: string }> = [
@@ -140,6 +140,7 @@ export function ContentCreatorsPage() {
                       <strong className="cc-row-name">
                         {row.name}
                         <GameBadgeRow games={row.games} />
+                        {row.onRoster ? <ProBadge /> : null}
                       </strong>
                       <span className="muted">
                         {stats.totalSessions ?? 0} lives ·{' '}

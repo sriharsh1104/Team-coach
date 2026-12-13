@@ -1,6 +1,7 @@
 import React, { Component, ReactNode } from 'react';
 import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { Canvas, CanvasProps } from '@react-three/fiber/native';
+import * as THREE from 'three';
 
 /**
  * expo-gl needs a real native GL context: not on web, not in Jest. Screens
@@ -78,7 +79,22 @@ export function GameCanvas({
           // this the pieces looked pasted flat onto the board.
           shadows
           // Antialias is expensive on Mali/Adreno mid-range; drop it on Android.
-          gl={{ antialias: Platform.OS === 'ios', powerPreference: 'high-performance' }}
+          gl={{
+            antialias: Platform.OS === 'ios',
+            powerPreference: 'high-performance',
+            // Opaque clear so the screen BrandWatermark cannot bleed through
+            // the GL layer onto the board (looked like a giant logo sticker).
+            alpha: false,
+          }}
+          onCreated={({ gl }) => {
+            // Soft contact edges read premium; hard shadow maps look like a
+            // debug overlay on mid-range phones.
+            gl.shadowMap.enabled = true;
+            gl.shadowMap.type = THREE.PCFSoftShadowMap;
+            gl.toneMapping = THREE.ACESFilmicToneMapping;
+            gl.toneMappingExposure = 1.12;
+            gl.setClearColor('#0e0b08', 1);
+          }}
         >
           {children}
         </Canvas>
@@ -88,5 +104,11 @@ export function GameCanvas({
 }
 
 const styles = StyleSheet.create({
-  wrap: { width: '100%', overflow: 'hidden', borderRadius: 16 },
+  // Opaque wrap doubles as a watermark blocker if GL init lags one frame.
+  wrap: {
+    width: '100%',
+    overflow: 'hidden',
+    borderRadius: 16,
+    backgroundColor: '#0e0b08',
+  },
 });

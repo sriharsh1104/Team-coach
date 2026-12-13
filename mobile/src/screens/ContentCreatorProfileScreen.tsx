@@ -11,6 +11,7 @@ import { MainStackParamList } from '../navigation/types';
 import { ThemeColors } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -121,7 +122,11 @@ export function ContentCreatorProfileScreen({ route }: Props) {
             previewable={false}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.name}>{profile?.name ?? name}</Text>
+            <View style={styles.nameRow}>
+              <Text style={styles.name}>{profile?.name ?? name}</Text>
+              <GameBadgeRow games={games} />
+              {profile?.onRoster ? <ProBadge /> : null}
+            </View>
             <Text style={styles.sub} numberOfLines={1}>
               {games.length
                 ? games.map(gameLabel).join(' · ')
@@ -198,6 +203,13 @@ export function ContentCreatorProfileScreen({ route }: Props) {
 
 function profileStyles(c: ThemeColors) {
   return {
+    nameRow: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      flexWrap: 'wrap' as const,
+      gap: 6,
+      marginBottom: 2,
+    },
     header: {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,

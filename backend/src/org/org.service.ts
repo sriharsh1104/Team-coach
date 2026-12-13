@@ -1143,6 +1143,12 @@ export class OrgService {
       include: { user: { select: { id: true, name: true, avatarUrl: true } } },
       orderBy: { createdAt: 'asc' },
     });
+    // Roster seat (= esports Pro). Guild-only creators stay onRoster: false.
+    const roster = await this.prisma.membership.findMany({
+      where: { orgId, userId: { in: rows.map((r) => r.userId) } },
+      select: { userId: true },
+    });
+    const onRoster = new Set(roster.map((r) => r.userId));
     return Promise.all(
       rows.map(async (row) => {
         const { history: _history, ...stats } = await this.liveStatsFor(row.userId);
@@ -1153,6 +1159,7 @@ export class OrgService {
           avatarUrl: row.user.avatarUrl,
           games: row.games,
           addedAt: row.createdAt.toISOString(),
+          onRoster: onRoster.has(row.userId),
           stats,
         };
       }),
@@ -1167,13 +1174,20 @@ export class OrgService {
       include: { user: { select: { id: true, name: true, avatarUrl: true } } },
     });
     if (!row) throw new NotFoundException('Not a content creator here');
-    const { history, ...stats } = await this.liveStatsFor(targetUserId);
+    const [{ history, ...stats }, rosterSeat] = await Promise.all([
+      this.liveStatsFor(targetUserId),
+      this.prisma.membership.findFirst({
+        where: { orgId, userId: targetUserId },
+        select: { userId: true },
+      }),
+    ]);
     return {
       userId: row.userId,
       name: row.user.name,
       avatarUrl: row.user.avatarUrl,
       games: row.games,
       addedAt: row.createdAt.toISOString(),
+      onRoster: !!rosterSeat,
       stats,
       history,
     };
@@ -1225,6 +1239,7 @@ export class OrgService {
       avatarUrl: row.user.avatarUrl,
       games: row.games,
       addedAt: row.createdAt.toISOString(),
+      onRoster: !!targetRoster,
       stats,
     };
   }
