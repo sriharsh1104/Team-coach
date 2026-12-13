@@ -4,7 +4,6 @@ import { resolveMediaUrl } from '../../api/client';
 import {
   getPublicRoster,
   PublicGuildAchievement,
-  PublicGuildMember,
   PublicRosterPlayer,
 } from '../../api/publicRoster';
 import { GuildLoginTab } from './GuildLoginTab';
@@ -55,19 +54,6 @@ function displayIgn(name: string, inGameName: string | null) {
   return (inGameName?.trim() || name).trim();
 }
 
-function formatGuildRole(role: string) {
-  switch (role) {
-    case 'LEADER':
-      return 'Leader';
-    case 'ACTIVE_LEADER':
-      return 'Active Leader';
-    case 'ELDER':
-      return 'Elder';
-    default:
-      return 'Member';
-  }
-}
-
 function formatRosterRole(p: PublicRosterPlayer) {
   if (p.isOwner) return 'Mentor';
   if (p.role === 'COACH') return 'Coach';
@@ -85,7 +71,6 @@ export function GuildTab() {
   const [orgName, setOrgName] = useState(GUILD_FALLBACK.name);
   const [guildId, setGuildId] = useState(GUILD_FALLBACK.id);
   const [roster, setRoster] = useState<PublicRosterPlayer[]>([]);
-  const [members, setMembers] = useState<PublicGuildMember[]>([]);
   const [achievements, setAchievements] = useState<PublicGuildAchievement[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -97,7 +82,6 @@ export function GuildTab() {
         setOrgName(data.orgName || GUILD_FALLBACK.name);
         setGuildId(data.freeFireGuildId || GUILD_FALLBACK.id);
         setRoster(data.roster ?? data.players ?? []);
-        setMembers(data.members ?? []);
         setAchievements(data.achievements ?? []);
         setLoading(false);
       })
@@ -110,15 +94,8 @@ export function GuildTab() {
     };
   }, []);
 
-  const leadership = members
-    .filter((m) =>
-      ['LEADER', 'ACTIVE_LEADER', 'ELDER'].includes(m.guildRole),
-    )
-    .sort((a, b) => {
-      const rank = (r: string) =>
-        r === 'LEADER' ? 0 : r === 'ACTIVE_LEADER' ? 1 : 2;
-      return rank(a.guildRole) - rank(b.guildRole);
-    });
+  // Esports org owners only — guild community list is hidden on this page.
+  const owners = roster.filter((p) => p.isOwner);
 
   return (
     <section className="landing-section landing-tab-panel guild-section">
@@ -137,26 +114,26 @@ export function GuildTab() {
                 <strong>{guildId}</strong>
               </p>
 
-              <h4>Leadership</h4>
+              <h4>Owner</h4>
               <ul className="guild-people">
-                {loading && leadership.length === 0 ? (
+                {loading && owners.length === 0 ? (
                   <li className="guild-person">
                     <span className="guild-person-main">
                       <span className="guild-person-sub">Loading…</span>
                     </span>
                   </li>
-                ) : leadership.length === 0 ? (
+                ) : owners.length === 0 ? (
                   <li className="guild-person">
                     <span className="guild-person-main">
-                      <span className="guild-person-sub">No leaders listed yet.</span>
+                      <span className="guild-person-sub">No owner listed yet.</span>
                     </span>
                   </li>
                 ) : (
-                  leadership.map((person) => (
+                  owners.map((person) => (
                     <PersonRow
                       key={person.userId}
                       ign={displayIgn(person.name, person.inGameName)}
-                      role={formatGuildRole(person.guildRole)}
+                      role="Owner"
                       avatarUrl={person.avatarUrl}
                     />
                   ))
@@ -167,42 +144,9 @@ export function GuildTab() {
 
           <article className="guild-panel">
             <div className="guild-panel-head">
-              <h4>Achievements</h4>
-              <p>Grand finals and circuit highlights from the Sacred shelf.</p>
-            </div>
-            <ul className="guild-people guild-achieve-list">
-              {achievements.length === 0 ? (
-                <li className="guild-person">
-                  <span className="guild-person-main">
-                    <span className="guild-person-sub">
-                      {loading ? 'Loading…' : 'Achievements will show here.'}
-                    </span>
-                  </span>
-                </li>
-              ) : (
-                achievements.map((item) => (
-                  <li key={item.id} className="guild-person guild-achieve-row">
-                    <span className="guild-person-avatar" aria-hidden="true">
-                      ★
-                    </span>
-                    <span className="guild-person-main">
-                      <span className="guild-person-ign">{item.name}</span>
-                      <span className="guild-person-sub">
-                        {formatAchievementDate(item.playedAt)}
-                      </span>
-                    </span>
-                    <span className="guild-person-role">{item.standing}</span>
-                  </li>
-                ))
-              )}
-            </ul>
-          </article>
-
-          <article className="guild-panel">
-            <div className="guild-panel-head">
-              <h4>Player roster</h4>
+              <h4>Esports roster</h4>
               <p>
-                Live Sacred esports seats — full view on{' '}
+                Sacred esports seats — full view on{' '}
                 <Link to={TAB_PATHS.players}>Roster</Link>.
               </p>
             </div>
@@ -230,43 +174,40 @@ export function GuildTab() {
               )}
             </ul>
           </article>
-
-          <article className="guild-panel">
-            <div className="guild-panel-head">
-              <h4>Guild members</h4>
-              <p>Everyone in the Sacred guild community.</p>
-            </div>
-            <ul className="guild-people">
-              {members.length === 0 ? (
-                <li className="guild-person">
-                  <span className="guild-person-main">
-                    <span className="guild-person-sub">
-                      {loading ? 'Loading members…' : 'No guild members yet.'}
-                    </span>
-                  </span>
-                </li>
-              ) : (
-                members.map((member) => (
-                  <PersonRow
-                    key={member.userId}
-                    ign={displayIgn(member.name, member.inGameName)}
-                    role={formatGuildRole(member.guildRole)}
-                    sub={[
-                      member.onRoster ? 'On roster' : null,
-                      (member.inGameRoles ?? []).map(formatInGameRole).join(' · ') ||
-                        null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    avatarUrl={member.avatarUrl}
-                  />
-                ))
-              )}
-            </ul>
-          </article>
         </div>
 
-        <GuildLoginTab />
+        <div className="guild-side-col">
+          <article className="guild-panel guild-achieve-panel">
+            <div className="guild-panel-head">
+              <h4>Achievements</h4>
+              <p>Grand finals and circuit highlights from the Sacred shelf.</p>
+            </div>
+            {loading && achievements.length === 0 ? (
+              <p className="guild-person-sub">Loading…</p>
+            ) : achievements.length === 0 ? (
+              <div className="guild-achieve-blank" aria-hidden="true" />
+            ) : (
+              <ul className="guild-people guild-achieve-list">
+                {achievements.map((item) => (
+                  <li key={item.id} className="guild-person guild-achieve-row">
+                    <span className="guild-person-avatar" aria-hidden="true">
+                      ★
+                    </span>
+                    <span className="guild-person-main">
+                      <span className="guild-person-ign">{item.name}</span>
+                      <span className="guild-person-sub">
+                        {formatAchievementDate(item.playedAt)}
+                      </span>
+                    </span>
+                    <span className="guild-person-role">{item.standing}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+
+          <GuildLoginTab />
+        </div>
       </div>
     </section>
   );

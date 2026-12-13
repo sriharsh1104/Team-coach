@@ -63,7 +63,7 @@ export function HomeHeroTab() {
           <DownloadCta label="Download Android APK" href={APK_URL} />
         </div>
       </div>
-      <aside className="landing-home-auth" aria-label="Sign in or sign up">
+      <aside className="landing-home-auth" aria-label="Sign in">
         <GuildLoginTab />
       </aside>
     </section>

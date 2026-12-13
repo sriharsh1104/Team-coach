@@ -33,8 +33,8 @@ export function VerifyEmailPage() {
           <img src="/sacred-logo-512.png" alt="" />
         </div>
         <div className="auth-card">
-          <p className="auth-sub">No verification session. Start from signup.</p>
-          <Link to="/signin">Back to signup</Link>
+          <p className="auth-sub">No verification session. Start from sign-in.</p>
+          <Link to="/signin">Back to sign in</Link>
         </div>
       </div>
     );

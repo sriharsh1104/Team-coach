@@ -1,6 +1,6 @@
 export function TournamentsTab() {
   return (
-    <section className="landing-section landing-tab-panel">
+    <section className="landing-section landing-tab-panel tour-section">
       <div className="tour-grid">
         <article className="tour-item">
           <h3>Org roster</h3>

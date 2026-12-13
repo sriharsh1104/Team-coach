@@ -6,11 +6,6 @@ import { useAuth } from '../../auth/AuthContext';
 import { extractInviteToken, savePendingInvite } from '../../auth/invitePending';
 import { postAuthPath } from '../../auth/postAuthPath';
 import { SesLoader } from '../../ui/SesLoader';
-import {
-  isStrongPassword,
-  PASSWORD_RULES_ERROR,
-  PASSWORD_RULES_HINT,
-} from '../../auth/passwordRules';
 
 const GUILD_HOME = '/guild';
 
@@ -20,17 +15,12 @@ function errorMessage(err: unknown, fallback: string) {
   return Array.isArray(msg) ? msg.join(', ') : msg?.toString() || fallback;
 }
 
+/** Public sign-in card — login only (no signup). Used on Home + Guild tabs. */
 export function GuildLoginTab() {
-  const { login, signup, loginWithGoogle, user, org } = useAuth();
+  const { login, loginWithGoogle, user, org } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  // An invite link (/join/:token with no session) redirects here with
-  // ?invite=... — land straight on the signup form instead of login.
-  const [mode, setMode] = useState<'login' | 'signup'>(
-    searchParams.get('invite') ? 'signup' : 'login',
-  );
-  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +31,7 @@ export function GuildLoginTab() {
   );
 
   useEffect(() => {
+    // Invite deep-links still stash the token so join runs after sign-in.
     const invite = extractInviteToken(searchParams.get('invite') || '');
     const ref = searchParams.get('ref')?.trim() || undefined;
     const seat =
@@ -66,36 +57,11 @@ export function GuildLoginTab() {
     );
   }
 
-  function switchMode(next: 'login' | 'signup') {
-    setMode(next);
-    setError(null);
-  }
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (mode === 'signup' && !isStrongPassword(password)) {
-      setError(PASSWORD_RULES_ERROR);
-      return;
-    }
     setBusy(true);
     try {
-      if (mode === 'signup') {
-        const challenge = await signup(email.trim(), password, name.trim());
-        if ('requiresEmailVerification' in challenge) {
-          navigate('/verify-email', {
-            state: {
-              challengeToken: challenge.challengeToken,
-              email,
-              next: GUILD_HOME,
-            },
-          });
-          return;
-        }
-        navigate(postAuthPath(challenge.user, challenge.org));
-        return;
-      }
-
       const challenge = await login(email.trim(), password);
       if ('requiresEmailVerification' in challenge) {
         navigate('/verify-email', {
@@ -115,9 +81,7 @@ export function GuildLoginTab() {
       }
       navigate(postAuthPath(challenge.user, challenge.org));
     } catch (err: unknown) {
-      setError(
-        errorMessage(err, mode === 'signup' ? 'Signup failed' : 'Login failed'),
-      );
+      setError(errorMessage(err, 'Login failed'));
     } finally {
       setBusy(false);
     }
@@ -142,73 +106,16 @@ export function GuildLoginTab() {
     }
   }
 
-  const signingUp = mode === 'signup';
-
   return (
     <div className="guild-login-card">
-      <div className="auth-mode" role="tablist" aria-label="Account">
-        <span
-          className={`auth-mode-pill${signingUp ? ' signup' : ''}`}
-          aria-hidden="true"
-        />
-        <button
-          type="button"
-          role="tab"
-          id="auth-tab-login"
-          aria-selected={!signingUp}
-          aria-controls="auth-panel"
-          className={signingUp ? '' : 'active'}
-          onClick={() => switchMode('login')}
-        >
-          Log in
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="auth-tab-signup"
-          aria-selected={signingUp}
-          aria-controls="auth-panel"
-          className={signingUp ? 'active' : ''}
-          onClick={() => switchMode('signup')}
-        >
-          Sign up
-        </button>
-      </div>
-
-      <div
-        key={mode}
-        id="auth-panel"
-        role="tabpanel"
-        aria-labelledby={signingUp ? 'auth-tab-signup' : 'auth-tab-login'}
-        className="auth-mode-copy"
-      >
-        <h2>{signingUp ? 'Create your account' : 'Welcome back'}</h2>
+      <div className="auth-mode-copy">
+        <h2>Welcome back</h2>
         <p className="landing-section-lead">
-          {signingUp
-            ? 'Then join a guild with its org code, or start a new org.'
-            : 'Sign in to your guild. This does not add you to the esports roster.'}
+          Sign in to your guild. This does not add you to the esports roster.
         </p>
       </div>
 
       <form className="team-login-form" onSubmit={onSubmit}>
-        <div
-          className={`auth-extra${signingUp ? ' open' : ''}`}
-          aria-hidden={!signingUp}
-        >
-          <div className="auth-extra-inner">
-            <div className="field">
-              <label htmlFor="guild-name">Name</label>
-              <input
-                id="guild-name"
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required={signingUp}
-                tabIndex={signingUp ? 0 : -1}
-              />
-            </div>
-          </div>
-        </div>
         <div className="field">
           <label htmlFor="guild-email">Email</label>
           <input
@@ -223,30 +130,20 @@ export function GuildLoginTab() {
         <PasswordField
           id="guild-password"
           label="Password"
-          autoComplete={signingUp ? 'new-password' : 'current-password'}
+          autoComplete="current-password"
           value={password}
           onChange={setPassword}
           required
         />
-        <div
-          className={`auth-extra${signingUp ? ' open' : ''}`}
-          aria-hidden={!signingUp}
-        >
-          <div className="auth-extra-inner">
-            <p className="team-password-hint">{PASSWORD_RULES_HINT}</p>
-          </div>
-        </div>
-        {!signingUp ? (
-          <p className="auth-footer team-login-forgot">
-            <Link to="/forgot-password">Forgot password?</Link>
-          </p>
-        ) : null}
-        {!signingUp && resetSuccess ? (
+        <p className="auth-footer team-login-forgot">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
+        {resetSuccess ? (
           <p className="muted">Password reset — sign in with your new password.</p>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
         <button className="landing-cta" type="submit" disabled={busy}>
-          {signingUp ? 'Create account' : 'Sign in'}
+          Sign in
         </button>
 
         <p className="team-auth-or">or</p>
@@ -256,9 +153,7 @@ export function GuildLoginTab() {
           onError={setError}
         />
       </form>
-      {busy ? (
-        <SesLoader label={signingUp ? 'Creating account' : 'Signing in'} />
-      ) : null}
+      {busy ? <SesLoader label="Signing in" /> : null}
     </div>
   );
 }

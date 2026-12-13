@@ -80,8 +80,8 @@ export function InviteJoinPage() {
     if (isLoading) return;
 
     if (!user) {
-      // Signup lives on the home page's Guild tab now (route: /signin), not
-      // a standalone /signup page — ?invite=... there flips it to signup mode.
+      // Public web is login-only; invite token is stashed so join runs after
+      // sign-in. New accounts use the mobile app.
       const qs = new URLSearchParams({ invite: token });
       if (invitedByUserId) qs.set('ref', invitedByUserId);
       if (seat === 'roster') qs.set('seat', 'roster');

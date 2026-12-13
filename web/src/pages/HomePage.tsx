@@ -27,7 +27,7 @@ function TabView({ id }: { id: HomeTabId }) {
 }
 
 // The installed desktop app (Tauri) is for members, not marketing: it opens
-// straight on the sign-in / sign-up section and skips the landing tabs.
+// straight on the sign-in section and skips the landing tabs.
 function DesktopHome() {
   const location = useLocation();
   if (location.pathname !== TAB_PATHS.guild) {

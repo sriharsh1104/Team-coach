@@ -53,7 +53,7 @@ import {
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isLoading, user } = useAuth();
   if (isLoading) return <SesLoader label="Loading" fullscreen />;
-  // Login/signup live on the home page's Guild tab now — no standalone
+  // Login lives on Home + Guild tabs — no standalone
   // /login page to send people to.
   if (!user) return <Navigate to="/signin" replace />;
   return children;
