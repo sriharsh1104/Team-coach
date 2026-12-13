@@ -586,6 +586,7 @@ export class ChatService {
       mentionables: rosterMentionables,
       rosterMentionables,
       guildMentionables,
+      creatorUserIds: [...(await this.loadCreatorIds(orgId))],
       totalUnread:
         groupUnread +
         guildUnread +
@@ -707,7 +708,10 @@ export class ChatService {
     // one batched lookup for every distinct sender in this page, rather than
     // storing role on the message (which would go stale on a promotion).
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const [roleByUserId, creatorIds] = await Promise.all([
+      this.loadRoles(orgId, senderIds),
+      this.loadCreatorIds(orgId, senderIds),
+    ]);
     const gameByUserId =
       channelKey === ORGANIZATION_CHANNEL
         ? await this.loadSenderGames(orgId, senderIds)
@@ -770,6 +774,7 @@ export class ChatService {
               : undefined,
             reactionsByMessage.get(m.id),
             gameByUserId?.get(m.senderId) ?? null,
+            creatorIds.has(m.senderId),
           ),
           starred: starSet.has(m.id),
           pinned: pinSet.has(m.id),
@@ -800,7 +805,10 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const [roleByUserId, creatorIds] = await Promise.all([
+      this.loadRoles(orgId, senderIds),
+      this.loadCreatorIds(orgId, senderIds),
+    ]);
     const nickByTarget = await this.loadNicknames(userId, orgId);
     return this.rescopeForViewer(
       messages.map((m) =>
@@ -808,6 +816,10 @@ export class ChatService {
           m,
           this.applyNickname(m.sender.name, m.senderId, nickByTarget),
           roleByUserId.get(m.senderId),
+          undefined,
+          undefined,
+          undefined,
+          creatorIds.has(m.senderId),
         ),
       ),
       userId,
@@ -851,7 +863,10 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const [roleByUserId, creatorIds] = await Promise.all([
+      this.loadRoles(orgId, senderIds),
+      this.loadCreatorIds(orgId, senderIds),
+    ]);
     const nickByTarget = await this.loadNicknames(userId, orgId);
     return this.rescopeForViewer(
       messages.map((m) =>
@@ -859,6 +874,10 @@ export class ChatService {
           m,
           this.applyNickname(m.sender.name, m.senderId, nickByTarget),
           roleByUserId.get(m.senderId),
+          undefined,
+          undefined,
+          undefined,
+          creatorIds.has(m.senderId),
         ),
       ),
       userId,
@@ -885,10 +904,21 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const [roleByUserId, creatorIds] = await Promise.all([
+      this.loadRoles(orgId, senderIds),
+      this.loadCreatorIds(orgId, senderIds),
+    ]);
     return this.rescopeForViewer(
       messages.map((m) =>
-        this.toResponse(m, m.sender.name, roleByUserId.get(m.senderId)),
+        this.toResponse(
+          m,
+          m.sender.name,
+          roleByUserId.get(m.senderId),
+          undefined,
+          undefined,
+          undefined,
+          creatorIds.has(m.senderId),
+        ),
       ),
       userId,
     );
@@ -1017,6 +1047,9 @@ export class ChatService {
     const replyPreview = replyToId
       ? await this.loadReplyPreviews([replyToId]).then((m) => m.get(replyToId!))
       : undefined;
+    const senderIsCreator = (
+      await this.loadCreatorIds(orgId, [userId])
+    ).has(userId);
     const response = this.toResponse(
       message,
       senderName,
@@ -1024,6 +1057,7 @@ export class ChatService {
       replyPreview,
       undefined,
       senderGame,
+      senderIsCreator,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -1206,11 +1240,17 @@ export class ChatService {
           m.get(updated.replyToId!),
         )
       : undefined;
+    const senderIsCreator = (
+      await this.loadCreatorIds(orgId, [userId])
+    ).has(userId);
     const response = this.toResponse(
       updated,
       updated.sender.name,
       senderMembership ?? undefined,
       replyPreview,
+      undefined,
+      undefined,
+      senderIsCreator,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -1336,13 +1376,20 @@ export class ChatService {
       orderBy: { pinnedAt: 'desc' },
     });
     const senderIds = [...new Set(pins.map((p) => p.message.senderId))];
-    const roleByUserId = await this.loadRoles(orgId, senderIds);
+    const [roleByUserId, creatorIds] = await Promise.all([
+      this.loadRoles(orgId, senderIds),
+      this.loadCreatorIds(orgId, senderIds),
+    ]);
     return this.rescopeForViewer(
       pins.map((p) => ({
         ...this.toResponse(
           p.message,
           p.message.sender.name,
           roleByUserId.get(p.message.senderId),
+          undefined,
+          undefined,
+          undefined,
+          creatorIds.has(p.message.senderId),
         ),
         pinned: true,
         pinnedAt: p.pinnedAt,
@@ -2241,6 +2288,18 @@ export class ChatService {
 
   // Batched role/isOwner lookup for a page of messages — keyed by userId so
   // listMessages can resolve every sender's current standing in one query.
+  private async loadCreatorIds(orgId: string, userIds?: string[]) {
+    if (userIds && userIds.length === 0) return new Set<string>();
+    const rows = await this.prisma.contentCreator.findMany({
+      where: {
+        orgId,
+        ...(userIds ? { userId: { in: userIds } } : {}),
+      },
+      select: { userId: true },
+    });
+    return new Set(rows.map((row) => row.userId));
+  }
+
   private async loadRoles(orgId: string, userIds: string[]) {
     const memberships = await this.prisma.membership.findMany({
       where: { orgId, userId: { in: userIds } },
@@ -2419,6 +2478,7 @@ export class ChatService {
     },
     reactions?: ReactionSummary[],
     senderGame?: string | null,
+    senderIsCreator = false,
   ) {
     const deleted = !!message.deletedAt;
     return {
@@ -2430,6 +2490,7 @@ export class ChatService {
       // to read a role from) — the name still shows, just no role badge.
       senderRole: senderMembership?.role ?? null,
       senderIsOwner: senderMembership?.isOwner ?? false,
+      senderIsCreator,
       /** FREE_FIRE | BGMI | … — Organization Chat uses this for F / B tags. */
       senderGame: senderGame ?? null,
       text: deleted ? null : message.text,
@@ -2523,12 +2584,23 @@ export class ChatService {
       this.logger.warn(`Poll push failed: ${(err as Error).message}`),
     );
 
-    const senderMembership = await this.prisma.membership.findFirst({
-      where: { userId, orgId },
-    });
+    const [senderMembership, creatorIds] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId, orgId },
+      }),
+      this.loadCreatorIds(orgId, [userId]),
+    ]);
     const polls = await this.loadPolls([message.id], userId);
     const response = {
-      ...this.toResponse(message, senderName, senderMembership ?? undefined),
+      ...this.toResponse(
+        message,
+        senderName,
+        senderMembership ?? undefined,
+        undefined,
+        undefined,
+        undefined,
+        creatorIds.has(userId),
+      ),
       poll: polls.get(message.id) ?? null,
     };
 

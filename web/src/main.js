@@ -1,0 +1,15 @@
+import { jsx as _jsx } from "react/jsx-runtime";
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import { DateTimeFormatProvider } from './datetime/DateTimeFormatContext';
+import { ThemeProvider } from './theme/ThemeContext';
+import App from './App';
+import '@fontsource/outfit/latin-400.css';
+import '@fontsource/outfit/latin-500.css';
+import '@fontsource/outfit/latin-600.css';
+import '@fontsource/outfit/latin-700.css';
+import '@fontsource/outfit/latin-800.css';
+import './styles.css';
+createRoot(document.getElementById('root')).render(_jsx(StrictMode, { children: _jsx(BrowserRouter, { children: _jsx(ThemeProvider, { children: _jsx(DateTimeFormatProvider, { children: _jsx(AuthProvider, { children: _jsx(App, {}) }) }) }) }) }));

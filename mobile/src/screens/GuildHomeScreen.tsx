@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import { StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { GuildDetail } from '../api/types';
@@ -9,8 +8,8 @@ import { useAuth } from '../auth/AuthContext';
 import { MainStackParamList } from '../navigation/types';
 import { Screen } from '../brand/Screen';
 import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
-import { SoftPressable } from '../ui/SoftPressable';
 import { AppShellHeader } from '../ui/AppShellHeader';
+import { HeaderCopyChip } from '../ui/HeaderOrgInfo';
 import { Toast, useToast } from '../ui/Toast';
 import { goToSection } from '../navigation/goToSection';
 import {
@@ -25,7 +24,6 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { HomeSwipeTabs } from './HomeSwipeTabs';
-import { useTheme } from '../theme/ThemeContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'GuildHome'>;
 
@@ -35,7 +33,6 @@ type Props = NativeStackScreenProps<MainStackParamList, 'GuildHome'>;
  */
 export function GuildHomeScreen({ navigation }: Props) {
   const { guild, user } = useAuth();
-  const { colors: theme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [detail, setDetail] = useState<GuildDetail | null>(null);
   const { message: toastMessage, showToast } = useToast();
@@ -57,18 +54,6 @@ export function GuildHomeScreen({ navigation }: Props) {
     void loadDetail();
     return navigation.addListener('focus', () => void loadDetail());
   }, [navigation, loadDetail]);
-
-  const copyGuildCode = async () => {
-    if (!detail?.orgCode) return;
-    await Clipboard.setStringAsync(detail.orgCode);
-    showToast(`${guildLabel} code copied`);
-  };
-
-  const copyGuildUid = async () => {
-    if (!detail?.freeFireGuildId) return;
-    await Clipboard.setStringAsync(detail.freeFireGuildId);
-    showToast('Guild UID copied');
-  };
 
   const unreadAnnouncements = useUnreadAnnouncements(menuOpen, 'GuildHome');
 
@@ -143,35 +128,18 @@ export function GuildHomeScreen({ navigation }: Props) {
             <View style={styles.subtitleRow}>
               {/* Plain members get no code from the API (leadership only). */}
               {detail.orgCode ? (
-                <SoftPressable
-                  onPress={() => void copyGuildCode()}
-                  accessibilityRole="button"
+                <HeaderCopyChip
+                  label={`${guildLabel} Code: ${detail.orgCode}`}
+                  value={detail.orgCode}
                   accessibilityLabel={`Copy ${guildLabel} Code`}
-                  hitSlop={8}
-                  pressScale={0.97}
-                  style={styles.guildCodeChip}
-                >
-                  <Text style={[styles.guildCode, { color: theme.link }]}>
-                    {guildLabel} Code: {detail.orgCode}
-                  </Text>
-                </SoftPressable>
+                />
               ) : null}
               {detail.freeFireGuildId ? (
-                <SoftPressable
-                  onPress={() => void copyGuildUid()}
-                  accessibilityRole="button"
+                <HeaderCopyChip
+                  label={`· UID ${detail.freeFireGuildId}`}
+                  value={detail.freeFireGuildId}
                   accessibilityLabel="Copy Guild UID"
-                  hitSlop={8}
-                  pressScale={0.97}
-                  style={styles.guildCodeChip}
-                >
-                  <Text
-                    style={[styles.guildCode, { color: theme.link }]}
-                    numberOfLines={1}
-                  >
-                    · UID {detail.freeFireGuildId}
-                  </Text>
-                </SoftPressable>
+                />
               ) : null}
             </View>
           ) : (
@@ -215,13 +183,5 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 6,
   },
-  guildCodeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  guildCode: { fontSize: 11, fontWeight: '700' },
-  subtitle: { fontSize: 11 },
   chat: { flex: 1, minWidth: 0 },
 });

@@ -55,6 +55,7 @@ import { BookStage, useBookTabs } from '../ui/BookTabs';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { SesLoader } from '../ui/SesLoader';
 import { IconButton } from '../ui/IconButton';
+import { CreatorBadge, ProBadge } from '../ui/GameBadge';
 
 type ProfileTab = 'user' | 'game' | 'devices' | 'social';
 
@@ -390,7 +391,11 @@ export function ProfilePage() {
     <>
       <div className="topbar">
         <div>
-          <h1>{onboarding ? 'Complete your profile' : profile.name}</h1>
+          <h1 className="name-with-badge">
+            {!onboarding && profile.isContentCreator ? <CreatorBadge /> : null}
+            {!onboarding && (profile.role || profile.isOwner) ? <ProBadge /> : null}
+            <span>{onboarding ? 'Complete your profile' : profile.name}</span>
+          </h1>
           <p>
             {onboarding
               ? 'In-game name and UID are required before you continue. Finish within 5 minutes, or this signup will be cleared.'

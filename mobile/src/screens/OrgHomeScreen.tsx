@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Text, View, StyleSheet } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import { View, StyleSheet } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { useAuth } from '../auth/AuthContext';
@@ -11,10 +10,8 @@ import { MainStackParamList } from '../navigation/types';
 import { useOrgRealtimeOptional } from '../realtime/OrgRealtimeProvider';
 import { Screen } from '../brand/Screen';
 import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
-import { SoftPressable } from '../ui/SoftPressable';
-import { AppIcon } from '../ui/AppIcon';
 import { AppShellHeader } from '../ui/AppShellHeader';
-import { updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
+import { HeaderCopyChip, updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
 import { emitToast } from '../ui/toastBus';
 import { goToSection } from '../navigation/goToSection';
 import {
@@ -29,31 +26,17 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { HomeSwipeTabs } from './HomeSwipeTabs';
-import { useTheme } from '../theme/ThemeContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'OrgHome'>;
 
 export function OrgHomeScreen({ navigation }: Props) {
   const { org, user } = useAuth();
-  const { colors: theme } = useTheme();
   const [detail, setDetail] = useState<OrgDetail | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const realtime = useOrgRealtimeOptional();
   const isOwner = !!org?.isOwner;
   const { exitModalVisible, confirmExit, cancelExit } = useBlockExitOnRoot(navigation);
   const { startRecording } = useRecording();
-
-  const copyOrgCode = async () => {
-    if (!detail?.orgCode) return;
-    await Clipboard.setStringAsync(detail.orgCode);
-    emitToast('Org code copied', 1500);
-  };
-
-  const copyGuildUid = async () => {
-    if (!detail?.freeFireGuildId) return;
-    await Clipboard.setStringAsync(detail.freeFireGuildId);
-    emitToast('Guild UID copied', 1500);
-  };
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     try {
@@ -261,50 +244,28 @@ export function OrgHomeScreen({ navigation }: Props) {
         subtitle={
           detail?.orgCode ? (
             <View style={styles.subtitleRow}>
-              <SoftPressable
-                onPress={() => void copyOrgCode()}
-                accessibilityRole="button"
+              <HeaderCopyChip
+                label={`Org Code: ${detail.orgCode}`}
+                value={detail.orgCode}
                 accessibilityLabel="Copy Org Code"
-                hitSlop={8}
-                pressScale={0.97}
-                style={styles.orgCodeChip}
-              >
-                <AppIcon name="copy-outline" size={12} color={theme.link} />
-                <Text style={[styles.orgCode, { color: theme.link }]}>
-                  Org Code: {detail.orgCode}
-                </Text>
-              </SoftPressable>
+                fontSize={12}
+              />
               {detail.freeFireGuildId ? (
-                <SoftPressable
-                  onPress={() => void copyGuildUid()}
-                  accessibilityRole="button"
+                <HeaderCopyChip
+                  label={`· UID ${detail.freeFireGuildId}`}
+                  value={detail.freeFireGuildId}
                   accessibilityLabel="Copy Guild UID"
-                  hitSlop={8}
-                  pressScale={0.97}
-                  style={styles.orgCodeChip}
-                >
-                  <Text
-                    style={[styles.orgCode, { color: theme.link }]}
-                    numberOfLines={1}
-                  >
-                    · UID {detail.freeFireGuildId}
-                  </Text>
-                </SoftPressable>
+                  fontSize={12}
+                />
               ) : null}
             </View>
           ) : detail?.freeFireGuildId ? (
-            <SoftPressable
-              onPress={() => void copyGuildUid()}
-              accessibilityRole="button"
+            <HeaderCopyChip
+              label={`Guild UID: ${detail.freeFireGuildId}`}
+              value={detail.freeFireGuildId}
               accessibilityLabel="Copy Guild UID"
-              hitSlop={8}
-              pressScale={0.97}
-              style={styles.orgCodeChip}
-            >
-              <Text style={[styles.orgCode, { color: theme.link }]}>
-                Guild UID: {detail.freeFireGuildId}
-              </Text>
-            </SoftPressable>
+              fontSize={12}
+            />
           ) : undefined
         }
       />
@@ -342,17 +303,5 @@ const styles = StyleSheet.create({
     gap: 6,
     minWidth: 0,
   },
-  orgCodeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  orgCode: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  subtitle: { fontSize: 12 },
   chat: { flex: 1 },
 });

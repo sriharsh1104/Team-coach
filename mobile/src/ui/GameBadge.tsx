@@ -59,11 +59,11 @@ export function GameBadgeRow({ games }: { games: string[] }) {
 }
 
 /** Hexagon V — content creator mark (transparent PNG). */
-export function CreatorBadge() {
+export function CreatorBadge({ size = BADGE_SIZE }: { size?: number }) {
   return (
     <Image
       source={V_BADGE}
-      style={styles.imgBadge}
+      style={[styles.imgBadge, { width: size, height: size }]}
       accessibilityLabel="Content Creator"
       accessibilityRole="image"
     />
@@ -71,11 +71,11 @@ export function CreatorBadge() {
 }
 
 /** Crown PRO — roster / esports seat only. Never for guild-only members. */
-export function ProBadge() {
+export function ProBadge({ size = BADGE_SIZE }: { size?: number }) {
   return (
     <Image
       source={PRO_BADGE}
-      style={styles.imgBadge}
+      style={[styles.imgBadge, { width: size, height: size }]}
       accessibilityLabel="Esports Pro"
       accessibilityRole="image"
     />

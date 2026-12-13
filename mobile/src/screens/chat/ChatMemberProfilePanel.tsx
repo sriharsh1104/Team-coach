@@ -22,6 +22,7 @@ import {
 } from '../../lib/openSocialUrl';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
+import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
 
 const SOCIAL_LINKS: Array<{
   key: keyof Profile;
@@ -91,7 +92,19 @@ export function ChatMemberProfilePanel({
 
   return (
     <View style={styles.root}>
-      <ChatFlowHeader title={displayName} onBack={onBack} />
+      <ChatFlowHeader
+        title={displayName}
+        onBack={onBack}
+        titleAdornment={
+          profile &&
+          (profile.isContentCreator || profile.role || profile.isOwner) ? (
+            <View style={staticStyles.nameLine}>
+              {profile.isContentCreator ? <CreatorBadge size={18} /> : null}
+              {profile.role || profile.isOwner ? <ProBadge size={18} /> : null}
+            </View>
+          ) : null
+        }
+      />
 
       {isLoading ? (
         <SkeletonList
@@ -116,9 +129,13 @@ export function ChatMemberProfilePanel({
               previewable={!!profile.avatarUrl}
             />
             <View style={staticStyles.headerText}>
-              <Text style={styles.name} numberOfLines={2}>
-                {displayName}
-              </Text>
+              <View style={staticStyles.nameLine}>
+                {profile.isContentCreator ? <CreatorBadge /> : null}
+                {profile.role || profile.isOwner ? <ProBadge /> : null}
+                <Text style={styles.name} numberOfLines={2}>
+                  {displayName}
+                </Text>
+              </View>
               {roleBadge ? <Text style={styles.badge}>{roleBadge}</Text> : null}
               {headerRole ? (
                 <Text style={styles.inGameRole}>{headerRole}</Text>
@@ -211,6 +228,12 @@ const staticStyles = StyleSheet.create({
     minWidth: 0,
     justifyContent: 'center',
     gap: 4,
+  },
+  nameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
   },
   linkRow: {
     flexDirection: 'row',

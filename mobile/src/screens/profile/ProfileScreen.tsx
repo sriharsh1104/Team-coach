@@ -34,7 +34,7 @@ import { useBookTabs } from '../../ui/BookTabs';
 import { SegmentedTabs } from '../../ui/SegmentedTabs';
 import { Toast, useToast } from '../../ui/Toast';
 import { useSharedStyles, formatRoleBadge } from '../shared';
-import { ProBadge } from '../../ui/GameBadge';
+import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
 import { useAuth } from '../../auth/AuthContext';
 import {
   SOCIAL_PLACEHOLDERS,
@@ -221,11 +221,12 @@ export function ProfileScreen({
           </SoftPressable>
           <View style={staticStyles.headerText}>
             <View style={staticStyles.nameRow}>
+              {/* Roster / esports only — guild-only accounts have no role. */}
+              {profile.isContentCreator ? <CreatorBadge /> : null}
+              {profile.role || profile.isOwner ? <ProBadge /> : null}
               <Text style={styles.displayName} numberOfLines={2}>
                 {profile.name}
               </Text>
-              {/* Roster / esports only — guild-only accounts have no role. */}
-              {profile.role || profile.isOwner ? <ProBadge /> : null}
             </View>
             {roleBadge ? (
               <View style={staticStyles.rolePill}>

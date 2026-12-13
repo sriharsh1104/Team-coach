@@ -10197,6 +10197,28 @@ input[type='checkbox'][switch]:focus-visible {
   vertical-align: middle;
   flex-shrink: 0;
 }
+
+.role-badge-img--sm {
+  width: 16px;
+  height: 16px;
+}
+
+.name-with-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+h1.name-with-badge,
+h2.name-with-badge {
+  display: flex;
+}
+
+.name-with-badge .role-badge-img {
+  margin-left: 0;
+}
 .game-badge--ff {
   background: #f97316;
   color: #1a0a00;
@@ -10226,7 +10248,7 @@ input[type='checkbox'][switch]:focus-visible {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px 0;
+  gap: 6px;
 }
 .cc-row-copy {
   display: grid;

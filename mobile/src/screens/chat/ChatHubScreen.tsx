@@ -52,6 +52,7 @@ import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
+import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
 import { OnlineNowStrip } from './OnlineNowStrip';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
 import { emitToast } from '../../ui/toastBus';
@@ -102,6 +103,12 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const { colors: theme } = useTheme();
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammate[]>([]);
+  const [rosterUserIds, setRosterUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [creatorUserIds, setCreatorUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [active, setActive] = useState<ActiveChat | null>(null);
   const [overlayStack, setOverlayStack] = useState<ChatOverlay[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -141,6 +148,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
       (data) => {
         setChannels(data.channels);
         setTeammates(data.teammates);
+        setRosterUserIds(
+          new Set((data.rosterMentionables ?? []).map((t) => t.userId)),
+        );
+        setCreatorUserIds(new Set(data.creatorUserIds ?? []));
         setIsLoadingInbox(false);
       },
       opts,
@@ -478,6 +489,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
         .then((data) => {
           setChannels(data.channels);
           setTeammates(data.teammates);
+          setRosterUserIds(
+            new Set((data.rosterMentionables ?? []).map((t) => t.userId)),
+          );
+          setCreatorUserIds(new Set(data.creatorUserIds ?? []));
           const existing = data.channels.find(
             (c) => c.channelKey === req.channelKey,
           );
@@ -843,6 +858,21 @@ export function ChatHubScreen({ onLoadError }: Props) {
           titleAccessibilityLabel={
             active.type === 'ORG' ? 'Team members' : 'Member profile'
           }
+          titleAdornment={
+            active.type === 'DM' &&
+            active.peerUserId &&
+            (creatorUserIds.has(active.peerUserId) ||
+              rosterUserIds.has(active.peerUserId)) ? (
+              <View style={styles.nameLine}>
+                {creatorUserIds.has(active.peerUserId) ? (
+                  <CreatorBadge size={18} />
+                ) : null}
+                {rosterUserIds.has(active.peerUserId) ? (
+                  <ProBadge size={18} />
+                ) : null}
+              </View>
+            ) : null
+          }
           leading={
             <ChannelAvatar
               uri={active.avatarUrl}
@@ -1157,9 +1187,22 @@ export function ChatHubScreen({ onLoadError }: Props) {
                   }
                 />
                 <View style={styles.rowMain}>
-                  <Text style={[styles.rowTitle, { color: theme.text }]}>
-                    {channel.title}
-                  </Text>
+                  <View style={styles.nameLine}>
+                    {channel.peerUserId &&
+                    creatorUserIds.has(channel.peerUserId) ? (
+                      <CreatorBadge size={16} />
+                    ) : null}
+                    {channel.peerUserId &&
+                    rosterUserIds.has(channel.peerUserId) ? (
+                      <ProBadge size={16} />
+                    ) : null}
+                    <Text
+                      style={[styles.rowTitle, styles.nameLineText, { color: theme.text }]}
+                      numberOfLines={1}
+                    >
+                      {channel.title}
+                    </Text>
+                  </View>
                   {channel.lastPreview ? (
                     <Text
                       style={[styles.preview, { color: theme.textMuted }]}
@@ -1240,9 +1283,20 @@ export function ChatHubScreen({ onLoadError }: Props) {
                     online={!!onlineByUserId[mate.userId]}
                   />
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.rowTitle, { color: theme.text }]}>
-                      {mate.name}
-                    </Text>
+                    <View style={styles.nameLine}>
+                      {creatorUserIds.has(mate.userId) ? (
+                        <CreatorBadge size={16} />
+                      ) : null}
+                      {rosterUserIds.has(mate.userId) ? (
+                        <ProBadge size={16} />
+                      ) : null}
+                      <Text
+                        style={[styles.rowTitle, styles.nameLineText, { color: theme.text }]}
+                        numberOfLines={1}
+                      >
+                        {mate.name}
+                      </Text>
+                    </View>
                     {mate.inGameName ? (
                       <Text
                         style={[styles.preview, { color: theme.textMuted }]}
@@ -1415,6 +1469,13 @@ const styles = StyleSheet.create({
   teamRow: {},
   rowMain: { flex: 1, minWidth: 0 },
   rowTitle: { fontWeight: '700', fontSize: 16 },
+  nameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  nameLineText: { flexShrink: 1 },
   preview: { marginTop: 2, fontSize: 13 },
   badge: {
     minWidth: 22,

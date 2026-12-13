@@ -57,6 +57,11 @@ type VoiceContextValue = {
   activate: (config: VoiceActivation) => void;
   /** Deactivate and disconnect — called when user leaves voice entirely. */
   deactivate: () => void;
+  /**
+   * Drop a game-room session only. Team, guild, and direct calls are left
+   * alone — leaving a match must not hang up a call the user joined themselves.
+   */
+  releaseGameVoice: (gameRoomId: string) => void;
   /** Mark whether the voice screen is focused (to decide when to show widget). */
   setScreenFocused: (focused: boolean) => void;
 };
@@ -70,6 +75,7 @@ const VoiceContext = createContext<VoiceContextValue>({
   isScreenFocused: false,
   activate: () => {},
   deactivate: () => {},
+  releaseGameVoice: () => {},
   setScreenFocused: () => {},
 });
 
@@ -160,11 +166,73 @@ const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
  * Room / mediasoup session) in the app root above the navigator so it never
  * unmounts when the user navigates away.
  */
+/**
+ * Next activation given the one already held. Returns `prev` itself when the
+ * live call must stay (team ↔ guild, a different game room is not this case
+ * when the ids match and the token is unchanged).
+ */
+export function resolveActivation(
+  prev: VoiceActivation | null,
+  config: VoiceActivation,
+  inCall: boolean,
+): VoiceActivation {
+  const nextRoom = config.room ?? 'team';
+  const prevRoom = prev?.room ?? 'team';
+
+  // Opening Team Voice while already in Guild Voice (or the reverse)
+  // used to remount the holder and silently drop everyone from the call.
+  // Keep the live session; the voice screen shows Leave & Switch instead.
+  if (prev && inCall && (prev.mode !== config.mode || prevRoom !== nextRoom)) {
+    return prev;
+  }
+
+  if (prev && prev.mode === config.mode && prevRoom === nextRoom) {
+    // A different LiveKit server / room → new session.
+    if (prev.mode === 'hosted' && config.mode === 'hosted' && prev.url !== config.url) {
+      return config;
+    }
+    // Same "direct" kind but a different person is a different call.
+    if (nextRoom === 'direct' && prev.peerId !== config.peerId) {
+      return config;
+    }
+    // Same "game" kind but a different room is a different call.
+    if (
+      nextRoom === 'game' &&
+      prev.mode === 'self' &&
+      config.mode === 'self' &&
+      prev.gameRoomId !== config.gameRoomId
+    ) {
+      return config;
+    }
+    if (prev.token === config.token) return prev;
+    // Same room but a freshly minted token (the voice screen re-fetches
+    // /voice/config every time it opens, and hosted tokens are new JWTs
+    // each call). Swapping the token remounts the holder, which drops the
+    // call and shows "Join" again. While the user is in (or joining) the
+    // call keep the live session; only pick up the new token once idle.
+    if (inCall) {
+      if (
+        prev.mode === 'hosted' &&
+        config.mode === 'hosted' &&
+        (prev.canModerate !== config.canModerate || prev.max !== config.max)
+      ) {
+        return { ...config, token: prev.token };
+      }
+      return prev;
+    }
+  }
+  return config;
+}
+
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [activation, setActivation] = useState<VoiceActivation | null>(null);
   const [controller, setController] = useState<VoiceChannelController | null>(null);
   const [isScreenFocused, setScreenFocused] = useState(false);
   const controllerRef = useRef<VoiceChannelController | null>(null);
+  // Updated synchronously inside activate/deactivate so a game screen can
+  // release the session in the same turn it joined — React state would still
+  // be the previous call and we'd either miss the drop or hang up team voice.
+  const activationRef = useRef<VoiceActivation | null>(null);
 
   const handleController = useCallback((c: VoiceChannelController) => {
     controllerRef.current = c;
@@ -172,59 +240,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const activate = useCallback((config: VoiceActivation) => {
-    setActivation((prev) => {
-      const nextRoom = config.room ?? 'team';
-      const prevRoom = prev?.room ?? 'team';
-      const live = controllerRef.current?.status;
-      const inCall = live === 'connected' || live === 'connecting';
-
-      // Opening Team Voice while already in Guild Voice (or the reverse)
-      // used to remount the holder and silently drop everyone from the call.
-      // Keep the live session; the voice screen shows Leave & Switch instead.
-      if (prev && inCall && (prev.mode !== config.mode || prevRoom !== nextRoom)) {
-        return prev;
-      }
-
-      if (prev && prev.mode === config.mode && prevRoom === nextRoom) {
-        // A different LiveKit server / room → new session.
-        if (prev.mode === 'hosted' && config.mode === 'hosted' && prev.url !== config.url) {
-          return config;
-        }
-        // Same "direct" kind but a different person is a different call.
-        if (
-          nextRoom === 'direct' &&
-          prev.peerId !== config.peerId
-        ) {
-          return config;
-        }
-        // Same "game" kind but a different room is a different call.
-        if (
-          nextRoom === 'game' &&
-          prev.mode === 'self' &&
-          config.mode === 'self' &&
-          prev.gameRoomId !== config.gameRoomId
-        ) {
-          return config;
-        }
-        if (prev.token === config.token) return prev;
-        // Same room but a freshly minted token (the voice screen re-fetches
-        // /voice/config every time it opens, and hosted tokens are new JWTs
-        // each call). Swapping the token remounts the holder, which drops the
-        // call and shows "Join" again. While the user is in (or joining) the
-        // call keep the live session; only pick up the new token once idle.
-        if (inCall) {
-          if (
-            prev.mode === 'hosted' &&
-            config.mode === 'hosted' &&
-            (prev.canModerate !== config.canModerate || prev.max !== config.max)
-          ) {
-            return { ...config, token: prev.token };
-          }
-          return prev;
-        }
-      }
-      return config;
-    });
+    const live = controllerRef.current?.status;
+    const inCall = live === 'connected' || live === 'connecting';
+    const next = resolveActivation(activationRef.current, config, inCall);
+    if (next === activationRef.current) return;
+    activationRef.current = next;
+    setActivation(next);
   }, []);
 
   /**
@@ -255,6 +276,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     // 'error' keeps the holder so the screen can offer Try Again.
     if (wasLiveRef.current && controller.status === 'idle') {
       wasLiveRef.current = false;
+      activationRef.current = null;
       setActivation(null);
       setController(null);
       controllerRef.current = null;
@@ -264,10 +286,27 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const deactivate = useCallback(() => {
     // Leave the voice channel before removing the holder
     controllerRef.current?.leave();
+    activationRef.current = null;
     setActivation(null);
     setController(null);
     controllerRef.current = null;
   }, []);
+
+  const releaseGameVoice = useCallback(
+    (gameRoomId: string) => {
+      const current = activationRef.current;
+      if (
+        !current ||
+        current.mode !== 'self' ||
+        (current.room ?? 'team') !== 'game' ||
+        current.gameRoomId !== gameRoomId
+      ) {
+        return;
+      }
+      deactivate();
+    },
+    [deactivate],
+  );
 
   const activationRoom = activation ? (activation.room ?? 'team') : null;
   const activationPeerId = activation?.peerId ?? null;
@@ -286,6 +325,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         isScreenFocused,
         activate,
         deactivate,
+        releaseGameVoice,
         setScreenFocused,
       }}
     >

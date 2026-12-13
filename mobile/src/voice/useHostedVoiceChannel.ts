@@ -506,7 +506,13 @@ export function useHostedVoiceChannel(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-        },
+          // Android ADM reads the goog* names; without them speaker playback
+          // folds back into the mic and you hear your own voice repeat.
+          googEchoCancellation: true,
+          googNoiseSuppression: true,
+          googAutoGainControl: true,
+          googHighpassFilter: true,
+        } as never,
         publishDefaults: {
           // Speech + RED + no DTX: half the music bitrate so weak uplinks
           // don't shred packets; RED rebuilds gaps; DTX stays off (speech+DTX

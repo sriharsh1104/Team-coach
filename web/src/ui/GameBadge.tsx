@@ -50,31 +50,33 @@ export function GameBadgeRow({ games }: { games: string[] }) {
 }
 
 /** Hexagon V — content creator mark. */
-export function CreatorBadge() {
+export function CreatorBadge({ compact = false }: { compact?: boolean }) {
+  const size = compact ? 16 : 22;
   return (
     <img
-      className="role-badge-img"
+      className={`role-badge-img${compact ? ' role-badge-img--sm' : ''}`}
       src="/badges/v-badge.png"
       alt=""
       title="Content Creator"
       aria-label="Content Creator"
-      width={22}
-      height={22}
+      width={size}
+      height={size}
     />
   );
 }
 
 /** Crown PRO — roster / esports only. Never for guild-only. */
-export function ProBadge() {
+export function ProBadge({ compact = false }: { compact?: boolean }) {
+  const size = compact ? 16 : 22;
   return (
     <img
-      className="role-badge-img"
+      className={`role-badge-img${compact ? ' role-badge-img--sm' : ''}`}
       src="/badges/pro-badge.png"
       alt=""
       title="Esports Pro"
       aria-label="Esports Pro"
-      width={22}
-      height={22}
+      width={size}
+      height={size}
     />
   );
 }

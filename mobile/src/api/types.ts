@@ -128,6 +128,8 @@ export interface ChatMessage {
   // null when the sender has since left the org.
   senderRole: MembershipRole | null;
   senderIsOwner: boolean;
+  /** Content-creator V badge. Absent on older payloads. */
+  senderIsCreator?: boolean;
   /** FREE_FIRE | BGMI | … — Organization Chat tags bubbles with F / B. */
   senderGame?: string | null;
   text: string | null;
@@ -222,6 +224,8 @@ export interface ChatChannelsResponse {
   rosterMentionables?: ChatTeammate[];
   /** Guild chat (@) — guild seats only. */
   guildMentionables?: ChatTeammate[];
+  /** User ids with a content-creator seat in this org. */
+  creatorUserIds?: string[];
   totalUnread: number;
 }
 
@@ -290,6 +294,8 @@ export interface Profile {
   // Org role/ownership — null when viewed somewhere with no org context.
   role: MembershipRole | null;
   isOwner: boolean;
+  /** Content-creator V badge. Absent on older payloads. */
+  isContentCreator?: boolean;
 }
 
 export interface UpsertGameProfileInput {

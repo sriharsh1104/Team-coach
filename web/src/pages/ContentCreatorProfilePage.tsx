@@ -92,11 +92,11 @@ export function ContentCreatorProfilePage() {
                 )}
               </span>
               <div>
-                <h2 className="cc-row-name">
-                  {profile.name}
+                <h2 className="cc-row-name name-with-badge">
                   <CreatorBadge />
-                  <GameBadgeRow games={profile.games} />
                   {profile.onRoster ? <ProBadge /> : null}
+                  <GameBadgeRow games={profile.games} />
+                  <span>{profile.name}</span>
                 </h2>
               </div>
             </div>

@@ -12,6 +12,7 @@ import { ChatStyles } from './chatStyles';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MessageReactionPills } from './MessageReactionPills';
 import { MessageText } from './MessageText';
+import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
 import { formatMessageTime, formatSenderLabel, gameTagColor, senderGameTag } from './messageFormat';
 import { PendingMediaOverlay } from './PendingMediaOverlay';
 import { PendingUpload } from './pendingUpload';
@@ -92,6 +93,9 @@ function MessageBubbleInner({
   // sites below and they drifted apart — a refactor dropped `isMine` from
   // one of them and your own role started showing on your own messages.
   const senderLabel = isDeleted ? null : formatSenderLabel(message, isMine);
+  const showCreator = !isDeleted && !isMine && !!message.senderIsCreator;
+  const showPro =
+    !isDeleted && !isMine && (!!message.senderRole || message.senderIsOwner);
   const gameTag = isDeleted ? null : senderGameTag(message, isMine);
   // Multi-select checkboxes are for your own messages (delete batch).
   // A single peer message can still be selected via long-press for reply/star,
@@ -142,6 +146,8 @@ function MessageBubbleInner({
         <View style={styles.bubbleCol}>
           {mediaOnly && senderLabel ? (
             <View style={styles.senderRow}>
+              {showCreator ? <CreatorBadge size={14} /> : null}
+              {showPro ? <ProBadge size={14} /> : null}
               <Text style={styles.sender}>{senderLabel}</Text>
               {gameTag ? (
                 <View
@@ -162,6 +168,8 @@ function MessageBubbleInner({
           >
             {!mediaOnly && senderLabel ? (
               <View style={styles.senderRow}>
+                {showCreator ? <CreatorBadge size={14} /> : null}
+                {showPro ? <ProBadge size={14} /> : null}
                 <Text style={styles.sender}>{senderLabel}</Text>
                 {gameTag ? (
                   <View

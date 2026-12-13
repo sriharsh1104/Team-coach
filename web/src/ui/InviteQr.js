@@ -1,0 +1,86 @@
+import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { useEffect, useId, useState } from 'react';
+import QRCode from 'qrcode';
+const DOWNLOAD_SIZE = 1024;
+const LOGO_SRC = '/sacred-logo-transparent.png';
+function downloadDataUrl(dataUrl, filename) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+function DownloadIcon() {
+    return (_jsx("svg", { viewBox: "0 0 24 24", width: "18", height: "18", "aria-hidden": "true", children: _jsx("path", { fill: "currentColor", d: "M12 3a1 1 0 0 1 1 1v9.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L11 13.59V4a1 1 0 0 1 1-1zm-7 14a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1z" }) }));
+}
+async function makeQrDataUrl(text, width) {
+    return QRCode.toDataURL(text, {
+        width,
+        margin: 1,
+        errorCorrectionLevel: 'H',
+        color: {
+            dark: '#0a0a0ce0',
+            light: '#00000000',
+        },
+    });
+}
+function QrStage({ previewUrl, label, size, openable, onOpen, }) {
+    const logoSize = Math.round(size * 0.34);
+    const body = (_jsxs("span", { className: "invite-qr-plate", style: { width: size + 20, height: size + 20 }, children: [_jsx("img", { className: "invite-qr-shadow", src: LOGO_SRC, alt: "", "aria-hidden": "true", draggable: false }), _jsx("img", { className: "invite-qr-code", src: previewUrl, alt: label, width: size, height: size, draggable: false }), _jsx("span", { className: "invite-qr-center-logo", "aria-hidden": "true", children: _jsx("img", { src: LOGO_SRC, alt: "", width: logoSize, height: logoSize, draggable: false }) })] }));
+    if (openable && onOpen) {
+        return (_jsx("button", { type: "button", className: "invite-qr-stage invite-qr-open", onClick: onOpen, "aria-label": "Open QR full screen", title: "Open full screen", children: body }));
+    }
+    return _jsx("div", { className: "invite-qr-stage", children: body });
+}
+export function InviteQr({ url, label = 'Scan To Join', size = 168, fileName = 'invite-qr.png', }) {
+    const titleId = useId();
+    const [previewUrl, setPreviewUrl] = useState(null);
+    const [hiResUrl, setHiResUrl] = useState(null);
+    const [fullscreen, setFullscreen] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        setPreviewUrl(null);
+        setHiResUrl(null);
+        makeQrDataUrl(url, size)
+            .then((next) => {
+            if (alive)
+                setPreviewUrl(next);
+        })
+            .catch(() => {
+            if (alive)
+                setPreviewUrl(null);
+        });
+        makeQrDataUrl(url, DOWNLOAD_SIZE)
+            .then((next) => {
+            if (alive)
+                setHiResUrl(next);
+        })
+            .catch(() => {
+            if (alive)
+                setHiResUrl(null);
+        });
+        return () => {
+            alive = false;
+        };
+    }, [url, size]);
+    useEffect(() => {
+        if (!fullscreen)
+            return;
+        function onKey(e) {
+            if (e.key === 'Escape')
+                setFullscreen(false);
+        }
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [fullscreen]);
+    if (!previewUrl)
+        return null;
+    const exportUrl = hiResUrl ?? previewUrl;
+    function onDownload(e) {
+        e.stopPropagation();
+        downloadDataUrl(exportUrl, fileName);
+    }
+    return (_jsxs(_Fragment, { children: [_jsxs("div", { className: "invite-qr", children: [_jsx(QrStage, { previewUrl: previewUrl, label: label, size: size, openable: true, onOpen: () => setFullscreen(true) }), _jsxs("div", { className: "invite-qr-meta", children: [_jsx("p", { className: "muted", children: label }), _jsx("button", { type: "button", className: "invite-qr-download", onClick: onDownload, "aria-label": "Download QR", title: "Download QR", disabled: !exportUrl, children: _jsx(DownloadIcon, {}) })] })] }), fullscreen ? (_jsx("div", { className: "modal-backdrop invite-qr-lightbox", role: "presentation", onClick: () => setFullscreen(false), children: _jsxs("div", { className: "invite-qr-lightbox-card", role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, onClick: (e) => e.stopPropagation(), children: [_jsxs("div", { className: "invite-qr-lightbox-head", children: [_jsx("h3", { id: titleId, children: label }), _jsxs("div", { className: "invite-qr-lightbox-actions", children: [_jsxs("button", { type: "button", className: "btn btn-ghost invite-qr-download-text", onClick: onDownload, children: [_jsx(DownloadIcon, {}), "Download"] }), _jsx("button", { type: "button", className: "btn btn-ghost", onClick: () => setFullscreen(false), "aria-label": "Close", children: "\u2715" })] })] }), _jsx(QrStage, { previewUrl: exportUrl, label: label, size: Math.min(320, DOWNLOAD_SIZE) })] }) })) : null] }));
+}

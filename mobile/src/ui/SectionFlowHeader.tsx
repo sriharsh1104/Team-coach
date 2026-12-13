@@ -11,6 +11,8 @@ type Props = {
   onTitlePress?: () => void;
   titleAccessibilityLabel?: string;
   leading?: ReactNode;
+  /** Sits in front of the title, same row. */
+  titleAdornment?: ReactNode;
   trailing?: ReactNode;
 };
 
@@ -25,6 +27,7 @@ export function SectionFlowHeader({
   onTitlePress,
   titleAccessibilityLabel,
   leading,
+  titleAdornment,
   trailing,
 }: Props) {
   const { colors } = useTheme();
@@ -60,9 +63,15 @@ export function SectionFlowHeader({
             accessibilityLabel={titleAccessibilityLabel ?? title}
             pressScale={0.98}
           >
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {title}
-            </Text>
+            <View style={styles.titleLine}>
+              {titleAdornment}
+              <Text
+                style={[styles.title, styles.titleFlex, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+            </View>
             {subtitle ? (
               <Text
                 style={[styles.subtitle, { color: colors.textDim }]}
@@ -74,9 +83,15 @@ export function SectionFlowHeader({
           </SoftPressable>
         ) : (
           <>
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {title}
-            </Text>
+            <View style={styles.titleLine}>
+              {titleAdornment}
+              <Text
+                style={[styles.title, styles.titleFlex, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+            </View>
             {subtitle ? (
               <Text
                 style={[styles.subtitle, { color: colors.textDim }]}
@@ -117,6 +132,15 @@ const styles = StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 8,
     justifyContent: 'center',
+  },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  titleFlex: {
+    flexShrink: 1,
   },
   trailing: {
     flexDirection: 'row',

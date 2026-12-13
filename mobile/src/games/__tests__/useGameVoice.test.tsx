@@ -4,6 +4,10 @@ import { useVoiceContext } from '../../voice/VoiceContext';
 import { loadGameVoiceAutoJoin } from '../gameVoicePrefs';
 import { getToken } from '../../storage/tokenStorage';
 
+jest.mock('@react-navigation/native', () => {
+  const navigation = { addListener: jest.fn(() => jest.fn()) };
+  return { useNavigation: () => navigation };
+});
 jest.mock('../../voice/VoiceContext');
 jest.mock('../gameVoicePrefs');
 jest.mock('../../storage/tokenStorage');
@@ -14,12 +18,14 @@ const mockedGetToken = getToken as jest.Mock;
 
 const activate = jest.fn();
 const deactivate = jest.fn();
+const releaseGameVoice = jest.fn();
 const setScreenFocused = jest.fn();
 
 function mockContext(overrides: Record<string, unknown> = {}) {
   mockedUseVoiceContext.mockReturnValue({
     activate,
     deactivate,
+    releaseGameVoice,
     controller: null,
     activationRoom: null,
     activationGameRoomId: null,
@@ -36,6 +42,13 @@ beforeEach(() => {
 });
 
 describe('useGameVoice', () => {
+  it('releases this game room when the screen goes back', async () => {
+    const { unmount } = renderHook(() => useGameVoice('r1', 'playing'));
+    await act(async () => {});
+    unmount();
+    expect(releaseGameVoice).toHaveBeenCalledWith('r1');
+  });
+
   it('auto-joins a live match', async () => {
     mockContext();
     renderHook(({ status }: { status: GameRoomStatus }) => useGameVoice('r1', status), {

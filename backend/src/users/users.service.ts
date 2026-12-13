@@ -691,13 +691,24 @@ export class UsersService {
   }
 
   async getMyProfile(userId: string) {
-    const [profile, membership] = await Promise.all([
+    const [profile, membership, guild] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
         select: { ...PROFILE_SELECT, avatarFileKey: true },
       }),
       this.prisma.membership.findFirst({ where: { userId } }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId },
+        select: { orgId: true },
+      }),
     ]);
+    const orgId = membership?.orgId ?? guild?.orgId ?? null;
+    const creator = orgId
+      ? await this.prisma.contentCreator.findFirst({
+          where: { orgId, userId },
+          select: { id: true },
+        })
+      : null;
     const { avatarFileKey, ...rest } = profile;
     return {
       ...rest,
@@ -708,6 +719,7 @@ export class UsersService {
       ),
       role: membership?.role ?? null,
       isOwner: membership?.isOwner ?? false,
+      isContentCreator: !!creator,
     };
   }
 
@@ -916,6 +928,10 @@ export class UsersService {
       gameProfiles: visibleGames,
       role: targetMembership?.role ?? null,
       isOwner: targetMembership?.isOwner ?? false,
+      isContentCreator: !!(await this.prisma.contentCreator.findFirst({
+        where: { orgId: targetOrgId, userId: targetUserId },
+        select: { id: true },
+      })),
     };
   }
 

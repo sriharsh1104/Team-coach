@@ -203,6 +203,8 @@ export interface ChatMessage {
   senderName: string;
   senderRole: MembershipRole | null;
   senderIsOwner: boolean;
+  /** Content-creator V badge. Absent on older payloads. */
+  senderIsCreator?: boolean;
   text: string | null;
   mediaUrl: string | null;
   mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
@@ -246,6 +248,8 @@ export interface ChatChannelsResponse {
   rosterMentionables?: ChatTeammate[];
   /** Guild chat (@) — guild seats only. */
   guildMentionables?: ChatTeammate[];
+  /** User ids with a content-creator seat in this org. */
+  creatorUserIds?: string[];
   totalUnread: number;
 }
 
@@ -294,6 +298,8 @@ export interface Profile {
   devices: Device[];
   role: MembershipRole | null;
   isOwner: boolean;
+  /** Content-creator V badge. Absent on older payloads. */
+  isContentCreator?: boolean;
 }
 
 export interface UpdateProfileInput {

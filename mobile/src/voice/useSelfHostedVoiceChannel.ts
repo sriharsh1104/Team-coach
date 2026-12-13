@@ -691,6 +691,18 @@ export function useSelfHostedVoiceChannel(
         kind === 'video' || source === 'screen' || source === 'camera';
       const isMusic = source === 'music';
 
+      // Playing your own mic back is the "I hear myself, a second later" echo.
+      // The server already omits it from getProducers; this also covers a
+      // newProducer that races in before that filter, or a second socket.
+      if (
+        !isVideo &&
+        !isMusic &&
+        selfIdRef.current &&
+        ownerUserId === selfIdRef.current
+      ) {
+        return;
+      }
+
       // Mic: one per user. Video/music: one consumer per producer.
       const previousConsumerId = isVideo
         ? videoConsumersRef.current.get(producerId)?.consumer.id
@@ -1040,6 +1052,13 @@ export function useSelfHostedVoiceChannel(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          // These goog* keys are what react-native-webrtc's ADM actually reads
+          // on Android. Without them the speaker plays the room back into the
+          // mic and the user hears their own voice repeat.
+          googEchoCancellation: true,
+          googNoiseSuppression: true,
+          googAutoGainControl: true,
+          googHighpassFilter: true,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any,
         video: false,

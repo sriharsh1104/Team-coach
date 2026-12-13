@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigation } from '@react-navigation/native';
 import { useVoiceContext } from '../voice/VoiceContext';
 import { getToken } from '../storage/tokenStorage';
 import { loadGameVoiceAutoJoin, setGameVoiceAutoJoin } from './gameVoicePrefs';
@@ -11,12 +12,16 @@ export type GameRoomStatus = 'lobby' | 'playing' | 'finished';
  *
  * Only while the match is live (`playing` — includes watchers). Lobby and
  * finished never join. Auto-joins when the device preference allows it
- * (default on); leaves on finish, rematch→lobby, stop-watching, or unmount.
+ * (default on); leaves on finish, rematch→lobby, stop-watching, back, or unmount.
+ * Leaving this screen only releases `game:${roomId}` — a team, org, or guild
+ * call the user joined themselves stays up.
  */
 export function useGameVoice(roomId: string | null, status: GameRoomStatus | undefined) {
+  const navigation = useNavigation();
   const {
     activate,
     deactivate,
+    releaseGameVoice,
     controller,
     activationRoom,
     activationGameRoomId,
@@ -64,13 +69,24 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
   const latest = useRef({ roomId, isThisRoom, activate, live });
   latest.current = { roomId, isThisRoom, activate, live };
 
+  // False once this screen is going away (back / unmount) so an in-flight
+  // auto-join cannot attach the game call after the user has already left.
+  const onScreenRef = useRef(true);
+  const releaseRef = useRef(releaseGameVoice);
+  releaseRef.current = releaseGameVoice;
+
   const ensureActivated = useCallback(async () => {
     const { roomId: id, isThisRoom: already, activate: act, live: ok } =
       latest.current;
-    if (!id || already || !ok) return;
+    if (!onScreenRef.current || !id || already || !ok) return;
     const token = await getToken();
-    if (!token) return;
-    act({ mode: 'self', token, room: 'game', gameRoomId: id });
+    if (!onScreenRef.current || !token) return;
+    const again = latest.current;
+    if (!again.roomId || again.isThisRoom || !again.live) return;
+    act({ mode: 'self', token, room: 'game', gameRoomId: again.roomId });
+    // Joined in the gap after Back — drop it, but only if it actually took
+    // the game room (a live team/guild call refuses the switch).
+    if (!onScreenRef.current) releaseRef.current(again.roomId);
   }, []);
 
   // Auto-join only during a live match (playing or watching) — never lobby,
@@ -106,13 +122,21 @@ export function useGameVoice(roomId: string | null, status: GameRoomStatus | und
     }
   }, [live, isThisRoom]);
 
-  // Leave on unmount (navigated away mid-game) — only this room's own session.
+  // Header back, Android back, and unmount. releaseGameVoice no-ops unless
+  // the live session is this game room, so team / guild / direct stay connected.
   useEffect(() => {
-    return () => {
-      if (latest.current.isThisRoom) deactivateRef.current();
+    onScreenRef.current = true;
+    const drop = () => {
+      onScreenRef.current = false;
+      const id = latest.current.roomId;
+      if (id) releaseRef.current(id);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately only on unmount
-  }, []);
+    const unsub = navigation.addListener('beforeRemove', drop);
+    return () => {
+      unsub();
+      drop();
+    };
+  }, [navigation]);
 
   const join = useCallback(async () => {
     if (!latest.current.live) return;

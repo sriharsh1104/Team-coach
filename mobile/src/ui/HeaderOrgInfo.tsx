@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useId, useState } from 'react';
+import { StyleSheet, Text, TextStyle, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
 import { SoftPressable } from './SoftPressable';
 import { PingLabel } from './PingLabel';
-import { emitToast } from './toastBus';
+import { AppIcon } from './AppIcon';
+import { claimCopyFeedback, subscribeCopyFeedback } from './copyFeedbackBus';
 import {
   ensureOrgHeaderFetched,
   getOrgHeaderCache,
@@ -15,6 +16,65 @@ import {
 } from './orgHeaderCache';
 
 export { updateOrgHeaderCache, clearOrgHeaderCache } from './orgHeaderCache';
+
+/**
+ * Tappable org code / guild UID. Click copies; the icon flips to a tick
+ * so there is no toast.
+ */
+export function HeaderCopyChip({
+  label,
+  value,
+  accessibilityLabel,
+  fontSize = 11,
+}: {
+  label: string;
+  value: string;
+  accessibilityLabel: string;
+  fontSize?: number;
+}) {
+  const id = useId();
+  const { colors, themeId } = useTheme();
+  const [justCopied, setJustCopied] = useState(false);
+
+  useEffect(() => {
+    return subscribeCopyFeedback((activeId) => {
+      setJustCopied(activeId === id);
+    });
+  }, [id]);
+
+  const onCopy = async () => {
+    if (!value.trim()) return;
+    await Clipboard.setStringAsync(value);
+    claimCopyFeedback(id);
+  };
+
+  const checkColor = themeId === 'black' ? '#4ade80' : '#15803d';
+  const textStyle: TextStyle = {
+    color: colors.link,
+    fontSize,
+    fontWeight: '700',
+  };
+
+  return (
+    <SoftPressable
+      onPress={() => void onCopy()}
+      accessibilityRole="button"
+      accessibilityLabel={justCopied ? 'Copied' : accessibilityLabel}
+      hitSlop={8}
+      pressScale={0.97}
+      style={styles.chip}
+    >
+      <AppIcon
+        name={justCopied ? 'checkmark' : 'copy-outline'}
+        size={12}
+        color={justCopied ? checkColor : colors.link}
+      />
+      <Text style={textStyle} numberOfLines={1}>
+        {label}
+      </Text>
+    </SoftPressable>
+  );
+}
 
 /**
  * Home-matching shell title: org (or guild) name + live ping on top, org
@@ -32,18 +92,6 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
     return unsub;
   }, [org]);
 
-  const copyOrgCode = async () => {
-    if (!info?.orgCode) return;
-    await Clipboard.setStringAsync(info.orgCode);
-    emitToast('Org code copied', 1500);
-  };
-
-  const copyGuildUid = async () => {
-    if (!info?.freeFireGuildId) return;
-    await Clipboard.setStringAsync(info.freeFireGuildId);
-    emitToast('Guild UID copied', 1500);
-  };
-
   const identity = org?.name ?? guild?.name ?? fallbackTitle ?? '';
 
   return (
@@ -56,37 +104,17 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
       </View>
       {org && info ? (
         <View style={styles.subtitleRow}>
-          <SoftPressable
-            onPress={() => void copyOrgCode()}
-            accessibilityRole="button"
+          <HeaderCopyChip
+            label={`Org Code: ${info.orgCode}`}
+            value={info.orgCode}
             accessibilityLabel="Copy Org Code"
-            hitSlop={6}
-            pressScale={0.97}
-            style={styles.codeHit}
-          >
-            <Text
-              style={[styles.code, { color: colors.link }]}
-              numberOfLines={1}
-            >
-              Org Code: {info.orgCode}
-            </Text>
-          </SoftPressable>
+          />
           {info.freeFireGuildId ? (
-            <SoftPressable
-              onPress={() => void copyGuildUid()}
-              accessibilityRole="button"
+            <HeaderCopyChip
+              label={`· UID ${info.freeFireGuildId}`}
+              value={info.freeFireGuildId}
               accessibilityLabel="Copy Guild UID"
-              hitSlop={6}
-              pressScale={0.97}
-              style={styles.codeHit}
-            >
-              <Text
-                style={[styles.code, { color: colors.link }]}
-                numberOfLines={1}
-              >
-                · UID {info.freeFireGuildId}
-              </Text>
-            </SoftPressable>
+            />
           ) : null}
         </View>
       ) : guild?.name ? (
@@ -124,7 +152,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 6,
   },
-  codeHit: { flexShrink: 1, minWidth: 0 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+    minWidth: 0,
+  },
   subtitle: { fontSize: 11 },
-  code: { fontSize: 11, fontWeight: '700' },
 });

@@ -27,6 +27,7 @@ import {
 import { ImageEditDialog } from '../media/ImageEditDialog';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { AppDialog } from '../ui/AppDialog';
+import { CreatorBadge, ProBadge } from '../ui/GameBadge';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -184,7 +185,11 @@ const MessageBubble = memo(function MessageBubble({
       }${highlighted ? ' hit' : ''}`}
     >
       {!mine ? (
-        <div className="sender">{m.senderName}</div>
+        <div className="sender name-with-badge">
+          {m.senderIsCreator ? <CreatorBadge compact /> : null}
+          {m.senderRole || m.senderIsOwner ? <ProBadge compact /> : null}
+          <span>{m.senderName}</span>
+        </div>
       ) : null}
       {m.mediaType === 'IMAGE' && mediaSrc ? (
         <a
@@ -240,6 +245,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   );
   const [guildMentionables, setGuildMentionables] = useState<ChatTeammate[]>(
     [],
+  );
+  const [creatorUserIds, setCreatorUserIds] = useState<Set<string>>(
+    () => new Set(),
   );
   const [directVoicePeerIds, setDirectVoicePeerIds] = useState<Set<string>>(
     () => new Set(),
@@ -410,6 +418,15 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     return [...byKey.values()];
   }, [channels, startedDmKeys, teammates]);
 
+  const rosterUserIds = useMemo(
+    () => new Set(rosterMentionables.map((t) => t.userId)),
+    [rosterMentionables],
+  );
+  const peerIsPro = (userId: string | null | undefined) =>
+    !!userId && rosterUserIds.has(userId);
+  const peerIsCreator = (userId: string | null | undefined) =>
+    !!userId && creatorUserIds.has(userId);
+
   const newChatCandidates = useMemo(() => {
     const open = new Set(dmChannels.map((d) => d.channelKey));
     return teammates.filter((t) => !open.has(t.channelKey));
@@ -503,6 +520,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           ),
         );
         applyMentions(data);
+        setCreatorUserIds(new Set(data.creatorUserIds ?? []));
       })
       .catch(() => {
         if (variant === 'guild') {
@@ -527,6 +545,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         setTeammates([]);
         setRosterMentionables([]);
         setGuildMentionables([]);
+        setCreatorUserIds(new Set());
       })
       .finally(() => setInboxReady(true));
   }, [variant]);
@@ -989,7 +1008,13 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     >
                       <ContactAvatar name={ch.title} url={ch.peerAvatarUrl} />
                       <div className="chat-inbox-row-copy">
-                        <strong>{ch.title}</strong>
+                        <strong className="name-with-badge">
+                          {peerIsCreator(ch.peerUserId) ? (
+                            <CreatorBadge compact />
+                          ) : null}
+                          {peerIsPro(ch.peerUserId) ? <ProBadge compact /> : null}
+                          <span>{ch.title}</span>
+                        </strong>
                         <span>{ch.lastPreview ?? 'No messages yet'}</span>
                       </div>
                       {ch.unreadCount > 0 ? (
@@ -1035,7 +1060,15 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   >
                     ←
                   </button>
-                  <h2>{active.title}</h2>
+                  <h2 className="name-with-badge">
+                    {active.type === 'DM' && peerIsCreator(active.peerUserId) ? (
+                      <CreatorBadge compact />
+                    ) : null}
+                    {active.type === 'DM' && peerIsPro(active.peerUserId) ? (
+                      <ProBadge compact />
+                    ) : null}
+                    <span>{active.title}</span>
+                  </h2>
                   {voiceTarget ? (
                     <VoiceJoinHeaderButton
                       room={voiceTarget.room}
@@ -1483,7 +1516,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
             >
               <ContactAvatar name={t.name} url={t.avatarUrl} />
               <span className="chat-inbox-row-copy">
-                <strong>{t.name}</strong>
+                <strong className="name-with-badge">
+                  {peerIsCreator(t.userId) ? <CreatorBadge compact /> : null}
+                  {peerIsPro(t.userId) ? <ProBadge compact /> : null}
+                  <span>{t.name}</span>
+                </strong>
                 {t.inGameName ? <span>@{t.inGameName}</span> : null}
               </span>
             </button>

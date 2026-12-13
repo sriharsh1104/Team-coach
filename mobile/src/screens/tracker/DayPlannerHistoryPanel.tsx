@@ -77,7 +77,7 @@ export function DayPlannerHistoryModal({
               <Text style={styles.footerMeta}>
                 {preview.due === 0
                   ? 'No events due'
-                  : `${preview.done} done · ${preview.skipped} skipped · ${preview.pending} pending`}
+                  : `${preview.done} marked · ${preview.skipped + preview.pending} not marked`}
               </Text>
             </>
           ) : (

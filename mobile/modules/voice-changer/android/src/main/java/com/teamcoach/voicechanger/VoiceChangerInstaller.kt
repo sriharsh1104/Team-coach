@@ -64,9 +64,47 @@ object VoiceChangerInstaller {
    * Called from MainApplication.onCreate (config plugin) and the module's
    * OnCreate. Only starts the retry loop — LiveKit is not set up yet at this point.
    */
+  /**
+   * Speaker + MODE_NORMAL (we avoid MODE_IN_COMMUNICATION so OEM dialers
+   * don't steal the screen) leaves Android's hardware echo canceler off, and
+   * WebRTC then skips its own AEC too. Force the software canceler before the
+   * PeerConnectionFactory is built — this runs from Application.onCreate,
+   * ahead of LiveKit's setup. Missing the class must not crash the app.
+   */
+  private fun enableSoftwareEchoCancellation() {
+    val names = arrayOf(
+      "org.webrtc.audio.WebRtcAudioUtils",
+      "livekit.org.webrtc.audio.WebRtcAudioUtils",
+    )
+    for (name in names) {
+      try {
+        val cls = Class.forName(name)
+        val boolType = java.lang.Boolean.TYPE
+        cls.getMethod("setWebRtcBasedAcousticEchoCanceler", boolType)
+          .invoke(null, true)
+        // NS / AGC are optional — some builds only expose the echo hook.
+        for (method in arrayOf(
+          "setWebRtcBasedNoiseSuppressor",
+          "setWebRtcBasedAutomaticGainControl",
+        )) {
+          try {
+            cls.getMethod(method, boolType).invoke(null, true)
+          } catch (_: Throwable) {
+            /* this build doesn't ship that knob */
+          }
+        }
+        Log.i(TAG, "Software echo cancellation enabled via $name")
+        return
+      } catch (err: Throwable) {
+        Log.w(TAG, "No software AEC hook in $name: ${err.message}")
+      }
+    }
+  }
+
   @JvmStatic
   @Synchronized
   fun install() {
+    enableSoftwareEchoCancellation()
     if (polling) return
     polling = true
     main.post(pollTick)

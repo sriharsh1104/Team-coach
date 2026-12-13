@@ -643,6 +643,16 @@ export function useSelfHostedVoiceChannel(
         kind === 'video' || source === 'screen' || source === 'camera';
       const isMusic = source === 'music';
 
+      // Never play your own mic — that delayed copy is the self-echo.
+      if (
+        !isVideo &&
+        !isMusic &&
+        selfIdRef.current &&
+        ownerUserId === selfIdRef.current
+      ) {
+        return;
+      }
+
       const previousConsumerId = isVideo
         ? videoConsumersRef.current.get(producerId)?.consumer.id
         : isMusic

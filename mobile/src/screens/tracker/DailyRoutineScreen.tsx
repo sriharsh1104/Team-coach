@@ -7,7 +7,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Switch,
   Text,
   TextInput,
   View,
@@ -20,7 +19,6 @@ import {
   deleteRoutine,
   listRoutines,
   localDay,
-  RoutineDayStatus,
   RoutineRow,
   uncompleteRoutine,
   updateRoutine,
@@ -62,19 +60,8 @@ function shiftDay(day: string, delta: number): string {
   return localDay(d);
 }
 
-/** True once the item's scheduled local time has passed on `day`. */
-function hasTimePassed(timeLocal: string, day: string, now = new Date()): boolean {
-  const today = localDay(now);
-  if (day < today) return true;
-  if (day > today) return false;
-  const parsed = parseTimeLocal(timeLocal);
-  if (!parsed) return true;
-  const nowMins = now.getHours() * 60 + now.getMinutes();
-  return nowMins >= parsed.hour * 60 + parsed.minute;
-}
-
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
-const WEEKDAYS = [1, 2, 3, 4, 5];
+const WEEKEND = [0, 6];
 const WEEKDAY_CHIP_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WEEKDAY_NAMES = [
   'Sun',
@@ -94,14 +81,21 @@ function sameDaySet(a: number[], b: number[]): boolean {
 }
 
 function daysOfWeekLabel(days: number[]): string {
-  if (sameDaySet(days, ALL_DAYS)) return 'Every day';
-  if (sameDaySet(days, WEEKDAYS)) return 'Weekdays';
+  if (sameDaySet(days, ALL_DAYS)) return 'Whole week';
+  if (sameDaySet(days, WEEKEND)) return 'Weekend';
   return [...days].sort().map((d) => WEEKDAY_NAMES[d]).join(', ');
 }
 
+function repeatPreset(days: number[]): 'week' | 'weekend' | 'custom' {
+  if (sameDaySet(days, ALL_DAYS)) return 'week';
+  if (sameDaySet(days, WEEKEND)) return 'weekend';
+  return 'custom';
+}
+
 /**
- * Day planner — timed habits with alarms, Done / Skipped marks after the
- * scheduled time, and browsable per-day history.
+ * Day planner — events with an optional alarm and a time, repeating on the
+ * whole week, the weekend, or custom days. Each day has a checklist:
+ * marked means done, unmarked means not done, and that mark is saved.
  */
 export function DailyRoutineScreen() {
   const { colors } = useTheme();
@@ -120,7 +114,8 @@ export function DailyRoutineScreen() {
     id?: string;
     title: string;
     timeLocal: string;
-    alarmEnabled: boolean;
+    /** null until the add form answers the alarm question. */
+    alarmEnabled: boolean | null;
     daysOfWeek: number[];
     startDate: string;
   }>(null);
@@ -167,22 +162,18 @@ export function DailyRoutineScreen() {
     setRefreshing(false);
   };
 
-  const setStatus = async (row: RoutineRow, status: RoutineDayStatus) => {
+  const toggleMark = async (row: RoutineRow) => {
     if (!row.dueToday) return;
     if (isFuture) {
       emitToast('Cannot mark future days');
       return;
     }
-    if (isToday && !hasTimePassed(row.timeLocal, selectedDay)) {
-      emitToast('Wait until the scheduled time');
-      return;
-    }
     setMarkingId(row.id);
     try {
-      if (row.statusToday === status) {
+      if (row.statusToday === 'DONE') {
         await uncompleteRoutine(row.id, selectedDay);
       } else {
-        await completeRoutine(row.id, selectedDay, status);
+        await completeRoutine(row.id, selectedDay, 'DONE');
       }
       await refresh(selectedDay);
     } catch {
@@ -192,24 +183,11 @@ export function DailyRoutineScreen() {
     }
   };
 
-  const clearStatus = async (row: RoutineRow) => {
-    if (!row.statusToday) return;
-    setMarkingId(row.id);
-    try {
-      await uncompleteRoutine(row.id, selectedDay);
-      await refresh(selectedDay);
-    } catch {
-      emitToast('Could not clear mark');
-    } finally {
-      setMarkingId(null);
-    }
-  };
-
   const openCreate = () => {
     setEditor({
       title: '',
       timeLocal: '08:00',
-      alarmEnabled: true,
+      alarmEnabled: null,
       daysOfWeek: ALL_DAYS,
       startDate: localDay(),
     });
@@ -233,13 +211,22 @@ export function DailyRoutineScreen() {
       emitToast('Enter a title');
       return;
     }
+    if (editor.alarmEnabled == null) {
+      emitToast('Choose whether to set an alarm');
+      return;
+    }
+    if (editor.daysOfWeek.length === 0) {
+      emitToast('Pick at least one day');
+      return;
+    }
+    const alarmEnabled = editor.alarmEnabled;
     setBusy(true);
     try {
       if (editor.id) {
         await updateRoutine(editor.id, {
           title,
           timeLocal: editor.timeLocal,
-          alarmEnabled: editor.alarmEnabled,
+          alarmEnabled,
           daysOfWeek: editor.daysOfWeek,
           startDate: editor.startDate,
         });
@@ -247,12 +234,12 @@ export function DailyRoutineScreen() {
         await createRoutine({
           title,
           timeLocal: editor.timeLocal,
-          alarmEnabled: editor.alarmEnabled,
+          alarmEnabled,
           daysOfWeek: editor.daysOfWeek,
           startDate: editor.startDate,
         });
       }
-      const enabledAlarm = editor.alarmEnabled;
+      const enabledAlarm = alarmEnabled;
       setEditor(null);
       setShowPicker(false);
       setShowDatePicker(false);
@@ -288,9 +275,7 @@ export function DailyRoutineScreen() {
   };
 
   const dueRows = rows.filter((r) => r.dueToday);
-  const doneCount = dueRows.filter((r) => r.statusToday === 'DONE').length;
-  const skippedCount = dueRows.filter((r) => r.statusToday === 'SKIPPED').length;
-  const pendingCount = dueRows.filter((r) => !r.statusToday).length;
+  const markedCount = dueRows.filter((r) => r.statusToday === 'DONE').length;
 
   if (loading && rows.length === 0) {
     return (
@@ -315,7 +300,7 @@ export function DailyRoutineScreen() {
     <Screen>
       <View style={styles.screenBody}>
       <FlatList
-        data={rows}
+        data={dueRows}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         style={listBusy ? styles.listBusy : undefined}
@@ -381,13 +366,14 @@ export function DailyRoutineScreen() {
                 />
               </Pressable>
             </View>
-            {dueRows.length > 0 ? (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryText}>
-                  {doneCount} done · {skippedCount} skipped · {pendingCount} pending
-                </Text>
-              </View>
-            ) : null}
+            <View style={styles.summaryRow}>
+              <Text style={styles.sectionTitle}>Checklist</Text>
+              <Text style={styles.summaryText}>
+                {dueRows.length === 0
+                  ? 'Nothing to mark for this day'
+                  : `${markedCount} of ${dueRows.length} marked`}
+              </Text>
+            </View>
             {needsExactGrant && isToday ? (
               <View style={styles.banner}>
                 <Text style={styles.bannerTitle}>Enable Exact Alarms</Text>
@@ -408,134 +394,64 @@ export function DailyRoutineScreen() {
         ListEmptyComponent={
           <Text style={styles.empty}>
             {isToday
-              ? 'No events yet for today.'
+              ? 'No events for today. Add one, then check it off here.'
               : 'No events for this day.'}
           </Text>
         }
         renderItem={({ item }) => {
-          const timePassed = hasTimePassed(item.timeLocal, selectedDay);
-          const canMark =
-            item.dueToday && !isFuture && (timePassed || !isToday);
-          const status = item.statusToday;
+          const marked = item.statusToday === 'DONE';
           const busyRow = markingId === item.id;
 
           return (
-            <View style={[styles.row, !item.dueToday && styles.rowNotDue]}>
-              <View style={styles.statusBadge}>
-                {status === 'DONE' ? (
-                  <AppIcon
-                    name="checkmark-circle"
-                    size={26}
-                    color={colors.link}
-                  />
-                ) : status === 'SKIPPED' ? (
-                  <AppIcon name="close" size={24} color={colors.danger} />
-                ) : (
-                  <AppIcon
-                    name="alarm-outline"
-                    size={22}
-                    color={colors.textDim}
-                  />
-                )}
-              </View>
-              <Pressable style={styles.rowBody} onPress={() => openEdit(item)}>
-                <Text
-                  style={[
-                    styles.rowTitle,
-                    status === 'DONE' ? styles.rowTitleDone : null,
-                    status === 'SKIPPED' ? styles.rowTitleSkipped : null,
-                  ]}
-                  numberOfLines={2}
-                >
-                  {item.title}
-                </Text>
-                <Text style={styles.rowMeta}>
-                  {formatTime(timeToDate(item.timeLocal))}
-                  {item.alarmEnabled ? ' · Alarm on' : ' · Alarm off'}
-                  {' · '}
-                  {daysOfWeekLabel(item.daysOfWeek)}
-                  {!item.dueToday ? ' · not this day' : ''}
-                  {item.dueToday && isToday && !timePassed && !status
-                    ? ' · upcoming'
-                    : ''}
-                  {status === 'DONE' ? ' · done' : ''}
-                  {status === 'SKIPPED' ? ' · skipped' : ''}
-                </Text>
-                {canMark ? (
-                  <View style={styles.markRow}>
-                    <SoftPressable
-                      style={[
-                        styles.markBtn,
-                        styles.markDone,
-                        status === 'DONE' && styles.markBtnActiveDone,
-                      ]}
-                      onPress={() => void setStatus(item, 'DONE')}
-                      disabled={busyRow}
-                    >
-                      <AppIcon
-                        name="checkmark"
-                        size={14}
-                        color={
-                          status === 'DONE' ? colors.chromeInk : colors.link
-                        }
-                      />
-                      <Text
-                        style={[
-                          styles.markBtnText,
-                          status === 'DONE' && styles.markBtnTextActive,
-                        ]}
-                      >
-                        Done
-                      </Text>
-                    </SoftPressable>
-                    <SoftPressable
-                      style={[
-                        styles.markBtn,
-                        styles.markSkip,
-                        status === 'SKIPPED' && styles.markBtnActiveSkip,
-                      ]}
-                      onPress={() => void setStatus(item, 'SKIPPED')}
-                      disabled={busyRow}
-                    >
-                      <AppIcon
-                        name="close"
-                        size={14}
-                        color={
-                          status === 'SKIPPED'
-                            ? colors.chromeInk
-                            : colors.danger
-                        }
-                      />
-                      <Text
-                        style={[
-                          styles.markBtnTextSkip,
-                          status === 'SKIPPED' && styles.markBtnTextActive,
-                        ]}
-                      >
-                        Skipped
-                      </Text>
-                    </SoftPressable>
-                    {status ? (
-                      <Pressable
-                        onPress={() => void clearStatus(item)}
-                        hitSlop={8}
-                        disabled={busyRow}
-                      >
-                        <Text style={styles.clearMark}>Clear</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ) : item.dueToday && isToday && !timePassed ? (
-                  <Text style={styles.waitHint}>
-                    Mark after {formatTime(timeToDate(item.timeLocal))}
+            <View style={[styles.row, busyRow && styles.rowBusy]}>
+              <Pressable
+                style={styles.checkHit}
+                onPress={() => void toggleMark(item)}
+                disabled={busyRow}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: marked }}
+                accessibilityLabel={
+                  marked ? `${item.title}, marked` : `${item.title}, not marked`
+                }
+              >
+                <View style={[styles.checkbox, marked && styles.checkboxOn]}>
+                  {marked ? (
+                    <AppIcon
+                      name="checkmark"
+                      size={16}
+                      color={colors.chromeInk}
+                    />
+                  ) : null}
+                </View>
+                <View style={styles.rowBody}>
+                  <Text
+                    style={[styles.rowTitle, marked && styles.rowTitleDone]}
+                    numberOfLines={2}
+                  >
+                    {item.title}
                   </Text>
-                ) : null}
+                  <Text style={styles.rowMeta}>
+                    {formatTime(timeToDate(item.timeLocal))}
+                    {item.alarmEnabled ? ' · Alarm on' : ' · Alarm off'}
+                    {' · '}
+                    {daysOfWeekLabel(item.daysOfWeek)}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                onPress={() => openEdit(item)}
+                hitSlop={10}
+                accessibilityLabel="Edit event"
+                style={styles.iconBtn}
+              >
+                <AppIcon name="pencil-outline" size={18} color={colors.icon} />
               </Pressable>
               {isToday ? (
                 <Pressable
                   onPress={() => void removeRow(item)}
                   hitSlop={10}
                   accessibilityLabel="Delete event"
+                  style={styles.iconBtn}
                 >
                   <AppIcon name="trash-outline" size={20} color={colors.danger} />
                 </Pressable>
@@ -545,18 +461,16 @@ export function DailyRoutineScreen() {
         }}
       />
 
-      {isToday ? (
-        <View style={styles.bottomBar}>
-          <SoftPressable style={styles.addBtn} onPress={openCreate}>
-            <AppIcon
-              name="add-circle-outline"
-              size={20}
-              color={colors.chromeInk}
-            />
-            <Text style={styles.addBtnText}>Add Event</Text>
-          </SoftPressable>
-        </View>
-      ) : null}
+      <View style={styles.bottomBar}>
+        <SoftPressable style={styles.addBtn} onPress={openCreate}>
+          <AppIcon
+            name="add-circle-outline"
+            size={20}
+            color={colors.chromeInk}
+          />
+          <Text style={styles.addBtnText}>Add Event</Text>
+        </SoftPressable>
+      </View>
       </View>
 
       <DayPlannerHistoryModal
@@ -618,20 +532,72 @@ export function DailyRoutineScreen() {
                 }
                 maxLength={80}
               />
-              <SoftPressable
-                style={styles.timeBtn}
-                onPress={() => {
-                  setShowDatePicker(false);
-                  setShowPicker(true);
-                }}
-              >
-                <AppIcon name="alarm-outline" size={18} color={colors.icon} />
-                <Text style={styles.timeBtnText}>
-                  {editor
-                    ? formatTime(timeToDate(editor.timeLocal))
-                    : formatTime(timeToDate('08:00'))}
+
+              <View style={styles.repeatSection}>
+                <Text style={styles.switchLabel}>Set an alarm?</Text>
+                <View style={styles.repeatPresetRow}>
+                  {(
+                    [
+                      { label: 'Yes', value: true },
+                      { label: 'No', value: false },
+                    ] as const
+                  ).map((choice) => {
+                    const active = editor?.alarmEnabled === choice.value;
+                    return (
+                      <SoftPressable
+                        key={choice.label}
+                        style={[
+                          styles.presetChip,
+                          active && styles.presetChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditor((prev) =>
+                            prev
+                              ? { ...prev, alarmEnabled: choice.value }
+                              : prev,
+                          )
+                        }
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text
+                          style={[
+                            styles.presetChipText,
+                            active && styles.presetChipTextActive,
+                          ]}
+                        >
+                          {choice.label}
+                        </Text>
+                      </SoftPressable>
+                    );
+                  })}
+                </View>
+                <Text style={styles.fieldHint}>
+                  {editor?.alarmEnabled == null
+                    ? 'Choose yes or no. The time below is always saved.'
+                    : editor.alarmEnabled
+                      ? 'The phone will ring at this time on the days you pick.'
+                      : 'No ring. You can still check it off each day.'}
                 </Text>
-              </SoftPressable>
+              </View>
+
+              <View style={styles.repeatSection}>
+                <Text style={styles.switchLabel}>Time</Text>
+                <SoftPressable
+                  style={styles.timeBtn}
+                  onPress={() => {
+                    setShowDatePicker(false);
+                    setShowPicker(true);
+                  }}
+                >
+                  <AppIcon name="alarm-outline" size={18} color={colors.icon} />
+                  <Text style={styles.timeBtnText}>
+                    {editor
+                      ? formatTime(timeToDate(editor.timeLocal))
+                      : formatTime(timeToDate('08:00'))}
+                  </Text>
+                </SoftPressable>
+              </View>
               {showPicker && editor ? (
                 <DateTimePicker
                   value={timeToDate(editor.timeLocal)}
@@ -656,46 +622,17 @@ export function DailyRoutineScreen() {
                 />
               ) : null}
 
-              <SoftPressable
-                style={styles.timeBtn}
-                onPress={() => {
-                  setShowPicker(false);
-                  setShowDatePicker(true);
-                }}
-              >
-                <AppIcon name="calendar-outline" size={18} color={colors.icon} />
-                <Text style={styles.timeBtnText}>
-                  Starts {editor ? formatDate(dayToDate(editor.startDate)) : ''}
-                </Text>
-              </SoftPressable>
-              {showDatePicker && editor ? (
-                <DateTimePicker
-                  value={dayToDate(editor.startDate)}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
-                  onChange={(_e, date) => {
-                    if (Platform.OS === 'android') setShowDatePicker(false);
-                    if (!date) return;
-                    setEditor((prev) =>
-                      prev ? { ...prev, startDate: localDay(date) } : prev,
-                    );
-                  }}
-                />
-              ) : null}
-
               <View style={styles.repeatSection}>
-                <Text style={styles.switchLabel}>Repeat</Text>
+                <Text style={styles.switchLabel}>Which days</Text>
                 <View style={styles.repeatPresetRow}>
                   {(
                     [
-                      { label: 'Every day', days: ALL_DAYS },
-                      { label: 'Weekdays', days: WEEKDAYS },
-                    ] as const
+                      { label: 'Whole week', days: ALL_DAYS, key: 'week' as const },
+                      { label: 'Weekend', days: WEEKEND, key: 'weekend' as const },
+                    ]
                   ).map((preset) => {
-                    const active = sameDaySet(
-                      editor?.daysOfWeek ?? [],
-                      preset.days,
-                    );
+                    const active =
+                      repeatPreset(editor?.daysOfWeek ?? []) === preset.key;
                     return (
                       <SoftPressable
                         key={preset.label}
@@ -725,27 +662,21 @@ export function DailyRoutineScreen() {
                   <SoftPressable
                     style={[
                       styles.presetChip,
-                      !sameDaySet(editor?.daysOfWeek ?? [], ALL_DAYS) &&
-                        !sameDaySet(editor?.daysOfWeek ?? [], WEEKDAYS) &&
+                      repeatPreset(editor?.daysOfWeek ?? []) === 'custom' &&
                         styles.presetChipActive,
                     ]}
                     onPress={() =>
                       setEditor((prev) => {
                         if (!prev) return prev;
-                        const isPreset =
-                          sameDaySet(prev.daysOfWeek, ALL_DAYS) ||
-                          sameDaySet(prev.daysOfWeek, WEEKDAYS);
-                        return isPreset
-                          ? { ...prev, daysOfWeek: [new Date().getDay()] }
-                          : prev;
+                        if (repeatPreset(prev.daysOfWeek) === 'custom') return prev;
+                        return { ...prev, daysOfWeek: [new Date().getDay()] };
                       })
                     }
                   >
                     <Text
                       style={[
                         styles.presetChipText,
-                        !sameDaySet(editor?.daysOfWeek ?? [], ALL_DAYS) &&
-                          !sameDaySet(editor?.daysOfWeek ?? [], WEEKDAYS) &&
+                        repeatPreset(editor?.daysOfWeek ?? []) === 'custom' &&
                           styles.presetChipTextActive,
                       ]}
                     >
@@ -770,12 +701,14 @@ export function DailyRoutineScreen() {
                             const next = has
                               ? prev.daysOfWeek.filter((d) => d !== idx)
                               : [...prev.daysOfWeek, idx];
-                            // Always keep at least one day selected.
                             return next.length
                               ? { ...prev, daysOfWeek: next }
                               : prev;
                           })
                         }
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: active }}
+                        accessibilityLabel={WEEKDAY_NAMES[idx]}
                       >
                         <Text
                           style={[
@@ -791,19 +724,32 @@ export function DailyRoutineScreen() {
                 </View>
               </View>
 
-              <View style={styles.switchRow}>
-                <Text style={styles.switchLabel}>Alarm</Text>
-                <Switch
-                  value={editor?.alarmEnabled ?? true}
-                  onValueChange={(alarmEnabled) =>
-                    setEditor((prev) => (prev ? { ...prev, alarmEnabled } : prev))
-                  }
-                  trackColor={{
-                    false: colors.border,
-                    true: colors.link,
+              <SoftPressable
+                style={styles.timeBtn}
+                onPress={() => {
+                  setShowPicker(false);
+                  setShowDatePicker(true);
+                }}
+              >
+                <AppIcon name="calendar-outline" size={18} color={colors.icon} />
+                <Text style={styles.timeBtnText}>
+                  Starts {editor ? formatDate(dayToDate(editor.startDate)) : ''}
+                </Text>
+              </SoftPressable>
+              {showDatePicker && editor ? (
+                <DateTimePicker
+                  value={dayToDate(editor.startDate)}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
+                  onChange={(_e, date) => {
+                    if (Platform.OS === 'android') setShowDatePicker(false);
+                    if (!date) return;
+                    setEditor((prev) =>
+                      prev ? { ...prev, startDate: localDay(date) } : prev,
+                    );
                   }}
                 />
-              </View>
+              ) : null}
               <View style={styles.modalActions}>
                 <SoftPressable
                   style={styles.cancelBtn}
@@ -909,6 +855,13 @@ function makeStyles(c: ThemeColors) {
     },
     summaryRow: {
       paddingHorizontal: 4,
+      gap: 2,
+    },
+    sectionTitle: {
+      color: c.text,
+      fontSize: 16,
+      fontWeight: '700' as const,
+      textTransform: 'capitalize' as const,
     },
     summaryText: {
       color: c.textMuted,
@@ -971,7 +924,7 @@ function makeStyles(c: ThemeColors) {
     },
     row: {
       flexDirection: 'row' as const,
-      alignItems: 'flex-start' as const,
+      alignItems: 'center' as const,
       gap: 10,
       borderWidth: 1,
       borderColor: c.border,
@@ -981,10 +934,30 @@ function makeStyles(c: ThemeColors) {
       paddingHorizontal: 12,
       marginBottom: 10,
     },
-    statusBadge: {
-      paddingTop: 2,
-      width: 28,
+    rowBusy: {
+      opacity: 0.55,
+    },
+    checkHit: {
+      flex: 1,
+      flexDirection: 'row' as const,
       alignItems: 'center' as const,
+      gap: 10,
+    },
+    checkbox: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: 2,
+      borderColor: c.border,
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+    },
+    checkboxOn: {
+      backgroundColor: c.link,
+      borderColor: c.link,
+    },
+    iconBtn: {
+      padding: 4,
     },
     rowBody: {
       flex: 1,
@@ -999,69 +972,9 @@ function makeStyles(c: ThemeColors) {
       textDecorationLine: 'line-through' as const,
       color: c.textMuted,
     },
-    rowTitleSkipped: {
-      color: c.danger,
-    },
     rowMeta: {
       color: c.textDim,
       fontSize: 13,
-    },
-    rowNotDue: {
-      opacity: 0.55,
-    },
-    markRow: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      flexWrap: 'wrap' as const,
-      gap: 8,
-      marginTop: 8,
-    },
-    markBtn: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 8,
-      borderWidth: 1,
-    },
-    markDone: {
-      borderColor: c.link,
-    },
-    markSkip: {
-      borderColor: c.danger,
-    },
-    markBtnActiveDone: {
-      backgroundColor: c.link,
-      borderColor: c.link,
-    },
-    markBtnActiveSkip: {
-      backgroundColor: c.danger,
-      borderColor: c.danger,
-    },
-    markBtnText: {
-      color: c.link,
-      fontSize: 13,
-      fontWeight: '700' as const,
-    },
-    markBtnTextSkip: {
-      color: c.danger,
-      fontSize: 13,
-      fontWeight: '700' as const,
-    },
-    markBtnTextActive: {
-      color: c.chromeInk,
-    },
-    clearMark: {
-      color: c.textDim,
-      fontSize: 13,
-      fontWeight: '600' as const,
-      paddingHorizontal: 4,
-    },
-    waitHint: {
-      color: c.textDim,
-      fontSize: 12,
-      marginTop: 6,
     },
     modalBackdrop: {
       flex: 1,
@@ -1120,15 +1033,15 @@ function makeStyles(c: ThemeColors) {
       fontSize: 16,
       fontWeight: '600' as const,
     },
-    switchRow: {
-      flexDirection: 'row' as const,
-      alignItems: 'center' as const,
-      justifyContent: 'space-between' as const,
-    },
     switchLabel: {
       color: c.text,
       fontSize: 15,
       fontWeight: '600' as const,
+    },
+    fieldHint: {
+      color: c.textDim,
+      fontSize: 13,
+      lineHeight: 18,
     },
     repeatSection: {
       gap: 8,

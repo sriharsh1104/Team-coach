@@ -123,10 +123,10 @@ export function ContentCreatorProfileScreen({ route }: Props) {
           />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
-              <Text style={styles.name}>{profile?.name ?? name}</Text>
               <CreatorBadge />
-              <GameBadgeRow games={games} />
               {profile?.onRoster ? <ProBadge /> : null}
+              <GameBadgeRow games={games} />
+              <Text style={styles.name}>{profile?.name ?? name}</Text>
             </View>
             <Text style={styles.sub} numberOfLines={1}>
               {games.length
