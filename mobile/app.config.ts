@@ -67,6 +67,8 @@ const expoConfig: ExpoConfig = {
   },
   android: {
     package: 'com.teamcoach.app',
+    // CI sets ANDROID_VERSION_CODE so each pushed APK installs over the last one.
+    versionCode: Number(process.env.ANDROID_VERSION_CODE || 1),
     adaptiveIcon: {
       // Solid black only — foreground is the Sacred emblem with transparent
       // background so Android's circular/squircle mask doesn't show a nested

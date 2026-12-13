@@ -65,13 +65,11 @@ Root Directory = `web`, Build = `npm run build`, Output = `dist`.
 
 ## APK link
 
-Default download points at GitHub Releases:
+The home-page button downloads the APK published by `.github/workflows/android-apk.yml`:
 
-`https://github.com/sriharsh1104/Team-coach/releases/latest/download/SacredTeamCoach.apk`
+`https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk`
 
-Upload the built APK to that release with the exact name `SacredTeamCoach.apk`.
-Override with `VITE_APK_URL` if you host it elsewhere (or drop a file at
-`public/downloads/` and point the env at that path).
+A push to `development` or `main` that changes `mobile/` builds that file and replaces it. `https://sacredesports.com/app-release.apk` redirects to the same file. Override with `VITE_APK_URL` if you host it elsewhere.
 
 ## Desktop app (Linux / Windows)
 

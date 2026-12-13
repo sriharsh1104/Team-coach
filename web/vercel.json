@@ -1,3 +1,10 @@
 {
+  "redirects": [
+    {
+      "source": "/app-release.apk",
+      "destination": "https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk",
+      "permanent": false
+    }
+  ],
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }

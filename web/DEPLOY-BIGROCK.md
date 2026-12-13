@@ -67,8 +67,9 @@ Mobile / Nest backend Contabo pe hi (`DEPLOY.md`). API ko Vercel pe mat daalo.
 
 ## APK
 
-`public/downloads/sacred-esports.apk` rakho, phir dobara `npm run build` + upload.  
-Ya `VITE_APK_URL` mein Google Drive / direct download URL set karke build lo.
+Home page ka **Download Android APK** button `mobile-latest` release se file leta hai.
+`mobile/` push karte hi GitHub Action naya `SacredTeamCoach.apk` laga deti hai.
+`https://sacredesports.com/app-release.apk` usi file par redirect hota hai.
 
 ---
 

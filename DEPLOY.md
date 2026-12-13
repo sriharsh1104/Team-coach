@@ -528,19 +528,24 @@ docker compose -f docker-compose.prod.yml down -v
 
 ## Releasing a new APK (in-app update popup)
 
-While the app is shared as an APK (no Play Store), existing users get an
-"Update available" popup that downloads and installs the new build in-app.
+The website download is automatic. A push to `development` or `main` that
+changes `mobile/` runs `.github/workflows/android-apk.yml`, which replaces
+`SacredTeamCoach.apk` on the `mobile-latest` GitHub release. The home page
+and `https://sacredesports.com/app-release.apk` both serve that file.
 
-1. Bump `version` in `mobile/app.config.ts` (e.g. `1.0.2` → `1.0.3`) and build the APK.
-   **Sign it with the same keystore as the previous builds** — Android refuses to
-   update an app over a build signed with a different key.
-2. Upload the APK somewhere with a **direct** https download link (GitHub
-   Release asset, or a file served by your own nginx). Google Drive "share"
-   links do not work — they open a confirmation page, not the file.
+The in-app "Update available" popup is separate. It only appears after the
+API env below is newer than the installed app:
+
+1. Bump `version` in `mobile/app.config.ts` (e.g. `1.0.2` → `1.0.3`) and push
+   `mobile/` so the workflow publishes the APK. **Keep the debug signing
+   config** — CI signs with the same debug keystore as local release builds.
+   Android refuses to update an app over a build signed with a different key.
+2. The public download URL is already
+   `https://sacredesports.com/app-release.apk` (redirects to the release asset).
 3. In `backend/.env.production` set:
    ```
    APP_LATEST_VERSION=1.0.3
-   APP_APK_URL=https://.../SacredTeamCoach.apk
+   APP_APK_URL=https://sacredesports.com/app-release.apk
    APP_UPDATE_NOTES=Guild voice, game invite links
    # optional: builds older than this cannot dismiss the popup
    APP_MIN_VERSION=1.0.2

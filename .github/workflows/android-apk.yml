@@ -1,0 +1,96 @@
+name: Android APK
+
+# Push to development or main (mobile code) builds a release APK and replaces
+# the SacredTeamCoach.apk asset on the mobile-latest release. The website
+# download button and https://sacredesports.com/app-release.apk both use that
+# file, so a push is enough — no manual upload.
+#
+# The release stays a prerelease so it does not become GitHub "latest" and
+# break the desktop installer links.
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+      - development
+      - main
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install npm deps
+        run: npm ci
+
+      - name: Version code
+        run: echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+
+      - name: Prebuild Android
+        env:
+          APP_ENV: production
+          API_BASE_URL: https://api.sacredesports.com
+          GOOGLE_WEB_CLIENT_ID: 336205731590-146um1oq33n50t5179dp03855792nsgn.apps.googleusercontent.com
+          GOOGLE_ANDROID_CLIENT_ID: 336205731590-0o85tdoqaeormsr53alprugchlvggr3i.apps.googleusercontent.com
+          EAS_PROJECT_ID: 63a5440b-4571-420c-bf7b-93a651f57e27
+          EAS_OWNER: sacredesportss
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Install Android SDK packages
+        working-directory: .
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;26.1.10909125" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Assemble release APK
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false
+        run: bash scripts/android-gradle.sh assembleRelease
+
+      - name: Publish SacredTeamCoach.apk
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="$(find mobile/android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" SacredTeamCoach.apk
+          NOTES="Android build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA:0:7}). Download: SacredTeamCoach.apk"
+          if gh release view mobile-latest >/dev/null 2>&1; then
+            gh release upload mobile-latest SacredTeamCoach.apk --clobber
+            gh release edit mobile-latest --prerelease --notes "$NOTES"
+          else
+            gh release create mobile-latest SacredTeamCoach.apk \
+              --prerelease \
+              --title "Sacred Esports Android" \
+              --notes "$NOTES"
+          fi
