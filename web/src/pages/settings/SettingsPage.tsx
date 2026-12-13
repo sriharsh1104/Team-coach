@@ -18,7 +18,84 @@ function appVersion(): string {
   return '1.0.0';
 }
 
+type SettingsIconName =
+  | 'shield'
+  | 'phone'
+  | 'share'
+  | 'sliders'
+  | 'clock'
+  | 'book'
+  | 'info'
+  | 'logout'
+  | 'pencil';
+
+function SettingsGlyph({ name }: { name: SettingsIconName }) {
+  const stroke = {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      {name === 'shield' ? (
+        <path d="M12 3 5 6v6c0 4.2 2.8 7.4 7 9 4.2-1.6 7-4.8 7-9V6z" {...stroke} />
+      ) : null}
+      {name === 'phone' ? (
+        <>
+          <rect x="7" y="2" width="10" height="20" rx="2" {...stroke} />
+          <path d="M11 18h2" {...stroke} />
+        </>
+      ) : null}
+      {name === 'share' ? (
+        <>
+          <circle cx="6" cy="12" r="2" {...stroke} />
+          <circle cx="16" cy="7" r="2" {...stroke} />
+          <circle cx="16" cy="17" r="2" {...stroke} />
+          <path d="m8 11 6-3M8 13l6 3" {...stroke} />
+        </>
+      ) : null}
+      {name === 'sliders' ? (
+        <>
+          <path d="M4 7h16M4 17h16" {...stroke} />
+          <circle cx="9" cy="7" r="2" {...stroke} />
+          <circle cx="15" cy="17" r="2" {...stroke} />
+        </>
+      ) : null}
+      {name === 'clock' ? (
+        <>
+          <circle cx="12" cy="12" r="8" {...stroke} />
+          <path d="M12 8v5l3 2" {...stroke} />
+        </>
+      ) : null}
+      {name === 'book' ? (
+        <path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM6 3v16" {...stroke} />
+      ) : null}
+      {name === 'info' ? (
+        <>
+          <circle cx="12" cy="12" r="8" {...stroke} />
+          <path d="M12 11v5M12 8h.01" {...stroke} />
+        </>
+      ) : null}
+      {name === 'logout' ? (
+        <>
+          <path d="M9 6H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" {...stroke} />
+          <path d="M14 16l4-4-4-4M18 12H9" {...stroke} />
+        </>
+      ) : null}
+      {name === 'pencil' ? (
+        <>
+          <path d="M12 20h9" {...stroke} />
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" {...stroke} />
+        </>
+      ) : null}
+    </svg>
+  );
+}
+
 type RowProps = {
+  icon: SettingsIconName;
   to?: string;
   onClick?: () => void;
   label: string;
@@ -27,10 +104,21 @@ type RowProps = {
   last?: boolean;
 };
 
-function SettingsRow({ to, onClick, label, subtitle, value, last }: RowProps) {
+function SettingsRow({
+  icon,
+  to,
+  onClick,
+  label,
+  subtitle,
+  value,
+  last,
+}: RowProps) {
   const className = `settings-row${last ? ' last' : ''}`;
   const body = (
     <>
+      <span className="settings-row-icon">
+        <SettingsGlyph name={icon} />
+      </span>
       <div className="settings-row-body">
         <span className="settings-row-label">{label}</span>
         {subtitle ? <span className="settings-row-sub">{subtitle}</span> : null}
@@ -136,7 +224,8 @@ export function SettingsPage() {
               </div>
               <div className="settings-profile-email">{user?.email ?? ''}</div>
             </div>
-            <Link to="/profile" className="btn btn-primary settings-edit-btn">
+            <Link to="/profile?edit=1" className="btn btn-primary settings-edit-btn">
+              <SettingsGlyph name="pencil" />
               Edit
             </Link>
           </div>
@@ -145,10 +234,19 @@ export function SettingsPage() {
         <div className="settings-block-account">
           <p className="settings-section-label">Account</p>
           <div className="settings-group">
-            <SettingsRow to="/settings/account" label="Account Settings" />
-            <SettingsRow to="/settings/permissions" label="Permissions" />
             <SettingsRow
-              to="/profile?tab=social"
+              icon="shield"
+              to="/settings/account"
+              label="Account Settings"
+            />
+            <SettingsRow
+              icon="phone"
+              to="/settings/permissions"
+              label="Permissions"
+            />
+            <SettingsRow
+              icon="share"
+              to="/profile?tab=social&edit=1"
               label="My Social Handles"
               subtitle="WhatsApp, Instagram, Discord, and more"
               last
@@ -160,11 +258,13 @@ export function SettingsPage() {
           <p className="settings-section-label">Preferences</p>
           <div className="settings-group">
             <SettingsRow
+              icon="sliders"
               label="Theme"
               value={themeLabel}
               onClick={() => setThemePickerOpen(true)}
             />
             <SettingsRow
+              icon="clock"
               label="Date & Time Format"
               value={`${dateLabel} · ${timeLabel}`}
               onClick={() => setDateTimePickerOpen(true)}
@@ -176,8 +276,13 @@ export function SettingsPage() {
         <div className="settings-block-support">
           <p className="settings-section-label">Support</p>
           <div className="settings-group">
-            <SettingsRow to="/settings/help" label="Help & Support" />
             <SettingsRow
+              icon="book"
+              to="/settings/help"
+              label="Help & Support"
+            />
+            <SettingsRow
+              icon="info"
               to="/settings/about"
               label="About"
               subtitle="Version, legal & publisher"
@@ -195,6 +300,7 @@ export function SettingsPage() {
               void logout().then(() => navigate('/'));
             }}
           >
+            <SettingsGlyph name="logout" />
             Log Out
           </button>
         </div>

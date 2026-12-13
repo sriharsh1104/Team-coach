@@ -1673,7 +1673,6 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
   margin: auto;
   padding: 0;
   overflow: hidden;
-  display: flex;
   flex-direction: column;
   border-radius: 16px;
   border: 1px solid var(--border);
@@ -1685,6 +1684,13 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
 .app-dialog--wide,
 .modal-card-wide {
   width: min(640px, 100%);
+}
+
+/* Closed <dialog> stays hidden. display on the element itself overrides that. */
+.modal-card,
+.cc-modal,
+dialog.app-dialog[open] {
+  display: flex;
 }
 
 .app-dialog:modal,
@@ -4011,7 +4017,7 @@ button.invite-qr-open:hover {
 }
 
 .brand-select {
-  display: block;
+  box-sizing: border-box;
   width: 100%;
   max-inline-size: 28rem;
   min-block-size: 40px;
@@ -4023,6 +4029,19 @@ button.invite-qr-open:hover {
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+}
+
+/* display:block stacks the label above the arrow. Row layout only where
+   base-select exists; other browsers keep the native control. */
+@supports (appearance: base-select) {
+  .brand-select {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    white-space: nowrap;
+  }
 }
 
 .brand-select,
@@ -4051,7 +4070,20 @@ button.invite-qr-open:hover {
 }
 
 .brand-select::picker-icon {
+  margin-inline-start: auto;
+  flex: none;
   color: var(--text-muted);
+}
+
+.field .brand-select {
+  width: 100%;
+  max-inline-size: 28rem;
+}
+
+.guild-add-actions .brand-select {
+  width: auto;
+  min-inline-size: 8.5rem;
+  max-inline-size: 11rem;
 }
 
 .media-filter-field {
@@ -4154,9 +4186,12 @@ button.invite-qr-open:hover {
   background: var(--bg, #0b0c10);
   color: var(--text);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+dialog.chat-new-dm-dialog[open] {
+  display: flex;
 }
 
 .chat-new-dm-dialog:modal {
@@ -7477,9 +7512,27 @@ button.linkish:hover {
 
 .settings-edit-btn {
   width: auto;
+  gap: 6px;
   padding: 8px 12px;
   font-size: 13px;
   flex-shrink: 0;
+}
+
+.settings-edit-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-row-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--text);
 }
 
 .settings-section-label {
@@ -7560,6 +7613,7 @@ button.linkish:hover {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 100%;
   margin-top: 28px;
   padding: 14px;

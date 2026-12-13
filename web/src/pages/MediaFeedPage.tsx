@@ -48,6 +48,7 @@ export function MediaFeedPage() {
           <label htmlFor="media-uploader-filter">Filter by member</label>
           <select
             id="media-uploader-filter"
+            name="uploader"
             className="brand-select"
             value={uploaderId ?? ''}
             onChange={(e) =>

@@ -694,6 +694,8 @@ function AddActions({
     <div className="guild-add-actions">
       <select
         aria-label={`Roster role for ${label}`}
+        name="role"
+        className="brand-select"
         value={role}
         onChange={(e) => setRole(e.target.value as MembershipRole)}
       >

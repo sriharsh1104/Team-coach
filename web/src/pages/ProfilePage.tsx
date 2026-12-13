@@ -214,6 +214,7 @@ export function ProfilePage() {
   const { user, org, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const startEditing = searchParams.get('edit') === '1';
   const [profile, setProfile] = useState<Profile | null>(null);
   const { tab, openTab, turn } = useBookTabs(
     TAB_IDS,
@@ -341,6 +342,7 @@ export function ProfilePage() {
           profile={current}
           email={user?.email ?? ''}
           mustComplete={onboarding}
+          startEditing={startEditing}
           onUpdated={
             onboarding
               ? (updated) => onRequiredSaved(updated, 'user')
@@ -354,6 +356,7 @@ export function ProfilePage() {
         <GameSection
           profile={current}
           mustComplete={onboarding}
+          startEditing={startEditing}
           onUpdated={
             onboarding
               ? (updated) => onRequiredSaved(updated, 'game')
@@ -377,6 +380,7 @@ export function ProfilePage() {
         profile={current}
         onUpdated={onProfileUpdated}
         mustComplete={onboarding}
+        startEditing={startEditing}
         onContinue={() => void finishProfileGate()}
       />
     );
@@ -444,14 +448,19 @@ function UserSection({
   profile,
   email,
   mustComplete = false,
+  startEditing = false,
   onUpdated,
 }: {
   profile: Profile;
   email: string;
   mustComplete?: boolean;
+  startEditing?: boolean;
   onUpdated: (p: Profile) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(mustComplete);
+  const [editing, setEditing] = useState(mustComplete || startEditing);
+  useEffect(() => {
+    if (startEditing) setEditing(true);
+  }, [startEditing]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(profile.name);
@@ -556,6 +565,8 @@ function UserSection({
           <label htmlFor="pf-roster-role">Roster role</label>
           <select
             id="pf-roster-role"
+            name="rosterRole"
+            className="brand-select"
             value={rosterRole}
             onChange={(e) => setRosterRole(e.target.value as MembershipRole | '')}
           >
@@ -598,15 +609,20 @@ function UserSection({
 function GameSection({
   profile,
   mustComplete = false,
+  startEditing = false,
   onUpdated,
 }: {
   profile: Profile;
   mustComplete?: boolean;
+  startEditing?: boolean;
   onUpdated: (p: Profile) => Promise<void>;
 }) {
   const pinned = lockedPrimaryGame(profile);
   const gameLocked = !!pinned;
-  const [editing, setEditing] = useState(mustComplete);
+  const [editing, setEditing] = useState(mustComplete || startEditing);
+  useEffect(() => {
+    if (startEditing) setEditing(true);
+  }, [startEditing]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [game, setGame] = useState<GameId>(pinned ?? 'FREE_FIRE');
@@ -966,14 +982,19 @@ function SocialSection({
   profile,
   onUpdated,
   mustComplete = false,
+  startEditing = false,
   onContinue,
 }: {
   profile: Profile;
   onUpdated: (p: Profile) => Promise<void>;
   mustComplete?: boolean;
+  startEditing?: boolean;
   onContinue?: () => void;
 }) {
-  const [editing, setEditing] = useState(mustComplete);
+  const [editing, setEditing] = useState(mustComplete || startEditing);
+  useEffect(() => {
+    if (startEditing) setEditing(true);
+  }, [startEditing]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [whatsappUrl, setWhatsappUrl] = useState(profile.whatsappUrl ?? '');

@@ -913,18 +913,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
               <h2 className="chat-inbox-section chat-inbox-section-first">
                 Chats
               </h2>
-              {newChatCandidates.length > 0 ? (
-                <button
-                  type="button"
-                  className="chat-new-chat-btn"
-                  onClick={() => {
-                    setNewDmQuery('');
-                    setNewChatOpen(true);
-                  }}
-                >
-                  + New chat
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="chat-new-chat-btn"
+                onClick={() => {
+                  setNewDmQuery('');
+                  setNewChatOpen(true);
+                }}
+              >
+                New chat
+              </button>
             </div>
             <label className="chat-inbox-search">
               <span className="sr-only">Search chats</span>
