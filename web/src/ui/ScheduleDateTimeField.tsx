@@ -143,42 +143,43 @@ export function ScheduleDateTimeField({
             Time
           </span>
           <div className="sched-dt-time" role="group" aria-labelledby={timeLabelId}>
-        <input
-          id={hourId}
-          className="sched-dt-num"
-          inputMode="numeric"
-          maxLength={2}
-          value={hourText}
-          onChange={(e) => applyHour(e.target.value)}
-          onBlur={blurHour}
-          aria-label={`${label} hour`}
-        />
-        <span className="sched-dt-colon" aria-hidden="true">
-          :
-        </span>
-        <input
-          id={minuteId}
-          className="sched-dt-num"
-          inputMode="numeric"
-          maxLength={2}
-          value={minuteText}
-          onChange={(e) => applyMinute(e.target.value)}
-          onBlur={blurMinute}
-          aria-label={`${label} minutes`}
-        />
-        <div className="sched-dt-period" role="group" aria-label="AM or PM">
-          {(['AM', 'PM'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`sched-dt-period-btn${period === p ? ' is-active' : ''}`}
-              onClick={() =>
-                commit(withTime(date, hour12Of(date), date.getMinutes(), p))
-              }
-            >
-              {p}
-            </button>
-          ))}
+            <input
+              id={hourId}
+              className="sched-dt-num"
+              inputMode="numeric"
+              maxLength={2}
+              value={hourText}
+              onChange={(e) => applyHour(e.target.value)}
+              onBlur={blurHour}
+              aria-label={`${label} hour`}
+            />
+            <span className="sched-dt-colon" aria-hidden="true">
+              :
+            </span>
+            <input
+              id={minuteId}
+              className="sched-dt-num"
+              inputMode="numeric"
+              maxLength={2}
+              value={minuteText}
+              onChange={(e) => applyMinute(e.target.value)}
+              onBlur={blurMinute}
+              aria-label={`${label} minutes`}
+            />
+            <div className="sched-dt-period" role="group" aria-label="AM or PM">
+              {(['AM', 'PM'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className={`sched-dt-period-btn${period === p ? ' is-active' : ''}`}
+                  onClick={() =>
+                    commit(withTime(date, hour12Of(date), date.getMinutes(), p))
+                  }
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
