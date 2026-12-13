@@ -2150,7 +2150,7 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
 
 .guild-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 420px);
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
   gap: clamp(22px, 4vw, 48px);
   align-items: start;
   width: 100%;
@@ -3851,12 +3851,39 @@ button.invite-qr-open:hover {
   max-inline-size: 28rem;
 }
 
+.chat-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
 .chat-inbox-section {
   margin-top: 18px;
 }
 
 .chat-inbox-section-first {
   margin-top: 0;
+  margin-bottom: 0;
+}
+
+.chat-new-chat-btn {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--link, var(--chrome));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-new-chat-btn:hover {
+  border-color: var(--chrome);
 }
 
 .chat-new-dm-trigger {
@@ -3869,44 +3896,50 @@ button.invite-qr-open:hover {
   border-color: rgba(255, 255, 255, 0.22);
 }
 
-.chat-new-dm-popover {
-  inset: unset;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
-  margin: 0;
+.chat-new-dm-dialog {
   width: min(92vw, 380px);
   max-height: min(78vh, 560px);
-  overflow: hidden;
-  display: none;
-  flex-direction: column;
+  margin: auto;
   padding: 0;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: #121218;
   color: var(--text);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-}
-
-.chat-new-dm-popover:is(:popover-open, .\:popover-open) {
   display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.chat-new-dm-popover-head {
-  flex-shrink: 0;
+.chat-new-dm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.chat-new-dm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.chat-new-dm-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 14px 14px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: #121218;
 }
 
-.chat-new-dm-popover-title {
-  margin: 0 0 10px;
-  font-size: 13px;
+.chat-new-dm-dialog-head h2 {
+  margin: 0;
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+}
+
+.chat-new-dm-dialog .chat-new-dm-search {
+  margin: 10px 14px 0;
+  width: calc(100% - 28px);
+  box-sizing: border-box;
 }
 
 .chat-new-dm-search {
@@ -5688,8 +5721,21 @@ button.invite-qr-open:hover {
     grid-template-columns: 1fr;
   }
 
-  .chat-inbox {
+  /* Mobile: inbox when no thread selected; thread when chatting (parity with app). */
+  .chat-layout--inbox .chat-inbox {
+    display: block;
+  }
+
+  .chat-layout--inbox .chat-thread {
     display: none;
+  }
+
+  .chat-layout--thread .chat-inbox {
+    display: none;
+  }
+
+  .chat-layout--thread .chat-thread {
+    display: flex;
   }
 }
 
@@ -8133,6 +8179,105 @@ input[type='checkbox'][switch]:focus-visible {
   animation: skeleton-shimmer 1.3s ease-in-out infinite;
 }
 
+.landing-skeleton {
+  --skeleton-tone: color-mix(in oklab, var(--surface) 72%, var(--text-muted));
+  --skeleton-highlight: color-mix(in oklab, var(--surface) 55%, var(--text-muted));
+  width: 100%;
+}
+
+.landing-bone {
+  display: block;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-tone) 0%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-tone) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+.landing-bone-logo {
+  width: min(180px, 42%);
+  aspect-ratio: 1;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
+.landing-bone-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.landing-bone-line {
+  height: 12px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.landing-bone-line--kicker {
+  width: 7rem;
+  height: 10px;
+  margin-bottom: 10px;
+}
+
+.landing-bone-line--title {
+  width: min(16rem, 90%);
+  height: 22px;
+  margin-bottom: 12px;
+}
+
+.landing-bone-line--id {
+  width: 11rem;
+  height: 28px;
+  border-radius: 999px;
+  margin-bottom: 18px;
+}
+
+.landing-bone-line--name {
+  width: 55%;
+  height: 14px;
+  margin-bottom: 6px;
+}
+
+.landing-bone-line--sub {
+  width: 38%;
+  height: 10px;
+}
+
+.landing-bone-pill {
+  width: 4.5rem;
+  height: 22px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.landing-bone-tag {
+  width: 6.5rem;
+  height: 36px;
+  border-radius: 999px;
+}
+
+.landing-bone-block {
+  min-height: 140px;
+  border-radius: 14px;
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-tone) 0%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-tone) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+.landing-person-bone {
+  align-items: center;
+}
+
 @keyframes skeleton-shimmer {
   from {
     background-position: 200% 0;
@@ -8143,8 +8288,22 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-row {
+  .skeleton-row,
+  .landing-bone,
+  .landing-bone-block {
     animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .landing-skeleton {
+    --skeleton-tone: GrayText;
+    --skeleton-highlight: GrayText;
+  }
+
+  .landing-skeleton .landing-bone,
+  .landing-skeleton .landing-bone-block {
+    forced-color-adjust: none;
   }
 }
 
@@ -9478,6 +9637,16 @@ input[type='checkbox'][switch]:focus-visible {
   background: #e8c547;
   color: #1a1400;
   border: 1px solid #f5e6a3;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+/* Image V / PRO badges — same box size */
+.role-badge-img {
+  display: inline-block;
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-left: 6px;
+  object-fit: contain;
   vertical-align: middle;
   flex-shrink: 0;
 }

@@ -25,7 +25,7 @@ export function TwoFactorPage() {
         </div>
         <div className="auth-card">
           <p className="auth-sub">No 2FA challenge. Sign in again.</p>
-          <Link to="/signin">Back to login</Link>
+          <Link to="/">Back to login</Link>
         </div>
       </div>
     );

@@ -4,9 +4,8 @@ export type HomeTabId =
   | 'players'
   | 'guild';
 
-// `/guild` is already the authenticated Guild Space route (see App.tsx) —
-// this marketing tab (public profile + sign-in card) gets its own path,
-// `/signin`, so the two don't collide.
+// `/guild` is the authenticated Guild Space (App.tsx). Public Guild marketing
+// tab uses `/signin` so the two don't collide. Sign-in UI lives on Home (`/`).
 export const TAB_PATHS: Record<HomeTabId, string> = {
   home: '/',
   tournaments: '/tournaments',

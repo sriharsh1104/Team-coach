@@ -6,7 +6,7 @@ import {
   PublicGuildAchievement,
   PublicRosterPlayer,
 } from '../../api/publicRoster';
-import { GuildLoginTab } from './GuildLoginTab';
+import { GuildPageSkeleton } from '../../ui/LandingSkeleton';
 import { formatInGameRole } from './teamPlayers';
 import { TAB_PATHS } from './homeTabs';
 
@@ -97,6 +97,10 @@ export function GuildTab() {
   // Esports org owners only — guild community list is hidden on this page.
   const owners = roster.filter((p) => p.isOwner);
 
+  if (loading) {
+    return <GuildPageSkeleton />;
+  }
+
   return (
     <section className="landing-section landing-tab-panel guild-section">
       <div className="guild-layout">
@@ -116,13 +120,7 @@ export function GuildTab() {
 
               <h4>Owner</h4>
               <ul className="guild-people">
-                {loading && owners.length === 0 ? (
-                  <li className="guild-person">
-                    <span className="guild-person-main">
-                      <span className="guild-person-sub">Loading…</span>
-                    </span>
-                  </li>
-                ) : owners.length === 0 ? (
+                {owners.length === 0 ? (
                   <li className="guild-person">
                     <span className="guild-person-main">
                       <span className="guild-person-sub">No owner listed yet.</span>
@@ -154,9 +152,7 @@ export function GuildTab() {
               {roster.length === 0 ? (
                 <li className="guild-person">
                   <span className="guild-person-main">
-                    <span className="guild-person-sub">
-                      {loading ? 'Loading roster…' : 'No roster seats yet.'}
-                    </span>
+                    <span className="guild-person-sub">No roster seats yet.</span>
                   </span>
                 </li>
               ) : (
@@ -182,9 +178,7 @@ export function GuildTab() {
               <h4>Achievements</h4>
               <p>Grand finals and circuit highlights from the Sacred shelf.</p>
             </div>
-            {loading && achievements.length === 0 ? (
-              <p className="guild-person-sub">Loading…</p>
-            ) : achievements.length === 0 ? (
+            {achievements.length === 0 ? (
               <div className="guild-achieve-blank" aria-hidden="true" />
             ) : (
               <ul className="guild-people guild-achieve-list">
@@ -205,8 +199,6 @@ export function GuildTab() {
               </ul>
             )}
           </article>
-
-          <GuildLoginTab />
         </div>
       </div>
     </section>

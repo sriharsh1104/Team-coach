@@ -45,8 +45,9 @@ type Tool = 'crop' | 'resize' | 'trim' | 'compress';
 
 /**
  * Streaming & Content Tools → Editing.
- * Select a photo or video once, then apply tools to it — crop, resize,
- * trim, compress, in any order — and save the result when done.
+ * Select a photo or video once, then apply tools to it — full photo editor
+ * (crop / adjust / effects / resize / text / frames), trim, compress —
+ * and save the result when done. Photos open the editor immediately.
  */
 export function ContentEditScreen() {
   const { colors } = useTheme();
@@ -83,6 +84,7 @@ export function ContentEditScreen() {
               ? Math.round(asset.duration * 1000)
               : undefined,
         });
+        setActiveTool(null);
       } else {
         setMedia({
           kind: 'image',
@@ -90,8 +92,9 @@ export function ContentEditScreen() {
           width: asset.width ?? 0,
           height: asset.height ?? 0,
         });
+        // Open the full editor right away — Effects / Adjust / Frames live there.
+        setActiveTool('crop');
       }
-      setActiveTool(null);
     } catch {
       emitToast('Could not open the media picker');
     } finally {
@@ -146,8 +149,8 @@ export function ContentEditScreen() {
       <ScrollView contentContainerStyle={styles.wrap}>
         <Text style={styles.title}>Editing</Text>
         <Text style={styles.body}>
-          Select a photo or video, then crop, resize, trim, or compress it —
-          apply as many tools as you like, then save.
+          Select a photo to open the editor (crop, adjust, effects, resize,
+          text, frames), or pick a video to trim / compress — then save.
         </Text>
 
         {!media ? (
@@ -199,8 +202,8 @@ export function ContentEditScreen() {
               {media.kind === 'image' ? (
                 <>
                   <ToolIcon
-                    icon="images-outline"
-                    label="Crop"
+                    icon="sparkles-outline"
+                    label="Edit"
                     onPress={() => setActiveTool('crop')}
                     disabled={busy}
                     colors={colors}

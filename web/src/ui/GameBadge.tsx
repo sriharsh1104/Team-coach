@@ -1,4 +1,6 @@
-/** Compact game letter badge for Content Creators. Free Fire → V (afar). */
+/** Compact game letter badge for Content Creators. Free Fire → V (afar).
+ *  Creator hexagon V + esports PRO are image badges (`CreatorBadge` / `ProBadge`).
+ */
 
 const META: Record<
   string,
@@ -47,11 +49,32 @@ export function GameBadgeRow({ games }: { games: string[] }) {
   );
 }
 
-/** Gold PRO — roster / esports only. Never for guild-only. */
+/** Hexagon V — content creator mark. */
+export function CreatorBadge() {
+  return (
+    <img
+      className="role-badge-img"
+      src="/badges/v-badge.png"
+      alt=""
+      title="Content Creator"
+      aria-label="Content Creator"
+      width={22}
+      height={22}
+    />
+  );
+}
+
+/** Crown PRO — roster / esports only. Never for guild-only. */
 export function ProBadge() {
   return (
-    <span className="pro-badge" title="Esports Pro" aria-label="Esports Pro">
-      PRO
-    </span>
+    <img
+      className="role-badge-img"
+      src="/badges/pro-badge.png"
+      alt=""
+      title="Esports Pro"
+      aria-label="Esports Pro"
+      width={22}
+      height={22}
+    />
   );
 }

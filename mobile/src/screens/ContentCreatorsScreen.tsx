@@ -24,7 +24,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AppIcon } from '../ui/AppIcon';
-import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -180,6 +180,7 @@ export function ContentCreatorsScreen({ navigation }: Props) {
                     <Text style={styles.rowName} numberOfLines={1}>
                       {row.name}
                     </Text>
+                    <CreatorBadge />
                     <GameBadgeRow games={row.games} />
                     {row.onRoster ? <ProBadge /> : null}
                   </View>

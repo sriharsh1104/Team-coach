@@ -56,7 +56,7 @@ export function ResetPasswordPage() {
     setError(null);
     try {
       await authApi.resetPassword(state.email!, otp, newPassword);
-      navigate('/signin', { state: { passwordResetSuccess: true } });
+      navigate('/', { state: { passwordResetSuccess: true } });
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { message?: string | string[] } } })

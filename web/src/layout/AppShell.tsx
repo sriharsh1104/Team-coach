@@ -92,6 +92,13 @@ export function AppShell() {
 
   // 1-on-1 voice is not a sidebar item — holders get the headset on DM chat
   // (same as mobile). Routes stay for that join path.
+  // Content Creators live under Guild (and Organization when on roster) —
+  // same placement as mobile OrgHome / GuildHome drawers, not Streaming.
+  const contentCreatorsNav: NavItem = {
+    to: '/app/content-creators',
+    label: 'Content Creators',
+  };
+
   const guildSection: NavItem[] = [
     ...(showGuild ? guildNav : []),
     ...(inAGuild
@@ -106,6 +113,7 @@ export function AppShell() {
             to: '/achievements',
             label: 'Achievements',
           },
+          contentCreatorsNav,
         ]
       : []),
   ];
@@ -113,6 +121,7 @@ export function AppShell() {
   const orgSection: NavItem[] = showRoster
     ? [
         { to: '/social', label: 'Org Links' },
+        contentCreatorsNav,
         ...(org?.isOwner
           ? [{ to: '/org-settings', label: 'Org Settings' }]
           : []),
@@ -125,11 +134,7 @@ export function AppShell() {
     { to: '/profile?tab=social', label: 'My Social Handles' },
   ];
 
-  // Next to Go Live — same home as mobile's content-creator entry under streaming.
-  const streamingItems: NavItem[] = [
-    { to: '/app/go-live', label: 'Go Live' },
-    { to: '/app/content-creators', label: 'Content Creators' },
-  ];
+  const streamingItems: NavItem[] = [{ to: '/app/go-live', label: 'Go Live' }];
   const platformItems: NavItem[] = [{ to: '/admin', label: 'Dashboard' }];
 
   const search = location.search;

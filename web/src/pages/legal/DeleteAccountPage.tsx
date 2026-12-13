@@ -144,7 +144,7 @@ export function DeleteAccountPage() {
         </form>
       ) : (
         <p>
-          <Link to="/signin">Sign in</Link> on this site, then return here to
+          <Link to="/">Sign in</Link> on this site, then return here to
           delete your account, or use Option 3 below.
         </p>
       )}

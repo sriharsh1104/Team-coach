@@ -27,11 +27,11 @@ function TabView({ id }: { id: HomeTabId }) {
 }
 
 // The installed desktop app (Tauri) is for members, not marketing: it opens
-// straight on the sign-in section and skips the landing tabs.
+// straight on Home (sign-in) and skips the other landing tabs.
 function DesktopHome() {
   const location = useLocation();
-  if (location.pathname !== TAB_PATHS.guild) {
-    return <Navigate to={TAB_PATHS.guild} replace />;
+  if (location.pathname !== TAB_PATHS.home) {
+    return <Navigate to={TAB_PATHS.home} replace />;
   }
   return (
     <div className="landing landing-desktop">
@@ -40,7 +40,7 @@ function DesktopHome() {
       </div>
       <main className="landing-main landing-stage" tabIndex={-1}>
         <div className="landing-page">
-          <GuildTab />
+          <HomeHeroTab />
         </div>
       </main>
       <SocialFooter />

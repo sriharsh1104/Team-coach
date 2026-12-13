@@ -11,7 +11,7 @@ import { MainStackParamList } from '../navigation/types';
 import { ThemeColors } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
-import { GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -124,6 +124,7 @@ export function ContentCreatorProfileScreen({ route }: Props) {
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
               <Text style={styles.name}>{profile?.name ?? name}</Text>
+              <CreatorBadge />
               <GameBadgeRow games={games} />
               {profile?.onRoster ? <ProBadge /> : null}
             </View>

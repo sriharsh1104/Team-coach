@@ -1,11 +1,18 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 /**
  * Compact game letter chips for Content Creators.
  * Free Fire uses **V** (visible from afar) — not chat's seat-tag "F".
  * Guild-only members never get these; Pro is separate (`ProBadge`).
+ * Creator hexagon V + esports PRO are image badges (`CreatorBadge` / `ProBadge`).
  */
+
+const V_BADGE = require('../../assets/badges/v-badge.png');
+const PRO_BADGE = require('../../assets/badges/pro-badge.png');
+
+/** Shared on-screen size — both image badges match. */
+const BADGE_SIZE = 22;
 
 const META: Record<string, { letter: string; label: string; bg: string; fg: string }> = {
   FREE_FIRE: { letter: 'V', label: 'Free Fire', bg: '#f97316', fg: '#1a0a00' },
@@ -51,12 +58,27 @@ export function GameBadgeRow({ games }: { games: string[] }) {
   );
 }
 
-/** Gold PRO chip — roster / esports seat only. Never for guild-only members. */
+/** Hexagon V — content creator mark (transparent PNG). */
+export function CreatorBadge() {
+  return (
+    <Image
+      source={V_BADGE}
+      style={styles.imgBadge}
+      accessibilityLabel="Content Creator"
+      accessibilityRole="image"
+    />
+  );
+}
+
+/** Crown PRO — roster / esports seat only. Never for guild-only members. */
 export function ProBadge() {
   return (
-    <View style={styles.pro} accessibilityLabel="Esports Pro" accessibilityRole="text">
-      <Text style={styles.proText}>PRO</Text>
-    </View>
+    <Image
+      source={PRO_BADGE}
+      style={styles.imgBadge}
+      accessibilityLabel="Esports Pro"
+      accessibilityRole="image"
+    />
   );
 }
 
@@ -88,20 +110,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#c9ccd1',
   },
-  pro: {
-    paddingHorizontal: 7,
-    height: 22,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#e8c547',
-    borderWidth: 1,
-    borderColor: '#f5e6a3',
-  },
-  proText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    color: '#1a1400',
+  imgBadge: {
+    width: BADGE_SIZE,
+    height: BADGE_SIZE,
+    resizeMode: 'contain',
   },
 });

@@ -4,6 +4,7 @@ import {
   getPublicRoster,
   PublicRosterPlayer,
 } from '../../api/publicRoster';
+import { RosterPageSkeleton } from '../../ui/LandingSkeleton';
 import { formatInGameRole } from './teamPlayers';
 
 function displayIgn(p: PublicRosterPlayer) {
@@ -81,6 +82,10 @@ export function TeamPlayersTab() {
     return { mentors, roster };
   }, [players]);
 
+  if (players === null) {
+    return <RosterPageSkeleton />;
+  }
+
   return (
     <section className="landing-section landing-tab-panel roster-section">
       <div className="game-tags" role="tablist" aria-label="Game">
@@ -99,9 +104,7 @@ export function TeamPlayersTab() {
       </div>
 
       {error ? <p className="roster-status">{error}</p> : null}
-      {players === null ? (
-        <p className="roster-status">Loading roster…</p>
-      ) : players.length === 0 && !error ? (
+      {players.length === 0 && !error ? (
         <p className="roster-status">Roster will appear here once the team is set.</p>
       ) : (
         <div className="roster-columns">

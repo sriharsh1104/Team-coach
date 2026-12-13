@@ -34,7 +34,7 @@ export function VerifyEmailPage() {
         </div>
         <div className="auth-card">
           <p className="auth-sub">No verification session. Start from sign-in.</p>
-          <Link to="/signin">Back to sign in</Link>
+          <Link to="/">Back to sign in</Link>
         </div>
       </div>
     );

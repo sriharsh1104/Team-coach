@@ -44,6 +44,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { GLView } from 'expo-gl';
@@ -507,6 +508,7 @@ export function ImageEditModal({
   failToast?: string;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   // ── geometry state ──────────────────────────────────────────────────────────
   const [box, setBox]       = useState({ width: 0, height: 0 });
@@ -1070,9 +1072,11 @@ export function ImageEditModal({
       visible={!!uri}
       transparent={false}
       animationType="slide"
+      presentationStyle="fullScreen"
+      statusBarTranslucent
       onRequestClose={onCancel}
     >
-      <View style={edStyles.root}>
+      <View style={[edStyles.root, { paddingTop: insets.top }]}>
         {/* ── stage ─────────────────────────────────────────────────────────── */}
         <View
           ref={stageRef}
@@ -1297,11 +1301,15 @@ export function ImageEditModal({
           )}
         </View>
 
-        {/* ── bottom sheet ──────────────────────────────────────────────────── */}
+        {/* ── bottom sheet — tabs + Effects / Adjust / etc. ───────────────── */}
         <View
           style={[
             edStyles.sheet,
-            { backgroundColor: colors.bg, borderTopColor: colors.border },
+            {
+              backgroundColor: colors.bg,
+              borderTopColor: colors.border,
+              paddingBottom: Math.max(16, insets.bottom + 8),
+            },
           ]}
         >
           {/* Tab bar */}
@@ -1855,8 +1863,9 @@ const edStyles = StyleSheet.create({
   },
   stickerText: { fontSize: 36 },
 
-  // bottom sheet
+  // bottom sheet — must not shrink under the preview stage
   sheet: {
+    flexShrink: 0,
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 24,
@@ -1864,8 +1873,8 @@ const edStyles = StyleSheet.create({
     gap: 10,
   },
 
-  tabRow:    { flexDirection: 'row', gap: 6, paddingRight: 4 },
-  panelScroll: { maxHeight: 220 },
+  tabRow:    { flexDirection: 'row', gap: 6, paddingRight: 4, alignItems: 'center' },
+  panelScroll: { maxHeight: 220, minHeight: 72 },
   panelInner: { paddingBottom: 8 },
 
   chipRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 4 },

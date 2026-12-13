@@ -85,7 +85,7 @@ export function InviteJoinPage() {
       const qs = new URLSearchParams({ invite: token });
       if (invitedByUserId) qs.set('ref', invitedByUserId);
       if (seat === 'roster') qs.set('seat', 'roster');
-      navigate(`/signin?${qs.toString()}`, { replace: true });
+      navigate(`/?${qs.toString()}`, { replace: true });
       return;
     }
 
@@ -213,7 +213,7 @@ export function InviteJoinPage() {
           <p className="auth-footer">
             <Link to="/">Back home</Link>
             {' · '}
-            <Link to={token ? inviteJoinPath(token, invitedByUserId, seat) : '/signin'}>
+            <Link to={token ? inviteJoinPath(token, invitedByUserId, seat) : '/'}>
               Try again
             </Link>
           </p>

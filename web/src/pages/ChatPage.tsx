@@ -213,9 +213,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [startedDmKeys, setStartedDmKeys] = useState<Set<string>>(
     () => new Set(),
   );
-  /** Filter inside the New-chat contact popover (long teammate lists). */
+  /** New-chat contact picker (mobile parity — pick a member to DM). */
+  const [newChatOpen, setNewChatOpen] = useState(false);
   const [newDmQuery, setNewDmQuery] = useState('');
   const newDmSearchRef = useRef<HTMLInputElement | null>(null);
+  const newChatDialogRef = useRef<HTMLDialogElement | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -624,9 +626,41 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       return next;
     });
     setActiveKey(channelKey);
+    setNewChatOpen(false);
+    setNewDmQuery('');
     setSearchOpen(false);
     setShowEmoji(false);
   }
+
+  useEffect(() => {
+    const dialog = newChatDialogRef.current;
+    if (!dialog) return;
+    if (newChatOpen) {
+      if (!dialog.open) dialog.showModal();
+      requestAnimationFrame(() => newDmSearchRef.current?.focus());
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [newChatOpen]);
+
+  // Light-dismiss fallback when closedby is unsupported (Safari).
+  useEffect(() => {
+    const dialog = newChatDialogRef.current;
+    if (!dialog) return;
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inBox =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inBox) dialog.close();
+    };
+    dialog.addEventListener('click', onClick);
+    return () => dialog.removeEventListener('click', onClick);
+  }, []);
 
   function syncCaret() {
     const el = inputRef.current;
@@ -835,11 +869,29 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         </div>
       </div>
       <div className="content flush chat-page">
-        <div className="chat-layout">
+        <div
+          className={`chat-layout${
+            activeKey ? ' chat-layout--thread' : ' chat-layout--inbox'
+          }`}
+        >
           <div className="chat-inbox">
-            <h2 className="chat-inbox-section chat-inbox-section-first">
-              Chats
-            </h2>
+            <div className="chat-inbox-head">
+              <h2 className="chat-inbox-section chat-inbox-section-first">
+                Chats
+              </h2>
+              {newChatCandidates.length > 0 ? (
+                <button
+                  type="button"
+                  className="chat-new-chat-btn"
+                  onClick={() => {
+                    setNewDmQuery('');
+                    setNewChatOpen(true);
+                  }}
+                >
+                  New chat
+                </button>
+              ) : null}
+            </div>
             <div className="list">
               {groupChannels.map((ch) => (
                 <button
@@ -863,88 +915,19 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
             <h2 className="chat-inbox-section">Direct</h2>
             <div className="list">
               {newChatCandidates.length > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    className="list-row chat-new-dm-trigger"
-                    popoverTarget="chat-new-dm-pop"
-                  >
-                    <div>
-                      <strong>New chat</strong>
-                      <span>Pick a contact to start</span>
-                    </div>
-                  </button>
-                  <div
-                    id="chat-new-dm-pop"
-                    popover="auto"
-                    className="chat-new-dm-popover"
-                    role="dialog"
-                    aria-label="Start a direct chat"
-                    onToggle={(e) => {
-                      const ev = e.nativeEvent as ToggleEvent;
-                      if (ev.newState === 'open') {
-                        setNewDmQuery('');
-                        requestAnimationFrame(() =>
-                          newDmSearchRef.current?.focus(),
-                        );
-                      }
-                    }}
-                  >
-                    <div className="chat-new-dm-popover-head">
-                      <p className="chat-new-dm-popover-title" id="chat-new-dm-title">
-                        Contacts
-                      </p>
-                      <input
-                        ref={newDmSearchRef}
-                        type="search"
-                        className="chat-new-dm-search"
-                        value={newDmQuery}
-                        onChange={(e) => setNewDmQuery(e.target.value)}
-                        placeholder="Search name or IGN…"
-                        aria-label="Search contacts"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        enterKeyHint="search"
-                      />
-                    </div>
-                    <div className="list chat-new-dm-list" role="listbox" aria-labelledby="chat-new-dm-title">
-                      {filteredNewChatCandidates.map((t) => (
-                        <button
-                          key={t.userId}
-                          type="button"
-                          role="option"
-                          className="list-row chat-new-dm-row"
-                          onClick={(e) => {
-                            startDirectChat(t.channelKey);
-                            const pop = (
-                              e.currentTarget.closest(
-                                '[popover]',
-                              ) as HTMLElement & { hidePopover?: () => void }
-                            ) ?? null;
-                            pop?.hidePopover?.();
-                          }}
-                        >
-                          <div>
-                            <strong>{t.name}</strong>
-                            <span>
-                              {t.inGameName
-                                ? `@${t.inGameName}`
-                                : 'Direct message'}
-                            </span>
-                          </div>
-                        </button>
-                      ))}
-                      {filteredNewChatCandidates.length === 0 ? (
-                        <p className="muted chat-new-dm-empty">
-                          {newDmQuery.trim()
-                            ? 'No contacts match that search.'
-                            : 'No contacts left to start.'}
-                        </p>
-                      ) : null}
-                    </div>
+                <button
+                  type="button"
+                  className="list-row chat-new-dm-trigger"
+                  onClick={() => {
+                    setNewDmQuery('');
+                    setNewChatOpen(true);
+                  }}
+                >
+                  <div>
+                    <strong>New chat</strong>
+                    <span>Pick a member to message</span>
                   </div>
-                </>
+                </button>
               ) : null}
               {dmChannels.map((ch) => (
                 <button
@@ -965,7 +948,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 </button>
               ))}
               {dmChannels.length === 0 && newChatCandidates.length === 0 ? (
-                <p className="muted">No teammates yet.</p>
+                <p className="muted">
+                  {teammates.length === 0
+                    ? 'No teammates yet.'
+                    : 'Tap New chat to message someone.'}
+                </p>
               ) : null}
               {dmChannels.length === 0 && newChatCandidates.length > 0 ? (
                 <p className="muted chat-direct-hint">
@@ -1405,6 +1392,73 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
           }}
         />
       ) : null}
+
+      <dialog
+        ref={newChatDialogRef}
+        className="chat-new-dm-dialog"
+        closedby="any"
+        aria-labelledby="chat-new-dm-title"
+        onClose={() => {
+          setNewChatOpen(false);
+          setNewDmQuery('');
+        }}
+      >
+        <div className="chat-new-dm-dialog-head">
+          <h2 id="chat-new-dm-title">New chat</h2>
+          <button
+            type="button"
+            className="modal-close"
+            aria-label="Close"
+            onClick={() => setNewChatOpen(false)}
+          >
+            ×
+          </button>
+        </div>
+        <input
+          ref={newDmSearchRef}
+          type="search"
+          className="chat-new-dm-search"
+          value={newDmQuery}
+          onChange={(e) => setNewDmQuery(e.target.value)}
+          placeholder="Search name or IGN…"
+          aria-label="Search contacts"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="search"
+        />
+        <div
+          className="list chat-new-dm-list"
+          role="listbox"
+          aria-labelledby="chat-new-dm-title"
+        >
+          {filteredNewChatCandidates.map((t) => (
+            <button
+              key={t.userId}
+              type="button"
+              role="option"
+              className="list-row chat-new-dm-row"
+              onClick={() => startDirectChat(t.channelKey)}
+            >
+              <div>
+                <strong>{t.name}</strong>
+                <span>
+                  {t.inGameName ? `@${t.inGameName}` : 'Direct message'}
+                </span>
+              </div>
+            </button>
+          ))}
+          {filteredNewChatCandidates.length === 0 ? (
+            <p className="muted chat-new-dm-empty">
+              {newDmQuery.trim()
+                ? 'No contacts match that search.'
+                : teammates.length === 0
+                  ? 'No teammates yet — invite members to your guild or roster first.'
+                  : 'No contacts left to start.'}
+            </p>
+          ) : null}
+        </div>
+      </dialog>
     </>
   );
 }
