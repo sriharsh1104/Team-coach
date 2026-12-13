@@ -16,8 +16,12 @@ jest.mock('../../scrims/MatchSchedulePanel', () => {
   const React = require('react');
   const { Text } = require('react-native');
   return {
-    MatchSchedulePanel: ({ eventType }: { eventType: string }) =>
-      React.createElement(Text, null, `Match panel ${eventType}`),
+    MatchSchedulePanel: ({ eventType }: { eventType?: string }) =>
+      React.createElement(
+        Text,
+        null,
+        eventType ? `Match panel ${eventType}` : 'Match panel all',
+      ),
   };
 });
 jest.mock('expo-image-picker', () => ({
@@ -58,30 +62,24 @@ beforeEach(() => {
 });
 
 describe('StatsHomeScreen', () => {
-  it('shows four equal modes: BR, CS, Scrims, Tournament', async () => {
+  it('shows BR and CS records, with schedule as a separate option', async () => {
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
 
+    expect(screen.getByLabelText('BR / CS records')).toBeTruthy();
+    expect(screen.getByLabelText('Schedule')).toBeTruthy();
     expect(screen.getByLabelText('BR')).toBeTruthy();
     expect(screen.getByLabelText('CS')).toBeTruthy();
-    expect(screen.getByLabelText('Scrims')).toBeTruthy();
-    expect(screen.getByLabelText('Tournament')).toBeTruthy();
     expect(screen.getByLabelText('Upload Scoreboard')).toBeTruthy();
-    await screen.findByText(/No BR grind stats yet/);
+    await screen.findByText(/No BR records yet/);
   });
 
-  it('opens Scrims schedule panel (not nested under BR) when Scrims is selected', async () => {
+  it('opens the combined scrim and tournament schedule', async () => {
     render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
-    fireEvent.press(screen.getByLabelText('Scrims'));
+    fireEvent.press(screen.getByLabelText('Schedule'));
 
-    await screen.findByText('Match panel SCRIM');
+    await screen.findByText('Match panel all');
     expect(screen.queryByLabelText('Upload Scoreboard')).toBeNull();
-  });
-
-  it('opens Tournament schedule panel when Tournament is selected', async () => {
-    render(<StatsHomeScreen navigation={navigation} route={{} as any} />);
-    fireEvent.press(screen.getByLabelText('Tournament'));
-
-    await screen.findByText('Match panel TOURNAMENT');
+    expect(screen.queryByLabelText('BR')).toBeNull();
   });
 
   it('navigates to PlayerStats from BR leaderboard, showing kills/assists/damage', async () => {
@@ -223,7 +221,7 @@ describe('StatsHomeScreen', () => {
     const { unmount } = render(
       <StatsHomeScreen navigation={navigation} route={{} as any} />,
     );
-    await screen.findByText(/No BR grind stats yet/);
+    await screen.findByText(/No BR records yet/);
     expect(screen.queryByLabelText('Upload Scoreboard')).toBeNull();
     unmount();
 

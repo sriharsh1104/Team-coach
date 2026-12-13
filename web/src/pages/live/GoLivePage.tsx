@@ -1,5 +1,6 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAuth } from '../../auth/AuthContext';
 import {
   canUseDesktopLive,
@@ -14,9 +15,14 @@ import {
   StreamPreset,
   createBlankPreset,
   joinIngestEndpoint,
+  defaultLiveBitrate,
+  liveBitrateBounds,
+  liveOutputSize,
+  loadLiveBitrate,
   loadLiveQuality,
   loadPresetsForPlatform,
   loadSelectedPlatforms,
+  saveLiveBitrate,
   presetHasIngest,
   saveLiveQuality,
   saveSelectedPlatforms,
@@ -25,6 +31,13 @@ import {
 } from '../../live/streamKeys';
 import { isDesktopApp } from '../../lib/platform';
 import { SesLoader } from '../../ui/SesLoader';
+
+function formatElapsed(sec: number) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 /**
  * Go Live inside the installed Sacred Esports desktop app (Linux/Windows).
@@ -41,6 +54,9 @@ export function GoLivePage() {
   const [streamKey, setStreamKey] = useState('');
   const [title, setTitle] = useState('');
   const [quality, setQuality] = useState<LiveEncodeQuality>('720');
+  const [bitrate, setBitrate] = useState(defaultLiveBitrate('720'));
+  const [elapsed, setElapsed] = useState(0);
+  const startedAt = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +102,7 @@ export function GoLivePage() {
       if (cancelled) return;
       setSelected(platforms);
       setQuality(q);
+      setBitrate(loadLiveBitrate(q));
       setEditPlatform(platforms[0] ?? 'youtube');
       setStreaming(status.streaming);
       setRecording(status.recording);
@@ -127,6 +144,20 @@ export function GoLivePage() {
         .catch(() => undefined);
     }, 4000);
     return () => clearInterval(id);
+  }, [capturing]);
+
+  useEffect(() => {
+    if (!capturing) {
+      startedAt.current = null;
+      setElapsed(0);
+      return;
+    }
+    if (startedAt.current == null) startedAt.current = Date.now();
+    const id = window.setInterval(() => {
+      const start = startedAt.current ?? Date.now();
+      setElapsed(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
   }, [capturing]);
 
   const togglePlatform = (id: LivePlatform) => {
@@ -217,10 +248,18 @@ export function GoLivePage() {
       const status = await startDesktopLive({
         destinations,
         quality,
+        bitrateKbps: bitrate,
         record: opts.record,
       });
       setStreaming(status.streaming);
       setRecording(status.recording);
+      // The encode grabs the whole desktop. Park this window so the game
+      // fills the frame instead of this page sitting in the middle.
+      try {
+        await getCurrentWindow().minimize();
+      } catch {
+        /* window API unavailable outside the desktop shell */
+      }
       if (status.recordPath) setRecordPath(status.recordPath);
       const labels = readyPlatforms
         .map((id) => LIVE_PLATFORMS.find((p) => p.id === id)?.label ?? id)
@@ -251,6 +290,13 @@ export function GoLivePage() {
       setStreaming(false);
       setRecording(false);
       setStatusMsg('Stopped');
+      try {
+        const win = getCurrentWindow();
+        await win.unminimize();
+        await win.setFocus();
+      } catch {
+        /* window API unavailable outside the desktop shell */
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -292,6 +338,28 @@ export function GoLivePage() {
 
   return (
     <div className="page go-live-page">
+      {capturing ? (
+        <div className="go-live-widget" role="status">
+          <span className="go-live-widget-dot" aria-hidden="true" />
+          <strong>{recording && !streaming ? 'REC' : 'LIVE'}</strong>
+          <time dateTime={`PT${elapsed}S`}>{formatElapsed(elapsed)}</time>
+          <span>
+            {quality === '1440' ? '2K' : `${quality}p`} · {bitrate} kbps
+          </span>
+          <button type="button" onClick={() => void onEndAll()} disabled={busy}>
+            {busy ? 'Stopping…' : 'End'}
+          </button>
+        </div>
+      ) : null}
+      <div className="go-live-stage" aria-hidden={!capturing}>
+        <div className="go-live-stage-fill">
+          <p>
+            {capturing
+              ? 'Full desktop is on the stream. Switch to the game — this window minimizes so the game covers the frame.'
+              : `Output ${liveOutputSize(quality)} covers the whole frame. Start streaming, then open the game.`}
+          </p>
+        </div>
+      </div>
       <header className="go-live-header">
         <h1>Go Live</h1>
         <p role="status" className="go-live-status-line">
@@ -414,37 +482,53 @@ export function GoLivePage() {
                     disabled={capturing}
                   />
                 </label>
-                <div
-                  className="go-live-quality"
-                  role="group"
-                  aria-label="Encode quality"
-                >
-                  <span className="muted">Quality</span>
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-pressed={quality === '720'}
-                    onClick={() => {
-                      setQuality('720');
-                      saveLiveQuality('720');
-                    }}
+                <fieldset className="go-live-quality" disabled={capturing}>
+                  <legend>Quality</legend>
+                  {(
+                    [
+                      ['720', '720p'],
+                      ['1080', '1080p'],
+                      ['1440', '2K'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <label key={id}>
+                      <input
+                        type="radio"
+                        name="live-quality"
+                        value={id}
+                        checked={quality === id}
+                        onChange={() => {
+                          setQuality(id);
+                          saveLiveQuality(id);
+                          setBitrate(loadLiveBitrate(id));
+                        }}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="go-live-bitrate" htmlFor="live-bitrate">
+                  Bitrate
+                  <output htmlFor="live-bitrate">{bitrate} kbps</output>
+                  <input
+                    id="live-bitrate"
+                    name="bitrate"
+                    type="range"
+                    min={liveBitrateBounds(quality).min}
+                    max={liveBitrateBounds(quality).max}
+                    step={500}
+                    value={bitrate}
                     disabled={capturing}
-                  >
-                    720p
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-pressed={quality === '1080'}
-                    onClick={() => {
-                      setQuality('1080');
-                      saveLiveQuality('1080');
+                    onChange={(e) => {
+                      const next = saveLiveBitrate(quality, Number(e.target.value));
+                      setBitrate(next);
                     }}
-                    disabled={capturing}
-                  >
-                    1080p
-                  </button>
-                </div>
+                  />
+                  <span className="muted">
+                    {liveOutputSize(quality)} · fills the frame, no black bars.
+                    Default {defaultLiveBitrate(quality)} kbps.
+                  </span>
+                </label>
                 <div className="profile-actions">
                   <button
                     className="btn btn-ghost"

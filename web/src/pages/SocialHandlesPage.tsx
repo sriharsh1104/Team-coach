@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import * as orgApi from '../api/org';
 import type { OrgSocialHandles } from '../api/types';
 import { IconButton } from '../ui/IconButton';
+import { ListSkeleton } from '../ui/ListSkeleton';
+import { AppDialog } from '../ui/AppDialog';
 import { useAuth } from '../auth/AuthContext';
 
 type PlatformKey =
@@ -204,7 +206,7 @@ export function SocialHandlesPage() {
       </div>
       <div className="content">
         {loading ? (
-          <p className="muted">Loading…</p>
+          <ListSkeleton rows={6} />
         ) : (
           <div className="contact-list">
             {FIELDS.map((c) => {
@@ -262,17 +264,12 @@ export function SocialHandlesPage() {
         )}
 
         {editing ? (
-          <div
-            className="modal-backdrop"
-            role="presentation"
-            onClick={() => setEditing(null)}
+          <AppDialog
+            open
+            title={`Edit ${editing.label}`}
+            onClose={() => setEditing(null)}
           >
-            <form
-              className="modal-card"
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={onSave}
-            >
-              <h2>Edit {editing.label}</h2>
+            <form onSubmit={onSave}>
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -281,15 +278,15 @@ export function SocialHandlesPage() {
               />
               {error ? <p className="error">{error}</p> : null}
               <div className="modal-actions">
-                <button type="button" onClick={() => setEditing(null)}>
+                <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
                   Cancel
                 </button>
-                <button type="submit" disabled={saving}>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
                   {saving ? 'Saving…' : 'Save'}
                 </button>
               </div>
             </form>
-          </div>
+          </AppDialog>
         ) : null}
       </div>
     </>

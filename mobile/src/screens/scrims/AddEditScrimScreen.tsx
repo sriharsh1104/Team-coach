@@ -79,6 +79,17 @@ export function AddEditScrimScreen({ navigation, route }: Props) {
     ];
   });
   const [isSaving, setIsSaving] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
+
+  const chooseType = (next: ScrimEventType) => {
+    setType(next);
+    setTypeOpen(false);
+    if (next === 'SCRIM') {
+      // Scrims don't have a qualification/rounds concept — collapse
+      // back to a single date whenever switching away from Tournament.
+      setRounds((prev) => [{ ...prev[0], result: 'PENDING' }]);
+    }
+  };
 
   const updateRound = (index: number, patch: Partial<RoundDraft>) => {
     setRounds((prev) =>
@@ -174,31 +185,42 @@ export function AddEditScrimScreen({ navigation, route }: Props) {
           {isEditing ? 'Edit Entry' : 'Add Scrim / Tournament'}
         </Text>
 
-        <View style={staticStyles.row}>
-          <Pressable
-            style={[staticStyles.pill, type === 'SCRIM' && styles.pillActive]}
-            onPress={() => {
-              setType('SCRIM');
-              // Scrims don't have a qualification/rounds concept — collapse
-              // back to a single date whenever switching away from Tournament.
-              setRounds((prev) => [{ ...prev[0], result: 'PENDING' }]);
-            }}
-          >
-            <Text style={type === 'SCRIM' ? styles.pillTextActive : styles.pillText}>
-              Scrim
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[staticStyles.pill, type === 'TOURNAMENT' && styles.pillActive]}
-            onPress={() => setType('TOURNAMENT')}
-          >
-            <Text
-              style={type === 'TOURNAMENT' ? styles.pillTextActive : styles.pillText}
-            >
-              Tournament
-            </Text>
-          </Pressable>
-        </View>
+        <Text style={styles.sectionLabel}>Type</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Schedule type"
+          accessibilityState={{ expanded: typeOpen }}
+          style={[styles.checkRow, typeOpen && styles.checkRowOn]}
+          onPress={() => setTypeOpen((open) => !open)}
+        >
+          <Text style={styles.checkText}>
+            {type === 'TOURNAMENT' ? 'Tournament' : 'Scrim'}
+          </Text>
+          <Text style={styles.checkMark}>{typeOpen ? '▴' : '▾'}</Text>
+        </Pressable>
+        {typeOpen ? (
+          <View style={staticStyles.typeMenu}>
+            {(
+              [
+                ['SCRIM', 'Scrim'],
+                ['TOURNAMENT', 'Tournament'],
+              ] as const
+            ).map(([id, label]) => (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityLabel={`Select ${label}`}
+                accessibilityState={{ selected: type === id }}
+                style={[staticStyles.pill, type === id && styles.pillActive]}
+                onPress={() => chooseType(id)}
+              >
+                <Text style={type === id ? styles.pillTextActive : styles.pillText}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
         <TextInput
           style={shared.input}
@@ -362,6 +384,12 @@ const staticStyles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: 'transparent' },
   content: { padding: 24, paddingBottom: 40 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  typeMenu: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
   pill: {
     borderWidth: 1,
     borderColor: '#5f6368',

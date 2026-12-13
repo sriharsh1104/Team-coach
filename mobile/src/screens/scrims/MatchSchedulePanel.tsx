@@ -33,7 +33,6 @@ import {
 import { MainStackParamList } from '../../navigation/types';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { IconActionButton } from '../../ui/IconActionButton';
-import { SegmentedTabs } from '../../ui/SegmentedTabs';
 import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
@@ -46,9 +45,8 @@ import {
   cacheInvalidate,
 } from '../../api/queryCache';
 import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
-import { groupEntriesByDay } from '../stats/dayGroups';
 
-type Tab = 'upcoming' | 'past' | 'results';
+type ListView = 'upcoming' | 'past';
 
 function lastRelevantDate(event: ScrimEvent): number {
   const last = event.rounds[event.rounds.length - 1];
@@ -65,7 +63,8 @@ function isHistorical(event: ScrimEvent): boolean {
 export function MatchSchedulePanel({
   eventType,
 }: {
-  eventType: ScrimEventType;
+  /** Omit to list scrims and tournaments together. */
+  eventType?: ScrimEventType;
 }) {
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
@@ -81,11 +80,12 @@ export function MatchSchedulePanel({
   const [extractions, setExtractions] = useState<StatExtraction[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [uploadingEventId, setUploadingEventId] = useState<string | null>(null);
-  const [scheduleTab, setScheduleTab] = useState<Tab>('upcoming');
+  const [listView, setListView] = useState<ListView>('upcoming');
+  const [viewOpen, setViewOpen] = useState(false);
   const [viewingUrl, setViewingUrl] = useState<string | null>(null);
 
-  const mode: StatMode = eventType === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM';
-  const typeLabel = eventType === 'TOURNAMENT' ? 'Tournament' : 'Scrim';
+  const typeLabel =
+    eventType === 'TOURNAMENT' ? 'Tournament' : eventType === 'SCRIM' ? 'Scrim' : 'match';
 
   const resultByEventId = useMemo(() => {
     const map = new Map<string, StatExtraction>();
@@ -102,7 +102,7 @@ export function MatchSchedulePanel({
 
   const load = useCallback(
     async (opts?: { force?: boolean }) => {
-      const key = `${CacheKeys.scrimsList()}:${eventType}`;
+      const key = `${CacheKeys.scrimsList()}:${eventType ?? 'ALL'}`;
       if (!opts?.force) {
         const cached = cacheGet<{
           events: ScrimEvent[];
@@ -116,24 +116,39 @@ export function MatchSchedulePanel({
           return;
         }
       }
-      const [data, history, extractionList] = await Promise.all([
+      const modes: StatMode[] = eventType
+        ? [eventType === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM']
+        : ['SCRIM', 'TOURNAMENT'];
+      const [data, histories, extractionLists] = await Promise.all([
         scrimsApi.listScrims(),
-        statsApi
-          .getModeHistory(mode)
-          .catch(() => ({ entries: [] as ModeHistoryEntry[] })),
-        statsApi.listExtractions(mode).catch(() => [] as StatExtraction[]),
+        Promise.all(
+          modes.map((m) =>
+            statsApi
+              .getModeHistory(m)
+              .catch(() => ({ entries: [] as ModeHistoryEntry[] })),
+          ),
+        ),
+        Promise.all(
+          modes.map((m) =>
+            statsApi.listExtractions(m).catch(() => [] as StatExtraction[]),
+          ),
+        ),
       ]);
-      const filtered = data.filter((e) => e.type === eventType);
+      const filtered = eventType
+        ? data.filter((e) => e.type === eventType)
+        : data;
+      const historyEntries = histories.flatMap((h) => h.entries);
+      const extractionList = extractionLists.flat();
       cacheSet(key, {
         events: filtered,
-        history: history.entries,
+        history: historyEntries,
         extractions: extractionList,
       });
       setEvents(filtered);
-      setResultHistory(history.entries);
+      setResultHistory(historyEntries);
       setExtractions(extractionList);
     },
-    [eventType, mode],
+    [eventType],
   );
 
   useFocusEffect(
@@ -157,7 +172,7 @@ export function MatchSchedulePanel({
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    cacheInvalidate(`${CacheKeys.scrimsList()}:${eventType}`);
+    cacheInvalidate(`${CacheKeys.scrimsList()}:${eventType ?? 'ALL'}`);
     await load({ force: true });
     setIsRefreshing(false);
   };
@@ -206,7 +221,7 @@ export function MatchSchedulePanel({
         height: asset.height,
       });
       const { created } = await statsApi.requestExtractions({
-        mode,
+        mode: event.type === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM',
         mediaPostIds: [post.id],
         scrimEventId: event.id,
       });
@@ -228,10 +243,29 @@ export function MatchSchedulePanel({
   const past = events
     .filter(isHistorical)
     .sort((a, b) => lastRelevantDate(b) - lastRelevantDate(a));
-  const resultDays = useMemo(
-    () => groupEntriesByDay(resultHistory),
-    [resultHistory],
-  );
+  const resultSummary = useMemo(() => {
+    const tally = (mode: StatMode) =>
+      resultHistory
+        .filter((entry) => entry.mode === mode)
+        .reduce(
+          (acc, entry) => ({
+            kills: acc.kills + entry.kills,
+            assists: acc.assists + entry.assists,
+            damage: acc.damage + entry.damage,
+          }),
+          { kills: 0, assists: 0, damage: 0 },
+        );
+    return {
+      tournamentsPlayed: events.filter(
+        (event) => event.type === 'TOURNAMENT' && isHistorical(event),
+      ).length,
+      scrimsPlayed: events.filter(
+        (event) => event.type === 'SCRIM' && isHistorical(event),
+      ).length,
+      tournament: tally('TOURNAMENT'),
+      scrim: tally('SCRIM'),
+    };
+  }, [events, resultHistory]);
 
   const renderMatchCard = (item: ScrimEvent) => {
     const linked = resultByEventId.get(item.id);
@@ -242,6 +276,7 @@ export function MatchSchedulePanel({
       <View style={staticStyles.card}>
         <Text style={styles.cardTitle}>{item.title}</Text>
         <Text style={styles.meta}>
+          {item.type === 'TOURNAMENT' ? 'Tournament' : 'Scrim'} ·{' '}
           {formatDateTime(item.scheduledAt)} · by{' '}
           {item.createdByName}
           {item.rounds?.length ? ` · ${item.rounds.length} Round(s)` : ''}
@@ -307,104 +342,118 @@ export function MatchSchedulePanel({
     <View style={staticStyles.root}>
       <Text style={styles.hint}>
         {canManageMatchData
-          ? `Add ${typeLabel.toLowerCase()} date/time, then upload that match's scoreboard to update each player's ${typeLabel.toLowerCase()} stats.`
-          : `${typeLabel} schedule and results are visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`}
+          ? 'Pick Scrim or Tournament, add the date, then upload that match’s scoreboard when the result is in. BR and CS records stay separate.'
+          : 'Scrim and tournament schedule is visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.'}
       </Text>
 
-      <View style={staticStyles.tabPad}>
-        <SegmentedTabs
-          value={scheduleTab}
-          onChange={setScheduleTab}
-          tabs={
-            [
-              { value: 'upcoming', label: 'Upcoming' },
-              { value: 'past', label: 'Past' },
-              { value: 'results', label: 'Results' },
-            ] as const
-          }
-        />
+      <View style={staticStyles.summaryRow}>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>Tournaments played</Text>
+          <Text style={styles.summaryValue}>{resultSummary.tournamentsPlayed}</Text>
+        </View>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>Scrims played</Text>
+          <Text style={styles.summaryValue}>{resultSummary.scrimsPlayed}</Text>
+        </View>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>Tournament results</Text>
+          <Text style={styles.summaryValue}>
+            {resultSummary.tournament.kills}K
+          </Text>
+          <Text style={styles.summaryMeta}>
+            {resultSummary.tournament.assists}A · {resultSummary.tournament.damage} DMG
+          </Text>
+        </View>
+        <View style={styles.summaryCard}>
+          <Text style={styles.summaryLabel}>Scrim results</Text>
+          <Text style={styles.summaryValue}>{resultSummary.scrim.kills}K</Text>
+          <Text style={styles.summaryMeta}>
+            {resultSummary.scrim.assists}A · {resultSummary.scrim.damage} DMG
+          </Text>
+        </View>
       </View>
 
-      {scheduleTab !== 'results' ? (
-        <FlatList
-          style={staticStyles.list}
-          data={scheduleTab === 'upcoming' ? upcoming : past}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={staticStyles.listContent}
-          refreshControl={
-            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>
-              {scheduleTab === 'upcoming'
-                ? canManageMatchData
+      <View style={staticStyles.viewRow}>
+        <Text style={styles.viewTitle}>
+          {listView === 'upcoming' ? 'Upcoming' : 'Past'}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show"
+          accessibilityState={{ expanded: viewOpen }}
+          style={styles.viewSelect}
+          onPress={() => setViewOpen((open) => !open)}
+        >
+          <Text style={styles.viewSelectText}>
+            {listView === 'upcoming' ? 'Upcoming' : 'Past'}
+          </Text>
+          <Text style={styles.viewSelectText}>{viewOpen ? '▴' : '▾'}</Text>
+        </Pressable>
+      </View>
+      {viewOpen ? (
+        <View style={styles.viewMenu}>
+          {(
+            [
+              ['upcoming', 'Upcoming'],
+              ['past', 'Past'],
+            ] as const
+          ).map(([id, label]) => (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: listView === id }}
+              style={[styles.viewOption, listView === id && styles.viewOptionOn]}
+              onPress={() => {
+                setListView(id);
+                setViewOpen(false);
+              }}
+            >
+              <Text
+                style={listView === id ? styles.viewOptionTextOn : styles.viewOptionText}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <FlatList
+        style={staticStyles.list}
+        data={listView === 'upcoming' ? upcoming : past}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={staticStyles.listContent}
+        refreshControl={
+          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
+        }
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {listView === 'upcoming'
+              ? canManageMatchData
+                ? eventType
                   ? `No upcoming ${typeLabel.toLowerCase()}s. Add one below.`
-                  : `No upcoming ${typeLabel.toLowerCase()}s yet.`
-                : `No past ${typeLabel.toLowerCase()}s yet.`}
-            </Text>
-          }
-          renderItem={({ item }) => renderMatchCard(item)}
-        />
-      ) : (
-        <FlatList
-          style={staticStyles.list}
-          data={resultDays}
-          keyExtractor={(item: { dayKey: string }) => item.dayKey}
-          contentContainerStyle={staticStyles.listContent}
-          refreshControl={
-            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>
-              No {typeLabel.toLowerCase()} results yet. Upload from a match
-              above.
-            </Text>
-          }
-          renderItem={({ item: group }: { item: any }) => (
-            <View style={staticStyles.dayCard}>
-              <View style={styles.dayHeader}>
-                <Text style={styles.dayTitle}>{group.label}</Text>
-                <Text style={styles.dayTotals}>
-                  {group.kills}K / {group.assists}A
-                </Text>
-              </View>
-              {group.entries.map((entry: ModeHistoryEntry) => (
-                <SoftPressable
-                  key={entry.id}
-                  style={staticStyles.dayRow}
-                  onPress={() =>
-                    navigation.navigate('PlayerStats', {
-                      userId: entry.userId,
-                      name: entry.name,
-                      mode: entry.mode,
-                    })
-                  }
-                  pressScale={0.985}
-                  haptic={false}
-                >
-                  <Text style={staticStyles.dayName}>{entry.name}</Text>
-                  <Text style={styles.dayStats}>
-                    {entry.kills}K / {entry.assists}A
-                  </Text>
-                </SoftPressable>
-              ))}
-            </View>
-          )}
-        />
-      )}
+                  : 'No upcoming matches. Add a schedule below.'
+                : eventType
+                  ? `No upcoming ${typeLabel.toLowerCase()}s yet.`
+                  : 'No upcoming matches yet.'
+              : eventType
+                ? `No past ${typeLabel.toLowerCase()}s yet.`
+                : 'No past matches yet.'}
+          </Text>
+        }
+        renderItem={({ item }) => renderMatchCard(item)}
+      />
 
       {canManageMatchData ? (
         <View style={staticStyles.bottomBar}>
           <SoftPressable
             style={styles.addBtn}
-            onPress={() =>
-              navigation.navigate('AddEditScrim', { defaultType: eventType })
-            }
+            onPress={() => navigation.navigate('AddEditScrim', {})}
             accessibilityRole="button"
-            accessibilityLabel={`Add ${typeLabel}`}
+            accessibilityLabel="Add schedule"
             pressScale={0.97}
           >
-            <Text style={styles.addBtnText}>+ Add {typeLabel}</Text>
+            <Text style={styles.addBtnText}>+ Add schedule</Text>
           </SoftPressable>
         </View>
       ) : null}
@@ -446,6 +495,20 @@ export function MatchSchedulePanel({
 const staticStyles = StyleSheet.create({
   root: { flex: 1 },
   tabPad: { paddingHorizontal: 16 },
+  summaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 16,
+    marginBottom: 12,
+  },
+  viewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
   list: { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingBottom: 12 },
   card: {
@@ -500,6 +563,54 @@ function matchScheduleStyles(c: ThemeColors) {
       paddingHorizontal: 16,
     },
     empty: { textAlign: 'center' as const, color: c.textMuted, marginTop: 28 },
+    summaryCard: {
+      flexGrow: 1,
+      flexBasis: '46%',
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      backgroundColor: c.surface,
+    },
+    summaryLabel: {
+      color: c.textMuted,
+      fontSize: 11,
+      fontWeight: '700' as const,
+    },
+    summaryValue: {
+      color: c.text,
+      fontSize: 20,
+      fontWeight: '700' as const,
+      marginTop: 2,
+    },
+    summaryMeta: { color: c.textMuted, fontSize: 12, marginTop: 2 },
+    viewTitle: { color: c.text, fontSize: 16, fontWeight: '700' as const },
+    viewSelect: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 8,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 10,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      backgroundColor: c.surface,
+    },
+    viewSelectText: { color: c.text, fontWeight: '600' as const },
+    viewMenu: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: 10,
+      overflow: 'hidden' as const,
+      backgroundColor: c.surface,
+    },
+    viewOption: { paddingVertical: 12, paddingHorizontal: 14 },
+    viewOptionOn: { backgroundColor: c.chrome },
+    viewOptionText: { color: c.text, fontWeight: '600' as const },
+    viewOptionTextOn: { color: c.chromeInk, fontWeight: '700' as const },
     cardTitle: { fontSize: 16, fontWeight: '600' as const, color: c.text },
     meta: { color: c.textMuted, fontSize: 12, marginTop: 6 },
     link: { color: c.link, marginTop: 4 },

@@ -165,11 +165,11 @@ export function GuildHomeScreen({ navigation }: Props) {
                   pressScale={0.97}
                   style={styles.guildCodeChip}
                 >
-                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-                    {detail.orgCode ? ' · ' : ''}
-                  </Text>
-                  <Text style={[styles.guildCode, { color: theme.link }]}>
-                    Guild UID: {detail.freeFireGuildId}
+                  <Text
+                    style={[styles.guildCode, { color: theme.link }]}
+                    numberOfLines={1}
+                  >
+                    · UID {detail.freeFireGuildId}
                   </Text>
                 </SoftPressable>
               ) : null}
@@ -211,12 +211,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
-    flexWrap: 'wrap',
-    gap: 4,
+    flexWrap: 'nowrap',
+    minWidth: 0,
+    gap: 6,
   },
   guildCodeChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
   },
   guildCode: { fontSize: 11, fontWeight: '700' },
   subtitle: { fontSize: 11 },

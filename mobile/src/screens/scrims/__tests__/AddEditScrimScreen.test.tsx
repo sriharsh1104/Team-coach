@@ -84,12 +84,14 @@ describe('AddEditScrimScreen', () => {
   it('switching to TOURNAMENT reveals the Rounds UI; switching back to SCRIM hides it again', async () => {
     render(<AddEditScrimScreen navigation={navigation} route={{ params: {} } as any} />);
 
-    fireEvent.press(screen.getByText('Tournament'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Tournament'));
     expect(screen.getByText('Rounds')).toBeTruthy();
     expect(screen.getByText('Round 1')).toBeTruthy();
     expect(screen.getByText('Qualified')).toBeTruthy();
 
-    fireEvent.press(screen.getByText('Scrim'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Scrim'));
     expect(screen.queryByText('Rounds')).toBeNull();
     expect(screen.queryByText('Qualified')).toBeNull();
   });
@@ -99,7 +101,7 @@ describe('AddEditScrimScreen', () => {
 
     render(<AddEditScrimScreen navigation={navigation} route={{ params: {} } as any} />);
 
-    expect(screen.getByText(/09:30 PM/)).toBeTruthy();
+    expect(screen.getByText(/9:30 PM/)).toBeTruthy();
 
     jest.useRealTimers();
   });
@@ -108,12 +110,14 @@ describe('AddEditScrimScreen', () => {
     mockedScrimsApi.createScrim.mockResolvedValue(existingScrim as any);
     render(<AddEditScrimScreen navigation={navigation} route={{ params: {} } as any} />);
 
-    fireEvent.press(screen.getByText('Tournament'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Tournament'));
     fireEvent.press(screen.getByText('Qualified'));
     expect(screen.getByText('Round 2')).toBeTruthy();
     expect(screen.queryByLabelText('Add Round')).toBeNull();
 
-    fireEvent.press(screen.getByText('Scrim'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Scrim'));
     fireEvent.changeText(
       screen.getByPlaceholderText('Title (e.g. Practice vs Team Beta)'),
       'Practice Match',
@@ -130,7 +134,8 @@ describe('AddEditScrimScreen', () => {
 
   it('BUG FIX: hides "+ Add Round" until the current round has a result — Eliminated does not unlock it, only Qualified does', () => {
     render(<AddEditScrimScreen navigation={navigation} route={{ params: {} } as any} />);
-    fireEvent.press(screen.getByText('Tournament'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Tournament'));
 
     expect(screen.queryByLabelText('Add Round')).toBeNull();
 
@@ -156,7 +161,8 @@ describe('AddEditScrimScreen', () => {
     mockedScrimsApi.createScrim.mockResolvedValue(existingScrim as any);
     render(<AddEditScrimScreen navigation={navigation} route={{ params: {} } as any} />);
 
-    fireEvent.press(screen.getByText('Tournament'));
+    fireEvent.press(screen.getByLabelText('Schedule type'));
+    fireEvent.press(screen.getByLabelText('Select Tournament'));
     fireEvent.changeText(
       screen.getByPlaceholderText('Title (e.g. Practice vs Team Beta)'),
       '  Grand Final  ',

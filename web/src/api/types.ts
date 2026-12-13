@@ -229,6 +229,8 @@ export interface ChatChannel {
 export interface ChatTeammate {
   userId: string;
   name: string;
+  /** Present for hub search (name + email). */
+  email?: string | null;
   avatarUrl: string | null;
   /** Free Fire IGN — used for @mentions in chat. */
   inGameName: string | null;

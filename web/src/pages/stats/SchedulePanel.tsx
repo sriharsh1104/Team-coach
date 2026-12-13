@@ -19,12 +19,13 @@ import {
   StatExtraction,
   StatMode,
 } from '../../api/types';
+import { AppDialog } from '../../ui/AppDialog';
 import { ScheduleDateTimeField } from '../../ui/ScheduleDateTimeField';
 import { SesLoader } from '../../ui/SesLoader';
 import { ExtractionReviewModal } from './ExtractionReviewModal';
 import { IconButton } from '../../ui/IconButton';
 
-type ScheduleTab = 'upcoming' | 'past' | 'results';
+type ListView = 'upcoming' | 'past';
 
 function lastRelevantDate(event: ScrimEvent): number {
   const last = event.rounds[event.rounds.length - 1];
@@ -109,7 +110,8 @@ export function SchedulePanel({
   eventType,
   canManage = true,
 }: {
-  eventType: ScrimEventType;
+  /** Omit to list scrims and tournaments together. */
+  eventType?: ScrimEventType;
   /** IGL / coach / owner — everyone else can still view the schedule. */
   canManage?: boolean;
 }) {
@@ -134,12 +136,11 @@ export function SchedulePanel({
   const [remind30, setRemind30] = useState(false);
   const [remind10, setRemind10] = useState(true);
   const [rounds, setRounds] = useState<RoundDraft[]>(emptyRounds);
-  const [scheduleTab, setScheduleTab] = useState<ScheduleTab>('upcoming');
+  const [listView, setListView] = useState<ListView>('upcoming');
   const [resultHistory, setResultHistory] = useState<ModeHistoryEntry[]>([]);
   const [extractions, setExtractions] = useState<StatExtraction[]>([]);
 
-  const mode: StatMode = tab === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM';
-  const cacheKey = CacheKeys.scrimsList(tab);
+  const cacheKey = CacheKeys.scrimsList(tab ?? 'ALL');
   const historyKey = `${cacheKey}:history`;
 
   const reload = useCallback(async (opts?: { force?: boolean }) => {
@@ -168,22 +169,30 @@ export function SchedulePanel({
       () => scrimsApi.listScrims(),
       { force: opts?.force },
     );
-    const filtered = allEvents.filter((e) => e.type === tab);
+    const filtered = tab
+      ? allEvents.filter((e) => e.type === tab)
+      : allEvents;
+    const modes: StatMode[] = tab
+      ? [tab === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM']
+      : ['SCRIM', 'TOURNAMENT'];
 
-    // Upcoming/Past only need events + linked extractions; history waits for Results.
-    const needHistory = scheduleTab === 'results';
-    const extractionList = await statsApi
-      .listExtractions(mode)
-      .catch(() => [] as StatExtraction[]);
+    const extractionLists = await Promise.all(
+      modes.map((m) =>
+        statsApi.listExtractions(m).catch(() => [] as StatExtraction[]),
+      ),
+    );
+    const extractionList = extractionLists.flat();
     let historyEntries =
       cacheGet<ModeHistoryEntry[]>(historyKey) ?? ([] as ModeHistoryEntry[]);
-    if (needHistory) {
-      const history = await statsApi
-        .getModeHistory(mode)
-        .catch(() => ({ entries: [] as ModeHistoryEntry[] }));
-      historyEntries = history.entries;
-      cacheSet(historyKey, historyEntries);
-    }
+    const histories = await Promise.all(
+      modes.map((m) =>
+        statsApi
+          .getModeHistory(m)
+          .catch(() => ({ entries: [] as ModeHistoryEntry[] })),
+      ),
+    );
+    historyEntries = histories.flatMap((h) => h.entries);
+    cacheSet(historyKey, historyEntries);
 
     cacheSet(cacheKey, {
       events: filtered,
@@ -193,20 +202,11 @@ export function SchedulePanel({
     setItems(filtered);
     setResultHistory(historyEntries);
     setExtractions(extractionList);
-  }, [cacheKey, historyKey, mode, scheduleTab, tab]);
+  }, [cacheKey, historyKey, tab]);
 
   useEffect(() => {
     reload().catch(() => setListError('Could not load scrims / tournaments'));
   }, [reload]);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !busy) closeModal();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [modalOpen, busy]);
 
   const upcoming = useMemo(
     () =>
@@ -222,13 +222,36 @@ export function SchedulePanel({
         .sort((a, b) => lastRelevantDate(b) - lastRelevantDate(a)),
     [items],
   );
-  const listRows = scheduleTab === 'upcoming' ? upcoming : past;
+  const listRows = listView === 'upcoming' ? upcoming : past;
+  const resultSummary = useMemo(() => {
+    const tally = (mode: StatMode) =>
+      resultHistory
+        .filter((entry) => entry.mode === mode)
+        .reduce(
+          (acc, entry) => ({
+            kills: acc.kills + entry.kills,
+            assists: acc.assists + entry.assists,
+            damage: acc.damage + entry.damage,
+          }),
+          { kills: 0, assists: 0, damage: 0 },
+        );
+    return {
+      tournamentsPlayed: items.filter(
+        (event) => event.type === 'TOURNAMENT' && isHistorical(event),
+      ).length,
+      scrimsPlayed: items.filter(
+        (event) => event.type === 'SCRIM' && isHistorical(event),
+      ).length,
+      tournament: tally('TOURNAMENT'),
+      scrim: tally('SCRIM'),
+    };
+  }, [items, resultHistory]);
 
-  const typeLabel = tab === 'TOURNAMENT' ? 'Tournament' : 'Scrim';
+  const typeLabel = tab === 'TOURNAMENT' ? 'Tournament' : tab === 'SCRIM' ? 'Scrim' : 'match';
 
   function openCreate() {
     setEditing(null);
-    setType(tab);
+    setType('SCRIM');
     setTitle('');
     setPlatform('');
     setNotes('');
@@ -443,7 +466,7 @@ export function SchedulePanel({
       <div className="panel stats-schedule-panel">
         <div className="records-panel-head">
           <h3 style={{ margin: 0 }}>
-            {typeLabel} schedule
+            {tab ? `${typeLabel} schedule` : 'Schedule'}
             <span className="muted" style={{ marginLeft: 8, fontWeight: 500 }}>
               ({items.length})
             </span>
@@ -454,83 +477,68 @@ export function SchedulePanel({
               className="btn btn-primary topbar-add-btn"
               onClick={openCreate}
             >
-              + Add {typeLabel}
+              + {tab ? `Add ${typeLabel}` : 'Add schedule'}
             </button>
           ) : null}
         </div>
 
         <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
           {canManage
-            ? `Add ${typeLabel.toLowerCase()} date/time, then upload that match's scoreboard — same flow as mobile.`
-            : `${typeLabel} schedule is visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`}
+            ? tab
+              ? `Add ${typeLabel.toLowerCase()} date/time, then upload that match's scoreboard.`
+              : 'Pick Scrim or Tournament, add the date, then upload that match’s scoreboard when the result is in.'
+            : 'Scrim and tournament schedule is visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.'}
         </p>
 
-        <nav className="stats-subtabs" aria-label="Schedule view" role="tablist">
-          {(
-            [
-              ['upcoming', 'Upcoming'],
-              ['past', 'Past'],
-              ['results', 'Results'],
-            ] as const
-          ).map(([id, text]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={scheduleTab === id}
-              className={`stats-subtab${scheduleTab === id ? ' active' : ''}`}
-              onClick={() => setScheduleTab(id)}
-            >
-              {text}
-            </button>
-          ))}
-        </nav>
-
-        {scheduleTab === 'results' ? (
-          <div className="record-table-wrap" style={{ marginTop: 8 }}>
-            <table className="record-table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Player</th>
-                  <th className="points-col">K</th>
-                  <th className="points-col">D</th>
-                  <th className="points-col">A</th>
-                  <th className="points-col">DMG</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resultHistory.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>
-                      {new Date(entry.recordedAt).toLocaleString(undefined, {
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </td>
-                    <td>
-                      <strong>{entry.name}</strong>
-                    </td>
-                    <td className="points-col">{entry.kills}</td>
-                    <td className="points-col">{entry.deaths}</td>
-                    <td className="points-col">{entry.assists}</td>
-                    <td className="points-col">{entry.damage}</td>
-                  </tr>
-                ))}
-                {resultHistory.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="muted">
-                      No {typeLabel.toLowerCase()} results yet.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
+        <div className="sched-summary" aria-label="Results">
+          <div className="sched-summary-card">
+            <span>Tournaments played</span>
+            <strong>{resultSummary.tournamentsPlayed}</strong>
           </div>
-        ) : (
-          <div className="record-table-wrap" style={{ marginTop: 8 }}>
+          <div className="sched-summary-card">
+            <span>Scrims played</span>
+            <strong>{resultSummary.scrimsPlayed}</strong>
+          </div>
+          <div className="sched-summary-card">
+            <span>Tournament results</span>
+            <strong>
+              {resultSummary.tournament.kills}
+              <small>K</small>
+            </strong>
+            <em>
+              {resultSummary.tournament.assists}A · {resultSummary.tournament.damage} DMG
+            </em>
+          </div>
+          <div className="sched-summary-card">
+            <span>Scrim results</span>
+            <strong>
+              {resultSummary.scrim.kills}
+              <small>K</small>
+            </strong>
+            <em>
+              {resultSummary.scrim.assists}A · {resultSummary.scrim.damage} DMG
+            </em>
+          </div>
+        </div>
+
+        <div className="sched-view-row">
+          <h4>{listView === 'upcoming' ? 'Upcoming' : 'Past'}</h4>
+          <label className="sched-view-label" htmlFor="schedule-view">
+            Show
+            <select
+              id="schedule-view"
+              name="scheduleView"
+              className="brand-select"
+              value={listView}
+              onChange={(e) => setListView(e.target.value as ListView)}
+            >
+              <option value="upcoming">Upcoming</option>
+              <option value="past">Past</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="record-table-wrap">
             <table className="record-table">
               <thead>
                 <tr>
@@ -562,6 +570,9 @@ export function SchedulePanel({
                       <td className="record-sno">{index + 1}</td>
                       <td>
                         <strong>{event.title}</strong>
+                        <span className="record-note">
+                          {event.type === 'TOURNAMENT' ? 'Tournament' : 'Scrim'}
+                        </span>
                         {event.type === 'TOURNAMENT' && event.rounds?.length ? (
                           <span className="record-note">
                             {event.rounds.length} round
@@ -629,16 +640,19 @@ export function SchedulePanel({
                 {listRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="muted">
-                      {scheduleTab === 'upcoming'
-                        ? `No upcoming ${typeLabel.toLowerCase()}s. Tap Add ${typeLabel}.`
-                        : `No past ${typeLabel.toLowerCase()}s yet.`}
+                      {listView === 'upcoming'
+                        ? tab
+                          ? `No upcoming ${typeLabel.toLowerCase()}s. Tap Add ${typeLabel}.`
+                          : 'No upcoming matches. Tap Add schedule.'
+                        : tab
+                          ? `No past ${typeLabel.toLowerCase()}s yet.`
+                          : 'No past matches yet.'}
                     </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
           </div>
-        )}
       </div>
 
       {reviewing ? (
@@ -650,62 +664,38 @@ export function SchedulePanel({
         />
       ) : null}
 
-      {modalOpen ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={closeModal}
-        >
-          <div
-            className="modal-card modal-card-wide"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="scrim-modal-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2 id="scrim-modal-title">
-                {editing ? 'Edit entry' : 'Add Scrim / Tournament'}
-              </h2>
-              <button
-                type="button"
-                className="btn btn-ghost modal-close"
-                onClick={closeModal}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <form className="modal-body" onSubmit={onSubmit}>
-              <div className="scrim-type-row" role="group" aria-label="Type">
-                {(
-                  [
-                    ['SCRIM', 'Scrim'],
-                    ['TOURNAMENT', 'Tournament'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`profile-tab${type === id ? ' active' : ''}`}
-                    onClick={() => {
-                      setType(id);
-                      if (id === 'SCRIM') {
-                        setRounds((prev) => [
-                          { ...prev[0], result: 'PENDING' },
-                        ]);
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+      <AppDialog
+        open={modalOpen}
+        onClose={closeModal}
+        title={editing ? 'Edit entry' : 'Add Scrim / Tournament'}
+        wide
+      >
+            <form className="sched-form" onSubmit={onSubmit}>
+              <div className="field">
+                <label htmlFor="scrim-type">Type</label>
+                <select
+                  id="scrim-type"
+                  name="type"
+                  className="brand-select"
+                  value={type}
+                  onChange={(e) => {
+                    const next = e.target.value as ScrimEventType;
+                    setType(next);
+                    if (next === 'SCRIM') {
+                      setRounds((prev) => [{ ...prev[0], result: 'PENDING' }]);
+                    }
+                  }}
+                >
+                  <option value="SCRIM">Scrim</option>
+                  <option value="TOURNAMENT">Tournament</option>
+                </select>
               </div>
 
               <div className="field">
                 <label htmlFor="scrim-title">Title</label>
                 <input
                   id="scrim-title"
+                  name="title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={
@@ -718,27 +708,27 @@ export function SchedulePanel({
                 />
               </div>
 
-              <div className="field">
-                <span className="field-label">Team reminders</span>
-                <div className="scrim-check-row">
-                  <label className="scrim-check">
-                    <input
-                      type="checkbox"
-                      checked={remind30}
-                      onChange={(e) => setRemind30(e.target.checked)}
-                    />
-                    30 minutes before (optional)
-                  </label>
-                  <label className="scrim-check">
-                    <input
-                      type="checkbox"
-                      checked={remind10}
-                      onChange={(e) => setRemind10(e.target.checked)}
-                    />
-                    15 minutes before (default)
-                  </label>
-                </div>
-              </div>
+              <fieldset className="sched-fieldset">
+                <legend>Team reminders</legend>
+                <label className="sched-check">
+                  <input
+                    type="checkbox"
+                    name="remind30"
+                    checked={remind30}
+                    onChange={(e) => setRemind30(e.target.checked)}
+                  />
+                  30 minutes before (optional)
+                </label>
+                <label className="sched-check">
+                  <input
+                    type="checkbox"
+                    name="remind10"
+                    checked={remind10}
+                    onChange={(e) => setRemind10(e.target.checked)}
+                  />
+                  15 minutes before (default)
+                </label>
+              </fieldset>
 
               {type === 'SCRIM' ? (
                 <ScheduleDateTimeField
@@ -779,12 +769,17 @@ export function SchedulePanel({
                             updateRound(index, { scheduledAt })
                           }
                         />
-                        <div className="scrim-type-row" style={{ marginTop: 10 }}>
+                        <div
+                          className="sched-segment"
+                          role="group"
+                          aria-label={`Round ${round.roundNumber} result`}
+                        >
                           {RESULT_OPTIONS.map((opt) => (
                             <button
                               key={opt.value}
                               type="button"
-                              className={`profile-tab${round.result === opt.value ? ' active' : ''}`}
+                              className={round.result === opt.value ? 'is-active' : undefined}
+                              aria-pressed={round.result === opt.value}
                               onClick={() => {
                                 updateRound(index, { result: opt.value });
                                 if (
@@ -866,9 +861,7 @@ export function SchedulePanel({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      ) : null}
+      </AppDialog>
       {busy ? <SesLoader label="Saving event" /> : null}
       {uploadForId ? <SesLoader label="Running OCR" /> : null}
     </>

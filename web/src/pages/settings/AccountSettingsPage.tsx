@@ -11,6 +11,7 @@ import {
 } from '../../auth/passwordRules';
 import { useAuth } from '../../auth/AuthContext';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 import { SesLoader } from '../../ui/SesLoader';
 
 export type AccountSettingsSection =
@@ -902,7 +903,7 @@ export function AccountSettingsPage() {
           </p>
           {sessionsError ? <p className="error">{sessionsError}</p> : null}
           {!sessionsLoaded ? (
-            <p className="muted">Loading…</p>
+            <ListSkeleton rows={4} />
           ) : (
             <>
               {sessions.map((row) => {
@@ -981,7 +982,7 @@ export function AccountSettingsPage() {
           {recoveryError ? <p className="error">{recoveryError}</p> : null}
           {recoveryInfo ? <p className="muted">{recoveryInfo}</p> : null}
           {!recoveryLoaded ? (
-            <p className="muted">Loading…</p>
+            <ListSkeleton rows={3} />
           ) : recovery?.verified && recovery.recoveryEmail ? (
             <>
               <p className="security-status on">
@@ -1071,7 +1072,7 @@ export function AccountSettingsPage() {
           — your own Profile screen still shows everything.
         </p>
         {!privacyLoaded ? (
-          <p className="muted">Loading…</p>
+          <ListSkeleton rows={5} />
         ) : (
           <>
             <p className="settings-section-label">Contact</p>

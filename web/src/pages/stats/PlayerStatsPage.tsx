@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import * as statsApi from '../../api/stats';
 import * as usersApi from '../../api/users';
 import { PlayerStatsDetail, STAT_MODES, StatMode } from '../../api/types';
-import { SesLoader } from '../../ui/SesLoader';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 
 function errorMessage(err: unknown, fallback: string) {
   const msg = (err as { response?: { data?: { message?: string | string[] } } })
@@ -89,7 +89,7 @@ export function PlayerStatsPage() {
         {error ? <p className="error">{error}</p> : null}
 
         {loading ? (
-          <SesLoader label="Loading stats" />
+          <ListSkeleton rows={5} />
         ) : detail ? (
           <>
             <div className="stat-tile-row">

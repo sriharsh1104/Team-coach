@@ -9,6 +9,7 @@ import {
   AdminOrgList,
   AdminOverview,
 } from '../../api/admin';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 
 const PAGE_SIZE = 25;
 /** Health is the one panel worth re-reading on its own; the rest is manual. */
@@ -1005,7 +1006,7 @@ function VoiceAccessTab({
 
       <section className="admin-section">
         <h2>Who has it ({users?.length ?? 0})</h2>
-        {!users ? <p className="muted">Loading…</p> : null}
+        {!users ? <ListSkeleton rows={5} /> : null}
         {users && users.length === 0 ? (
           <p className="muted">Nobody has 1-on-1 voice yet.</p>
         ) : null}

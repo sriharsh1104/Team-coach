@@ -19,7 +19,6 @@ import {
   ModeHistoryEntry,
   StatExtraction,
   StatMode,
-  STAT_MODES,
 } from '../../api/types';
 import { MainStackParamList } from '../../navigation/types';
 import { Screen } from '../../brand/Screen';
@@ -45,10 +44,8 @@ import { useCanManageMatchData } from '../../hooks/useCanManageMatchData';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Stats'>;
 type ViewTab = 'board' | 'days';
-
-function isGrindMode(mode: StatMode) {
-  return mode === 'BR' || mode === 'CS';
-}
+type Section = 'records' | 'schedule';
+type RecordMode = Extract<StatMode, 'BR' | 'CS'>;
 
 // Review is coach/owner-only (StatsService.requireReviewAccess) — a plain
 // player tapping "Review" on their own upload would just hit a 403, so they
@@ -89,7 +86,11 @@ export function StatsHomeScreen({ navigation, route }: Props) {
   const realtime = useOrgRealtimeOptional();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
   const canUpload = useCanManageMatchData();
-  const [mode, setMode] = useState<StatMode>(route.params?.mode ?? 'BR');
+  const paramMode = route.params?.mode;
+  const [section, setSection] = useState<Section>(
+    paramMode === 'SCRIM' || paramMode === 'TOURNAMENT' ? 'schedule' : 'records',
+  );
+  const [mode, setMode] = useState<RecordMode>(paramMode === 'CS' ? 'CS' : 'BR');
   const [viewTab, setViewTab] = useState<ViewTab>('board');
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [history, setHistory] = useState<ModeHistoryEntry[]>([]);
@@ -102,11 +103,8 @@ export function StatsHomeScreen({ navigation, route }: Props) {
     hasFreshEnough(`stats:bundle:${mode}`),
   );
 
-  const grind = isGrindMode(mode);
-
   const load = useCallback(
-    async (selected: StatMode, opts?: { force?: boolean }) => {
-      if (!isGrindMode(selected)) return;
+    async (selected: RecordMode, opts?: { force?: boolean }) => {
       const cacheKey = `stats:bundle:${selected}`;
       if (!opts?.force) {
         const cached = cacheGet<ModeBundle>(cacheKey);
@@ -169,7 +167,7 @@ export function StatsHomeScreen({ navigation, route }: Props) {
     });
   }, [realtime, load, mode]);
 
-  const onSelectMode = (next: StatMode) => {
+  const onSelectMode = (next: RecordMode) => {
     setMode(next);
     void load(next);
   };
@@ -195,7 +193,6 @@ export function StatsHomeScreen({ navigation, route }: Props) {
 
   /** BR / CS — multiple scoreboard screenshots in one pick, one batch request. */
   const onUploadScoreboards = async () => {
-    if (!grind) return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert('Permission Needed', 'Allow gallery access to upload scoreboards.');
@@ -260,25 +257,30 @@ export function StatsHomeScreen({ navigation, route }: Props) {
     }
   };
 
-  const modeLabel = STAT_MODES.find((m) => m.mode === mode)?.label ?? mode;
+  const modeLabel = mode;
   const dayGroups = useMemo(() => groupEntriesByDay(history), [history]);
 
-  const modeChips = (
+  const sectionChips = (
     <View style={styles.modeTrack}>
-      {STAT_MODES.map((item) => {
-        const active = mode === item.mode;
+      {(
+        [
+          ['records', 'BR / CS records'],
+          ['schedule', 'Schedule'],
+        ] as const
+      ).map(([id, label]) => {
+        const active = section === id;
         return (
           <SoftPressable
-            key={item.mode}
-            onPress={() => onSelectMode(item.mode)}
+            key={id}
+            onPress={() => setSection(id)}
             style={[staticStyles.modeChip, active && styles.modeChipActive]}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={item.label}
+            accessibilityLabel={label}
             pressScale={0.96}
           >
             <Text style={active ? styles.modeTextActive : styles.modeText}>
-              {item.label}
+              {label}
             </Text>
           </SoftPressable>
         );
@@ -286,23 +288,43 @@ export function StatsHomeScreen({ navigation, route }: Props) {
     </View>
   );
 
-  if (!grind) {
+  const recordChips = (
+    <View style={styles.modeTrack}>
+      {(['BR', 'CS'] as const).map((id) => {
+        const active = mode === id;
+        return (
+          <SoftPressable
+            key={id}
+            onPress={() => onSelectMode(id)}
+            style={[staticStyles.modeChip, active && styles.modeChipActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={id}
+            pressScale={0.96}
+          >
+            <Text style={active ? styles.modeTextActive : styles.modeText}>
+              {id}
+            </Text>
+          </SoftPressable>
+        );
+      })}
+    </View>
+  );
+
+  if (section === 'schedule') {
     return (
       <Screen>
         <View style={staticStyles.root}>
           <View style={staticStyles.header}>
             <Text style={shared.title}>Stats</Text>
             <Text style={styles.hint}>
-              {mode === 'SCRIM'
-                ? 'Scrims — schedule match date/time, then upload that match result. BR/CS grind is a separate tab.'
-                : 'Tournament — schedule rounds, then upload each result. BR/CS grind is a separate tab.'}
+              Scrim and tournament schedules live here. Pick the type when you
+              add one, then upload the scoreboard on that entry. BR and CS
+              records stay separate.
             </Text>
-            {modeChips}
+            {sectionChips}
           </View>
-          <MatchSchedulePanel
-            key={mode}
-            eventType={mode === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM'}
-          />
+          <MatchSchedulePanel />
         </View>
       </Screen>
     );
@@ -312,10 +334,11 @@ export function StatsHomeScreen({ navigation, route }: Props) {
     <>
       <Text style={shared.title}>Stats</Text>
       <Text style={styles.hint}>
-        {modeLabel} grind — upload one or more scoreboards. Only matched
-        teammates update. Scrims / Tournament are separate tabs.
+        {modeLabel} records — upload scoreboard screenshots. These stats stay
+        separate from scrim and tournament results.
       </Text>
-      {modeChips}
+      {sectionChips}
+      {recordChips}
 
       <SegmentedTabs
         value={viewTab}
@@ -394,7 +417,7 @@ export function StatsHomeScreen({ navigation, route }: Props) {
             ListEmptyComponent={
               boardReady ? (
                 <Text style={styles.empty}>
-                  No {modeLabel} grind stats yet. Upload scoreboard(s) below.
+                  No {modeLabel} records yet. Upload scoreboard(s) below.
                 </Text>
               ) : (
                 <SkeletonList count={6} avatar={false} />

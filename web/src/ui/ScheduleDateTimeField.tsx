@@ -118,24 +118,31 @@ export function ScheduleDateTimeField({
     minute: '2-digit',
   });
 
+  const timeLabelId = `${dateId}-time`;
+
   return (
     <div className="sched-dt">
       <span className="sched-dt-label">{label}</span>
-
-      <label className="sched-dt-sub" htmlFor={dateId}>
-        Date
-      </label>
-      <input
-        id={dateId}
-        className="sched-dt-date"
-        type="date"
-        value={toDateInput(date)}
-        onChange={(e) => commit(withDate(date, e.target.value))}
-        required
-      />
-
-      <span className="sched-dt-sub">Time</span>
-      <div className="sched-dt-time">
+      <div className="sched-dt-grid">
+        <div className="sched-dt-col">
+          <label className="sched-dt-sub" htmlFor={dateId}>
+            Date
+          </label>
+          <input
+            id={dateId}
+            className="sched-dt-date"
+            type="date"
+            name={`${dateId}-date`}
+            value={toDateInput(date)}
+            onChange={(e) => commit(withDate(date, e.target.value))}
+            required
+          />
+        </div>
+        <div className="sched-dt-col">
+          <span className="sched-dt-sub" id={timeLabelId}>
+            Time
+          </span>
+          <div className="sched-dt-time" role="group" aria-labelledby={timeLabelId}>
         <input
           id={hourId}
           className="sched-dt-num"
@@ -172,6 +179,7 @@ export function ScheduleDateTimeField({
               {p}
             </button>
           ))}
+          </div>
         </div>
       </div>
 

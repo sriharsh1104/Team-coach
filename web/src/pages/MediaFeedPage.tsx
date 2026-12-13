@@ -6,6 +6,7 @@ import * as orgApi from '../api/org';
 import { MediaPost } from '../api/types';
 import { useCachedQuery } from '../hooks/useCachedQuery';
 import { ListSkeleton } from '../ui/ListSkeleton';
+import { AppDialog } from '../ui/AppDialog';
 
 function errorMessage(err: unknown, fallback: string) {
   const msg = (err as { response?: { data?: { message?: string | string[] } } })
@@ -106,56 +107,34 @@ export function MediaFeedPage() {
       </div>
 
       {viewer ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={() => setViewer(null)}
+        <AppDialog
+          open
+          wide
+          title={viewer.uploaderName}
+          onClose={() => setViewer(null)}
         >
-          <div
-            className="modal-card modal-card-wide"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>
-                <Link
-                  to={`/members/${viewer.uploaderId}`}
-                  className="member-name-link"
-                >
-                  {viewer.uploaderName}
-                </Link>
-              </h2>
-              <button
-                type="button"
-                className="btn btn-ghost modal-close"
-                onClick={() => setViewer(null)}
-              >
-                Close
-              </button>
-            </div>
-            <div className="modal-body">
-              {viewer.type === 'IMAGE' ? (
-                <img
-                  src={resolveMediaUrl(viewer.url) ?? ''}
-                  alt={viewer.caption ?? 'Upload'}
-                  className="media-viewer-image"
-                />
-              ) : (
-                <video
-                  src={resolveMediaUrl(viewer.url) ?? ''}
-                  controls
-                  autoPlay
-                  className="media-viewer-video"
-                />
-              )}
-              {viewer.caption ? <p>{viewer.caption}</p> : null}
-              <p className="muted">
-                {new Date(viewer.createdAt).toLocaleString()}
-              </p>
-            </div>
-          </div>
-        </div>
+          {viewer.type === 'IMAGE' ? (
+            <img
+              src={resolveMediaUrl(viewer.url) ?? ''}
+              alt={viewer.caption ?? 'Upload'}
+              className="media-viewer-image"
+            />
+          ) : (
+            <video
+              src={resolveMediaUrl(viewer.url) ?? ''}
+              controls
+              autoPlay
+              className="media-viewer-video"
+            />
+          )}
+          <p>
+            <Link to={`/members/${viewer.uploaderId}`} className="member-name-link">
+              {viewer.uploaderName}
+            </Link>
+          </p>
+          {viewer.caption ? <p>{viewer.caption}</p> : null}
+          <p className="muted">{new Date(viewer.createdAt).toLocaleString()}</p>
+        </AppDialog>
       ) : null}
     </>
   );

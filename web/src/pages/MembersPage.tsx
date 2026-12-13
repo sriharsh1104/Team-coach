@@ -20,7 +20,7 @@ export function MembersPage() {
           <p>
             {org
               ? `${members.length} roster member(s)`
-              : 'Loading…'}
+              : 'Loading roster'}
           </p>
         </div>
       </div>

@@ -25,8 +25,43 @@ import {
   type MentionCandidate,
 } from '../lib/chatMentions';
 import { ImageEditDialog } from '../media/ImageEditDialog';
+import { ListSkeleton } from '../ui/ListSkeleton';
+import { AppDialog } from '../ui/AppDialog';
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+function mergeTeammates(
+  ...lists: Array<ChatTeammate[] | undefined | null>
+): ChatTeammate[] {
+  const byId = new Map<string, ChatTeammate>();
+  for (const list of lists) {
+    for (const row of list ?? []) {
+      if (!row?.userId) continue;
+      const prev = byId.get(row.userId);
+      byId.set(row.userId, prev ? { ...prev, ...row } : row);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function ContactAvatar({
+  name,
+  url,
+}: {
+  name: string;
+  url: string | null | undefined;
+}) {
+  const src = url ? resolveMediaUrl(url) : null;
+  const initial = (name.trim().charAt(0) || '?').toUpperCase();
+  if (src) {
+    return <img className="chat-contact-avatar" src={src} alt="" />;
+  }
+  return (
+    <span className="chat-contact-avatar chat-contact-avatar--fallback" aria-hidden="true">
+      {initial}
+    </span>
+  );
+}
 
 function MessageBody({
   text,
@@ -198,6 +233,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const { user, org, guild } = useAuth();
   const canDirectVoice = !!user?.canDirectVoice;
   const [channels, setChannels] = useState<ChatChannel[]>([]);
+  const [inboxReady, setInboxReady] = useState(false);
   const [teammates, setTeammates] = useState<ChatTeammate[]>([]);
   const [rosterMentionables, setRosterMentionables] = useState<ChatTeammate[]>(
     [],
@@ -217,7 +253,6 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newDmQuery, setNewDmQuery] = useState('');
   const newDmSearchRef = useRef<HTMLInputElement | null>(null);
-  const newChatDialogRef = useRef<HTMLDialogElement | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -386,9 +421,21 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     return newChatCandidates.filter((t) => {
       const name = t.name.toLowerCase();
       const ign = (t.inGameName ?? '').toLowerCase();
-      return name.includes(q) || ign.includes(q);
+      const email = (t.email ?? '').toLowerCase();
+      return name.includes(q) || ign.includes(q) || email.includes(q);
     });
   }, [newChatCandidates, newDmQuery]);
+
+  const [inboxQuery, setInboxQuery] = useState('');
+  const inboxQ = inboxQuery.trim().toLowerCase();
+  const filteredGroupChannels = useMemo(() => {
+    if (!inboxQ) return groupChannels;
+    return groupChannels.filter((c) => c.title.toLowerCase().includes(inboxQ));
+  }, [groupChannels, inboxQ]);
+  const filteredDmChannels = useMemo(() => {
+    if (!inboxQ) return dmChannels;
+    return dmChannels.filter((c) => c.title.toLowerCase().includes(inboxQ));
+  }, [dmChannels, inboxQ]);
 
   const mentionables = useMemo(() => {
     const key = activeKey ?? (variant === 'guild' ? 'guild' : 'org');
@@ -434,6 +481,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       setGuildMentionables(data.guildMentionables ?? []);
     };
 
+    setInboxReady(false);
     if (variant === 'guild') {
       // Land straight in Guild Chat; channels/teammates still come from the
       // real API response below, same as the roster path — 1:1 chat is for
@@ -444,7 +492,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       .getChatChannels()
       .then((data) => {
         setChannels(data.channels ?? []);
-        setTeammates(data.teammates ?? []);
+        // Same pool as mobile: teammates, with mentionable lists as fallback
+        // so New chat is never empty when guild/roster seats exist.
+        setTeammates(
+          mergeTeammates(
+            data.teammates,
+            data.guildMentionables,
+            data.rosterMentionables,
+            data.mentionables,
+          ),
+        );
         applyMentions(data);
       })
       .catch(() => {
@@ -470,7 +527,8 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         setTeammates([]);
         setRosterMentionables([]);
         setGuildMentionables([]);
-      });
+      })
+      .finally(() => setInboxReady(true));
   }, [variant]);
 
   // One socket for the whole page. Previously every channel switch tore the
@@ -633,34 +691,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   }
 
   useEffect(() => {
-    const dialog = newChatDialogRef.current;
-    if (!dialog) return;
-    if (newChatOpen) {
-      if (!dialog.open) dialog.showModal();
-      requestAnimationFrame(() => newDmSearchRef.current?.focus());
-    } else if (dialog.open) {
-      dialog.close();
-    }
+    if (!newChatOpen) return;
+    const id = requestAnimationFrame(() => newDmSearchRef.current?.focus());
+    return () => cancelAnimationFrame(id);
   }, [newChatOpen]);
-
-  // Light-dismiss fallback when closedby is unsupported (Safari).
-  useEffect(() => {
-    const dialog = newChatDialogRef.current;
-    if (!dialog) return;
-    if ('closedBy' in HTMLDialogElement.prototype) return;
-    const onClick = (event: MouseEvent) => {
-      if (event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const inBox =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.top + rect.height &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.left + rect.width;
-      if (!inBox) dialog.close();
-    };
-    dialog.addEventListener('click', onClick);
-    return () => dialog.removeEventListener('click', onClick);
-  }, []);
 
   function syncCaret() {
     const el = inputRef.current;
@@ -888,78 +922,103 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     setNewChatOpen(true);
                   }}
                 >
-                  New chat
+                  + New chat
                 </button>
               ) : null}
             </div>
-            <div className="list">
-              {groupChannels.map((ch) => (
-                <button
-                  key={ch.channelKey}
-                  type="button"
-                  className={`list-row${
-                    activeKey === ch.channelKey ? ' is-active' : ''
-                  }`}
-                  onClick={() => openChannel(ch.channelKey)}
-                >
-                  <div>
-                    <strong>{ch.title}</strong>
-                    <span>{ch.lastPreview ?? 'No messages yet'}</span>
-                  </div>
-                  {ch.unreadCount > 0 ? (
-                    <span className="badge">{ch.unreadCount}</span>
+            <label className="chat-inbox-search">
+              <span className="sr-only">Search chats</span>
+              <input
+                type="search"
+                value={inboxQuery}
+                onChange={(e) => setInboxQuery(e.target.value)}
+                placeholder="Search by name or email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </label>
+            {!inboxReady ? (
+              <ListSkeleton rows={7} />
+            ) : (
+              <>
+                <h2 className="chat-inbox-section">Group chats</h2>
+                <div className="list">
+                  {filteredGroupChannels.map((ch) => (
+                    <button
+                      key={ch.channelKey}
+                      type="button"
+                      className={`list-row${
+                        activeKey === ch.channelKey ? ' is-active' : ''
+                      }`}
+                      onClick={() => openChannel(ch.channelKey)}
+                    >
+                      <ContactAvatar name={ch.title} url={ch.peerAvatarUrl} />
+                      <div className="chat-inbox-row-copy">
+                        <strong>{ch.title}</strong>
+                        <span>
+                          {[
+                            ch.memberCount != null
+                              ? `${ch.memberCount} members`
+                              : null,
+                            ch.lastPreview ?? 'No messages yet',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </div>
+                      {ch.unreadCount > 0 ? (
+                        <span className="badge">{ch.unreadCount}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                  {filteredGroupChannels.length === 0 ? (
+                    <p className="muted chat-direct-hint">
+                      {inboxQ ? 'No matching group chats.' : 'No group chats.'}
+                    </p>
                   ) : null}
-                </button>
-              ))}
-            </div>
-            <h2 className="chat-inbox-section">Direct</h2>
-            <div className="list">
-              {newChatCandidates.length > 0 ? (
-                <button
-                  type="button"
-                  className="list-row chat-new-dm-trigger"
-                  onClick={() => {
-                    setNewDmQuery('');
-                    setNewChatOpen(true);
-                  }}
-                >
-                  <div>
-                    <strong>New chat</strong>
-                    <span>Pick a member to message</span>
-                  </div>
-                </button>
-              ) : null}
-              {dmChannels.map((ch) => (
-                <button
-                  key={ch.channelKey}
-                  type="button"
-                  className={`list-row${
-                    activeKey === ch.channelKey ? ' is-active' : ''
-                  }`}
-                  onClick={() => openChannel(ch.channelKey)}
-                >
-                  <div>
-                    <strong>{ch.title}</strong>
-                    <span>{ch.lastPreview ?? 'No messages yet'}</span>
-                  </div>
-                  {ch.unreadCount > 0 ? (
-                    <span className="badge">{ch.unreadCount}</span>
+                </div>
+                <h2 className="chat-inbox-section">Direct messages</h2>
+                <div className="list">
+                  {filteredDmChannels.map((ch) => (
+                    <button
+                      key={ch.channelKey}
+                      type="button"
+                      className={`list-row${
+                        activeKey === ch.channelKey ? ' is-active' : ''
+                      }`}
+                      onClick={() => openChannel(ch.channelKey)}
+                    >
+                      <ContactAvatar name={ch.title} url={ch.peerAvatarUrl} />
+                      <div className="chat-inbox-row-copy">
+                        <strong>{ch.title}</strong>
+                        <span>{ch.lastPreview ?? 'No messages yet'}</span>
+                      </div>
+                      {ch.unreadCount > 0 ? (
+                        <span className="badge">{ch.unreadCount}</span>
+                      ) : null}
+                    </button>
+                  ))}
+                  {filteredDmChannels.length === 0 &&
+                  newChatCandidates.length === 0 ? (
+                    <p className="muted">
+                      {teammates.length === 0
+                        ? 'No teammates yet.'
+                        : inboxQ
+                          ? 'No matches.'
+                          : 'Tap New chat to message someone.'}
+                    </p>
                   ) : null}
-                </button>
-              ))}
-              {dmChannels.length === 0 && newChatCandidates.length === 0 ? (
-                <p className="muted">
-                  {teammates.length === 0
-                    ? 'No teammates yet.'
-                    : 'Tap New chat to message someone.'}
-                </p>
-              ) : null}
-              {dmChannels.length === 0 && newChatCandidates.length > 0 ? (
-                <p className="muted chat-direct-hint">
-                  Chats with messages show up here.
-                </p>
-              ) : null}
-            </div>
+                  {filteredDmChannels.length === 0 &&
+                  newChatCandidates.length > 0 &&
+                  !inboxQ ? (
+                    <p className="muted chat-direct-hint">
+                      Chats with messages show up here.
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="chat-thread">
@@ -1393,59 +1452,42 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         />
       ) : null}
 
-      <dialog
-        ref={newChatDialogRef}
-        className="chat-new-dm-dialog"
-        closedby="any"
-        aria-labelledby="chat-new-dm-title"
+      <AppDialog
+        open={newChatOpen}
+        title="New chat"
         onClose={() => {
           setNewChatOpen(false);
           setNewDmQuery('');
         }}
       >
-        <div className="chat-new-dm-dialog-head">
-          <h2 id="chat-new-dm-title">New chat</h2>
-          <button
-            type="button"
-            className="modal-close"
-            aria-label="Close"
-            onClick={() => setNewChatOpen(false)}
-          >
-            ×
-          </button>
-        </div>
+        <p className="chat-new-dm-hint">Choose a contact to start messaging</p>
         <input
           ref={newDmSearchRef}
           type="search"
           className="chat-new-dm-search"
           value={newDmQuery}
           onChange={(e) => setNewDmQuery(e.target.value)}
-          placeholder="Search name or IGN…"
+          placeholder="Search by name or email"
           aria-label="Search contacts"
           autoCorrect="off"
           autoCapitalize="none"
           spellCheck={false}
           enterKeyHint="search"
         />
-        <div
-          className="list chat-new-dm-list"
-          role="listbox"
-          aria-labelledby="chat-new-dm-title"
-        >
+        <div className="chat-new-dm-list" role="listbox" aria-label="Contacts">
           {filteredNewChatCandidates.map((t) => (
             <button
               key={t.userId}
               type="button"
               role="option"
-              className="list-row chat-new-dm-row"
+              className="chat-new-dm-contact"
               onClick={() => startDirectChat(t.channelKey)}
             >
-              <div>
+              <ContactAvatar name={t.name} url={t.avatarUrl} />
+              <span className="chat-inbox-row-copy">
                 <strong>{t.name}</strong>
-                <span>
-                  {t.inGameName ? `@${t.inGameName}` : 'Direct message'}
-                </span>
-              </div>
+                {t.inGameName ? <span>@{t.inGameName}</span> : null}
+              </span>
             </button>
           ))}
           {filteredNewChatCandidates.length === 0 ? (
@@ -1458,7 +1500,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
             </p>
           ) : null}
         </div>
-      </dialog>
+      </AppDialog>
     </>
   );
 }

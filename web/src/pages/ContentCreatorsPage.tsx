@@ -8,6 +8,8 @@ import { GameId } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
 import { IconButton } from '../ui/IconButton';
+import { ListSkeleton } from '../ui/ListSkeleton';
+import { AppDialog } from '../ui/AppDialog';
 
 const GAME_FILTERS: Array<{ id: 'all' | GameId; label: string }> = [
   { id: 'all', label: 'All' },
@@ -111,7 +113,7 @@ export function ContentCreatorsPage() {
         {error ? <p className="error">{error}</p> : null}
 
         {rows === null ? (
-          <p className="muted">Loading…</p>
+          <ListSkeleton rows={6} />
         ) : rows.length === 0 ? (
           <p className="muted">
             {isOwner
@@ -280,14 +282,11 @@ function AddCreatorDialog({
   };
 
   return (
-    <div className="cc-modal-backdrop" onClick={onClose}>
+    <AppDialog open title="Add content creator" onClose={onClose}>
       <form
-        className="cc-modal"
-        onClick={(e) => e.stopPropagation()}
+        className="cc-modal-form"
         onSubmit={(e) => void onSubmit(e)}
-        aria-labelledby="cc-add-title"
       >
-        <h2 id="cc-add-title">Add content creator</h2>
         <input
           type="search"
           className="cc-search"
@@ -361,6 +360,6 @@ function AddCreatorDialog({
           </button>
         </div>
       </form>
-    </div>
+    </AppDialog>
   );
 }

@@ -3,6 +3,7 @@ import * as orgApi from '../api/org';
 import type { AchievementCandidate } from '../api/org';
 import { GuildAchievement, GuildDetail } from '../api/types';
 import { resolveMediaUrl } from '../api/client';
+import { ListSkeleton } from '../ui/ListSkeleton';
 
 function errorMessage(err: unknown, fallback: string) {
   const msg = (err as { response?: { data?: { message?: string | string[] } } })
@@ -155,6 +156,8 @@ export function AchievementsPage() {
         Stats → Tournament when the last round is marked Qualified.
       </p>
       {error ? <p className="error">{error}</p> : null}
+
+      {!detail && !error ? <ListSkeleton rows={5} /> : null}
 
       {canManage && candidates.length > 0 ? (
         <section className="card" style={{ marginBottom: 16 }}>

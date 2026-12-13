@@ -9,7 +9,7 @@ export type StreamPreset = {
   title: string;
 };
 
-export type LiveEncodeQuality = '720' | '1080';
+export type LiveEncodeQuality = '720' | '1080' | '1440';
 
 export const LIVE_PLATFORMS: Array<{
   id: LivePlatform;
@@ -45,6 +45,7 @@ export const LIVE_PLATFORMS: Array<{
 const PRESETS_KEY = 'sacred.desktop.live.presets.v1';
 const SELECTED_KEY = 'sacred.desktop.live.selectedPlatforms';
 const QUALITY_KEY = 'sacred.desktop.live.quality';
+const BITRATE_KEY = 'sacred.desktop.live.bitrateKbps';
 
 let ownerUserId: string | null = null;
 
@@ -124,13 +125,54 @@ export function loadLiveQuality(): LiveEncodeQuality {
   const key = scoped(QUALITY_KEY);
   if (!key) return '720';
   const q = localStorage.getItem(key);
-  return q === '1080' ? '1080' : '720';
+  if (q === '1080' || q === '1440') return q;
+  return '720';
 }
 
 export function saveLiveQuality(quality: LiveEncodeQuality): void {
   const key = scoped(QUALITY_KEY);
   if (!key) return;
   localStorage.setItem(key, quality);
+}
+
+export function defaultLiveBitrate(quality: LiveEncodeQuality): number {
+  if (quality === '1440') return 14000;
+  if (quality === '1080') return 8000;
+  return 4500;
+}
+
+export function liveBitrateBounds(quality: LiveEncodeQuality): {
+  min: number;
+  max: number;
+} {
+  if (quality === '1440') return { min: 6000, max: 25000 };
+  if (quality === '1080') return { min: 2500, max: 16000 };
+  return { min: 1500, max: 8000 };
+}
+
+export function loadLiveBitrate(quality: LiveEncodeQuality): number {
+  const bounds = liveBitrateBounds(quality);
+  const key = scoped(`${BITRATE_KEY}.${quality}`);
+  const raw = key ? Number(localStorage.getItem(key)) : NaN;
+  if (!Number.isFinite(raw)) return defaultLiveBitrate(quality);
+  return Math.min(bounds.max, Math.max(bounds.min, Math.round(raw)));
+}
+
+export function saveLiveBitrate(
+  quality: LiveEncodeQuality,
+  kbps: number,
+): number {
+  const bounds = liveBitrateBounds(quality);
+  const next = Math.min(bounds.max, Math.max(bounds.min, Math.round(kbps)));
+  const key = scoped(`${BITRATE_KEY}.${quality}`);
+  if (key) localStorage.setItem(key, String(next));
+  return next;
+}
+
+export function liveOutputSize(quality: LiveEncodeQuality): string {
+  if (quality === '1440') return '2560×1440';
+  if (quality === '1080') return '1920×1080';
+  return '1280×720';
 }
 
 export function presetHasIngest(p: {

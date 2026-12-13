@@ -4,7 +4,7 @@ import { resolveMediaUrl } from '../../api/client';
 import * as voiceApi from '../../api/voice';
 import type { DirectVoicePeer } from '../../api/voice';
 import { useAuth } from '../../auth/AuthContext';
-import { SesLoader } from '../../ui/SesLoader';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 import { VoicePage } from './VoicePage';
 
 /**
@@ -73,16 +73,14 @@ export function DirectVoicePage() {
     );
   }
 
-  if (!peers) {
-    return <SesLoader label="Loading contacts" />;
-  }
-
   return (
     <div className="page">
       <h1>1-on-1 Voice</h1>
       <p className="muted">Pick someone in your guild who also has 1-on-1 voice.</p>
       {error ? <p className="error">{error}</p> : null}
-      {!enabled ? (
+      {!peers ? (
+        <ListSkeleton rows={5} />
+      ) : !enabled ? (
         <p className="muted">
           1-on-1 voice is not enabled on your account. Ask a platform admin.
         </p>

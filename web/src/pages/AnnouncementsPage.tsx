@@ -9,6 +9,7 @@ import {
 } from './savedAnnouncementTemplates';
 
 import { ANNOUNCEMENTS_READ_EVENT } from '../lib/announcementEvents';
+import { ListSkeleton } from '../ui/ListSkeleton';
 
 export { ANNOUNCEMENTS_READ_EVENT };
 
@@ -114,8 +115,8 @@ export function AnnouncementsPage() {
         ) : null}
 
         {/* Not `!list` alone: a failed load also leaves list null, and
-            pairing an error with a permanent "Loading…" reads as a hang. */}
-        {!list && !error ? <p className="muted">Loading…</p> : null}
+            pairing an error with a permanent skeleton reads as a hang. */}
+        {!list && !error ? <ListSkeleton rows={6} variant="feed" /> : null}
         {!list && error ? (
           <button type="button" onClick={() => void load(skip)}>
             Try again

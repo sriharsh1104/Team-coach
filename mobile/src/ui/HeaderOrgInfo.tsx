@@ -62,28 +62,31 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
             accessibilityLabel="Copy Org Code"
             hitSlop={6}
             pressScale={0.97}
+            style={styles.codeHit}
           >
-            <Text style={[styles.code, { color: colors.link }]}>
+            <Text
+              style={[styles.code, { color: colors.link }]}
+              numberOfLines={1}
+            >
               Org Code: {info.orgCode}
             </Text>
           </SoftPressable>
           {info.freeFireGuildId ? (
-            <>
-              <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-                {' · '}
-              </Text>
-              <SoftPressable
-                onPress={() => void copyGuildUid()}
-                accessibilityRole="button"
-                accessibilityLabel="Copy Guild UID"
-                hitSlop={6}
-                pressScale={0.97}
+            <SoftPressable
+              onPress={() => void copyGuildUid()}
+              accessibilityRole="button"
+              accessibilityLabel="Copy Guild UID"
+              hitSlop={6}
+              pressScale={0.97}
+              style={styles.codeHit}
+            >
+              <Text
+                style={[styles.code, { color: colors.link }]}
+                numberOfLines={1}
               >
-                <Text style={[styles.code, { color: colors.link }]}>
-                  Guild UID: {info.freeFireGuildId}
-                </Text>
-              </SoftPressable>
-            </>
+                · UID {info.freeFireGuildId}
+              </Text>
+            </SoftPressable>
           ) : null}
         </View>
       ) : guild?.name ? (
@@ -117,9 +120,11 @@ const styles = StyleSheet.create({
     marginTop: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     minWidth: 0,
+    gap: 6,
   },
+  codeHit: { flexShrink: 1, minWidth: 0 },
   subtitle: { fontSize: 11 },
   code: { fontSize: 11, fontWeight: '700' },
 });

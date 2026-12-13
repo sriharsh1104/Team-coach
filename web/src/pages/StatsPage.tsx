@@ -1,29 +1,28 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { useCanManageMatchData } from '../hooks/useCanManageMatchData';
-import { STAT_MODES, StatMode } from '../api/types';
+import { StatMode } from '../api/types';
 import { GrindPanel } from './stats/GrindPanel';
 import { SchedulePanel } from './stats/SchedulePanel';
 
-function isGrind(mode: string) {
-  return mode === 'BR' || mode === 'CS';
-}
+type Section = 'records' | 'schedule';
+type RecordMode = Extract<StatMode, 'BR' | 'CS'>;
 
 export function StatsPage() {
   const { org } = useAuth();
   const isReviewer = org?.role === 'COACH' || org?.isOwner === true;
   const canManageMatchData = useCanManageMatchData();
-  const [mode, setMode] = useState<StatMode>('BR');
+  const [section, setSection] = useState<Section>('records');
+  const [recordMode, setRecordMode] = useState<RecordMode>('BR');
 
-  const hint = isGrind(mode)
-    ? canManageMatchData
-      ? `${mode} grind — upload Free Fire scoreboards. Gemini Flash OCR matches teammates for the leaderboard.`
-      : `${mode} grind leaderboard — visible to everyone. Only the IGL (or coach/owner) can upload scoreboards.`
-    : canManageMatchData
-      ? mode === 'SCRIM'
-        ? 'Schedule scrims, then upload each match result for OCR.'
-        : 'Schedule tournament rounds, then upload results for OCR.'
-      : `${mode === 'SCRIM' ? 'Scrim' : 'Tournament'} schedule — visible to everyone. Only the IGL (or coach/owner) can add entries or upload results.`;
+  const hint =
+    section === 'records'
+      ? canManageMatchData
+        ? `${recordMode} records — upload scoreboard screenshots. These stats stay separate from scrim and tournament results.`
+        : `${recordMode} record leaderboard. Only the IGL (or coach/owner) can upload scoreboards.`
+      : canManageMatchData
+        ? 'Add a schedule and pick Scrim or Tournament. When the result is in, upload the scoreboard on that entry.'
+        : 'Scrim and tournament schedule. Only the IGL (or coach/owner) can add entries or upload results.';
 
   return (
     <>
@@ -35,38 +34,56 @@ export function StatsPage() {
       </div>
 
       <div className="content stats-page">
-        <nav className="stats-mode-track" aria-label="Stats mode" role="tablist">
-          {STAT_MODES.map((item) => {
-            const active = mode === item.mode;
-            return (
-              <button
-                key={item.mode}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`stats-mode-chip${active ? ' active' : ''}`}
-                onClick={() => setMode(item.mode)}
-                aria-pressed={active}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+        <nav className="stats-mode-track" aria-label="Stats section" role="tablist">
+          {(
+            [
+              ['records', 'BR / CS records'],
+              ['schedule', 'Schedule'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={section === id}
+              className={`stats-mode-chip${section === id ? ' active' : ''}`}
+              onClick={() => setSection(id)}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
 
-        {isGrind(mode) ? (
-          <GrindPanel
-            key={mode}
-            mode={mode as Extract<StatMode, 'BR' | 'CS'>}
-            isReviewer={isReviewer}
-            canUpload={canManageMatchData}
-          />
+        {section === 'records' ? (
+          <>
+            <nav className="stats-mode-track" aria-label="Record type" role="tablist">
+              {(
+                [
+                  ['BR', 'BR'],
+                  ['CS', 'CS'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={recordMode === id}
+                  className={`stats-mode-chip${recordMode === id ? ' active' : ''}`}
+                  onClick={() => setRecordMode(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <GrindPanel
+              key={recordMode}
+              mode={recordMode}
+              isReviewer={isReviewer}
+              canUpload={canManageMatchData}
+            />
+          </>
         ) : (
-          <SchedulePanel
-            key={mode}
-            eventType={mode === 'TOURNAMENT' ? 'TOURNAMENT' : 'SCRIM'}
-            canManage={canManageMatchData}
-          />
+          <SchedulePanel canManage={canManageMatchData} />
         )}
       </div>
     </>

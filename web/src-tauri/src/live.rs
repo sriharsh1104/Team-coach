@@ -115,19 +115,106 @@ fn child_running(child: &mut Option<Child>) -> bool {
     }
 }
 
-fn bitrate_for(quality: &str) -> &'static str {
-    if quality == "1080" {
-        "5500k"
-    } else {
-        "3000k"
+struct EncodeProfile {
+    width: u32,
+    height: u32,
+    bitrate_k: u32,
+}
+
+fn even(n: u32) -> u32 {
+    let n = n.max(2);
+    n - (n % 2)
+}
+
+fn parse_wxh(token: &str) -> Option<(u32, u32)> {
+    let (w, h) = token.split_once('x')?;
+    let w: u32 = w.parse().ok()?;
+    let h: u32 = h.parse().ok()?;
+    if w < 320 || h < 240 {
+        return None;
+    }
+    Some((even(w), even(h)))
+}
+
+/// Primary desktop size. ffmpeg's x11grab/gdigrab default is a small VGA
+/// rectangle, which then sits in the middle of a padded 16:9 frame.
+fn screen_size() -> (u32, u32) {
+    #[cfg(target_os = "linux")]
+    if let Some(size) = linux_screen_size() {
+        return size;
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(size) = windows_screen_size() {
+        return size;
+    }
+    (1920, 1080)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_screen_size() -> Option<(u32, u32)> {
+    if let Ok(out) = Command::new("xdpyinfo").output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("dimensions:") {
+                if let Some(token) = rest.split_whitespace().next() {
+                    if let Some(size) = parse_wxh(token) {
+                        return Some(size);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(out) = Command::new("xrandr").arg("--current").output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            if !line.contains(" connected") {
+                continue;
+            }
+            for token in line.split_whitespace() {
+                let head = token.split('+').next().unwrap_or(token);
+                if let Some(size) = parse_wxh(head) {
+                    return Some(size);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn windows_screen_size() -> Option<(u32, u32)> {
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            "Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; '{0}x{1}' -f $b.Width,$b.Height",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_wxh(text.trim())
+}
+
+fn normalize_quality(quality: &str) -> &'static str {
+    match quality {
+        "1440" | "2k" | "2K" => "1440",
+        "1080" => "1080",
+        _ => "720",
     }
 }
 
-fn scale_for(quality: &str) -> &'static str {
-    if quality == "1080" {
-        "1920:1080"
-    } else {
-        "1280:720"
+fn profile_for(quality: &str, bitrate_kbps: Option<u32>) -> EncodeProfile {
+    let (width, height, default_k, min_k, max_k) = match normalize_quality(quality) {
+        "1440" => (2560, 1440, 14_000, 6_000, 25_000),
+        "1080" => (1920, 1080, 8_000, 2_500, 16_000),
+        _ => (1280, 720, 4_500, 1_500, 8_000),
+    };
+    let bitrate_k = bitrate_kbps.unwrap_or(default_k).clamp(min_k, max_k);
+    EncodeProfile {
+        width,
+        height,
+        bitrate_k,
     }
 }
 
@@ -186,11 +273,21 @@ fn chrono_like_stamp() -> String {
 /// Capture + encode args, ending with tee (or single flv) outputs.
 fn build_ffmpeg_args(
     quality: &str,
+    bitrate_kbps: Option<u32>,
     destinations: &[String],
     record_path: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let bitrate = bitrate_for(quality);
-    let scale = scale_for(quality);
+    let profile = profile_for(quality, bitrate_kbps);
+    let (cap_w, cap_h) = screen_size();
+    let bitrate = format!("{}k", profile.bitrate_k);
+    let bufsize = format!("{}k", profile.bitrate_k.saturating_mul(2));
+    // Cover the output frame (center crop). `decrease` + `pad` left the game
+    // as a small island in a black 16:9 canvas.
+    let vf = format!(
+        "scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
+        w = profile.width,
+        h = profile.height,
+    );
     let mut args: Vec<String> = Vec::new();
 
     #[cfg(target_os = "linux")]
@@ -201,8 +298,12 @@ fn build_ffmpeg_args(
             "x11grab".into(),
             "-framerate".into(),
             "30".into(),
+            "-video_size".into(),
+            format!("{cap_w}x{cap_h}"),
+            "-draw_mouse".into(),
+            "1".into(),
             "-i".into(),
-            display,
+            format!("{display}+0,0"),
             "-f".into(),
             "pulse".into(),
             "-i".into(),
@@ -217,6 +318,14 @@ fn build_ffmpeg_args(
             "gdigrab".into(),
             "-framerate".into(),
             "30".into(),
+            "-video_size".into(),
+            format!("{cap_w}x{cap_h}"),
+            "-offset_x".into(),
+            "0".into(),
+            "-offset_y".into(),
+            "0".into(),
+            "-draw_mouse".into(),
+            "1".into(),
             "-i".into(),
             "desktop".into(),
             "-f".into(),
@@ -236,20 +345,20 @@ fn build_ffmpeg_args(
         "libx264".into(),
         "-preset".into(),
         "veryfast".into(),
+        "-tune".into(),
+        "zerolatency".into(),
         "-pix_fmt".into(),
         "yuv420p".into(),
         "-b:v".into(),
-        bitrate.into(),
+        bitrate.clone(),
         "-maxrate".into(),
-        bitrate.into(),
+        bitrate,
         "-bufsize".into(),
-        format!("{}k", if quality == "1080" { 11000 } else { 6000 }),
+        bufsize,
         "-g".into(),
         "60".into(),
         "-vf".into(),
-        format!(
-            "scale={scale}:force_original_aspect_ratio=decrease,pad={scale}:(ow-iw)/2:(oh-ih)/2"
-        ),
+        vf,
         "-c:a".into(),
         "aac".into(),
         "-b:a".into(),
@@ -340,6 +449,7 @@ pub fn live_status(state: State<'_, LiveState>) -> LiveStatus {
 pub fn live_start(
     destinations: Vec<String>,
     quality: String,
+    bitrate_kbps: Option<u32>,
     record: bool,
     state: State<'_, LiveState>,
 ) -> Result<LiveStatus, String> {
@@ -374,8 +484,8 @@ pub fn live_start(
         None
     };
 
-    let q = if quality == "1080" { "1080" } else { "720" };
-    let args = build_ffmpeg_args(q, &dests, record_path.as_deref())?;
+    let q = normalize_quality(&quality);
+    let args = build_ffmpeg_args(q, bitrate_kbps, &dests, record_path.as_deref())?;
 
     let mut guard = state.child.lock().unwrap_or_else(|e| e.into_inner());
     if child_running(&mut guard) {
@@ -440,4 +550,27 @@ pub fn live_stop(state: State<'_, LiveState>) -> Result<(), String> {
     stop_child(&mut guard);
     clear_flags(&state);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{even, parse_wxh, profile_for};
+
+    #[test]
+    fn parses_display_size_and_forces_even_pixels() {
+        assert_eq!(parse_wxh("1920x1080"), Some((1920, 1080)));
+        assert_eq!(parse_wxh("1366x768"), Some((1366, 768)));
+        assert_eq!(even(1365), 1364);
+        assert!(parse_wxh("64x64").is_none());
+    }
+
+    #[test]
+    fn cover_profiles_include_2k_and_clamp_bitrate() {
+        let p = profile_for("2k", None);
+        assert_eq!((p.width, p.height, p.bitrate_k), (2560, 1440, 14_000));
+        let clamped = profile_for("720", Some(100));
+        assert_eq!(clamped.bitrate_k, 1_500);
+        let hd = profile_for("1080", Some(9000));
+        assert_eq!((hd.width, hd.height, hd.bitrate_k), (1920, 1080, 9000));
+    }
 }

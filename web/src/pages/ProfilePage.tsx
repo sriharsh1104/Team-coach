@@ -52,6 +52,7 @@ import {
   validateAllSocialUrls,
 } from '../lib/socialUrls';
 import { BookStage, useBookTabs } from '../ui/BookTabs';
+import { ListSkeleton } from '../ui/ListSkeleton';
 import { SesLoader } from '../ui/SesLoader';
 import { IconButton } from '../ui/IconButton';
 
@@ -250,7 +251,19 @@ export function ProfilePage() {
   }
 
   if (loading) {
-    return <SesLoader label="Loading profile" />;
+    return (
+      <>
+        <div className="topbar">
+          <div>
+            <h1>Profile</h1>
+            <p>{user?.email}</p>
+          </div>
+        </div>
+        <div className="content">
+          <ListSkeleton rows={6} />
+        </div>
+      </>
+    );
   }
 
   if (!profile) {

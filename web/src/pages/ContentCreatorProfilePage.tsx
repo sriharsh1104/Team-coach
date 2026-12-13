@@ -4,6 +4,7 @@ import { resolveMediaUrl } from '../api/client';
 import * as ccApi from '../api/contentCreators';
 import type { ContentCreatorProfile } from '../api/contentCreators';
 import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { ListSkeleton } from '../ui/ListSkeleton';
 
 function fmtMinutes(mins: number) {
   if (mins < 60) return `${mins}m`;
@@ -79,7 +80,7 @@ export function ContentCreatorProfilePage() {
       </div>
       <div className="content">
         {error ? <p className="error">{error}</p> : null}
-        {!profile && !error ? <p className="muted">Loading…</p> : null}
+        {!profile && !error ? <ListSkeleton rows={5} /> : null}
         {profile ? (
           <>
             <div className="cc-profile-head">

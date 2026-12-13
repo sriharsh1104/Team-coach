@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { GAME_CATALOG, GameKind, RoomView } from '../../api/games';
 import { tryGames, useGamesSocket } from '../../games/useGamesSocket';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 
 const WEB_GAMES = new Set(GAME_CATALOG.map((g) => g.id));
 
@@ -142,7 +143,7 @@ export function GamesHubPage() {
         ) : null}
 
         <h2 className="games-section">Open rooms</h2>
-        {loading && openRooms.length === 0 ? <p className="muted">Loading…</p> : null}
+        {loading && openRooms.length === 0 ? <ListSkeleton rows={4} /> : null}
         {!loading && openRooms.length === 0 ? (
           <p className="muted">No one is hosting right now. Create a room and your teammates will see it here.</p>
         ) : null}

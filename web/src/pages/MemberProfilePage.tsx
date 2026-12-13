@@ -5,7 +5,7 @@ import * as usersApi from '../api/users';
 import { MembershipRole, Profile } from '../api/types';
 import { useCachedQuery } from '../hooks/useCachedQuery';
 import { copyText } from '../lib/copyText';
-import { SesLoader } from '../ui/SesLoader';
+import { ListSkeleton } from '../ui/ListSkeleton';
 import { IconButton } from '../ui/IconButton';
 
 const SOCIAL: Array<{
@@ -76,7 +76,20 @@ export function MemberProfilePage() {
       : null;
   const loading = userId ? queryLoading : false;
 
-  if (loading) return <SesLoader label="Loading profile" />;
+  if (loading) {
+    return (
+      <>
+        <div className="topbar">
+          <div>
+            <h1>Member</h1>
+          </div>
+        </div>
+        <div className="content">
+          <ListSkeleton rows={6} />
+        </div>
+      </>
+    );
+  }
 
   if (error || !profile) {
     return (

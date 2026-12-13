@@ -11,6 +11,7 @@ import { LudoBoard } from './LudoBoard';
 import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
 import { UnoBoard } from './UnoBoard';
+import { ListSkeleton } from '../../ui/ListSkeleton';
 
 const WEB_GAMES = new Set(['chess', 'ludo', 'pool', 'carrom', 'uno']);
 
@@ -108,7 +109,7 @@ export function GameRoomPage() {
           </div>
         </div>
         <div className="content">
-          <p className="muted">Loading…</p>
+          <ListSkeleton rows={4} />
         </div>
       </>
     );

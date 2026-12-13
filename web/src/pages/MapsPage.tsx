@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FreeFireMap, MapPin, listMaps, mapPins } from '../api/maps';
 import { useCachedQuery } from '../hooks/useCachedQuery';
-import { SesLoader } from '../ui/SesLoader';
+import { ListSkeleton } from '../ui/ListSkeleton';
 import { IconButton } from '../ui/IconButton';
 
 type ViewerTarget =
@@ -157,8 +157,6 @@ export function MapsPage() {
       ? `${pinLabel(viewer.pin)} · drone view · zoom for clash landing`
       : 'Full overview · tap a pin to open that location · zoom for drop / rotation plans';
 
-  if (loading) return <SesLoader label="Loading maps" />;
-
   return (
     <>
       <div className="topbar">
@@ -171,7 +169,10 @@ export function MapsPage() {
         </div>
       </div>
       <div className="content maps-page">
+        {loading ? <ListSkeleton rows={4} /> : null}
         {error ? <p className="error">{error}</p> : null}
+        {!loading ? (
+          <>
         {maps.map((map, index) => (
           <article key={map.id} className="map-block">
             <header className="map-block-head">
@@ -250,6 +251,8 @@ export function MapsPage() {
             ) : null}
           </article>
         ))}
+          </>
+        ) : null}
       </div>
 
       {viewer ? (

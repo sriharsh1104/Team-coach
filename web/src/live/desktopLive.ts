@@ -27,7 +27,8 @@ export async function getDesktopLiveStatus(): Promise<DesktopLiveStatus> {
 
 export async function startDesktopLive(opts: {
   destinations: string[];
-  quality: '720' | '1080';
+  quality: '720' | '1080' | '1440';
+  bitrateKbps: number;
   record?: boolean;
 }): Promise<DesktopLiveStatus> {
   if (!isDesktopApp()) {
@@ -36,6 +37,7 @@ export async function startDesktopLive(opts: {
   return invoke<DesktopLiveStatus>('live_start', {
     destinations: opts.destinations,
     quality: opts.quality,
+    bitrateKbps: opts.bitrateKbps,
     record: opts.record ?? false,
   });
 }

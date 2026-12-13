@@ -283,11 +283,11 @@ export function OrgHomeScreen({ navigation }: Props) {
                   pressScale={0.97}
                   style={styles.orgCodeChip}
                 >
-                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-                    {' · '}
-                  </Text>
-                  <Text style={[styles.orgCode, { color: theme.link }]}>
-                    Guild UID: {detail.freeFireGuildId}
+                  <Text
+                    style={[styles.orgCode, { color: theme.link }]}
+                    numberOfLines={1}
+                  >
+                    · UID {detail.freeFireGuildId}
                   </Text>
                 </SoftPressable>
               ) : null}
@@ -336,15 +336,18 @@ export function OrgHomeScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   subtitleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     alignItems: 'center',
     marginTop: 2,
-    gap: 4,
+    gap: 6,
+    minWidth: 0,
   },
   orgCodeChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 1,
+    minWidth: 0,
   },
   orgCode: {
     fontSize: 12,
