@@ -3302,6 +3302,10 @@ dialog.app-dialog[open] {
   margin-top: 4px;
 }
 
+.sidebar > .nav-item {
+  margin-bottom: 8px;
+}
+
 .nav-item {
   display: flex;
   align-items: center;
