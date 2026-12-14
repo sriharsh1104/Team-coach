@@ -8,6 +8,10 @@ import react from '@vitejs/plugin-react';
 const isTauri = !!process.env.TAURI_ENV_PLATFORM;
 export default defineConfig({
     plugins: [react()],
+    resolve: {
+        // Prefer the TypeScript source when a stale emitted .js sits beside it.
+        extensions: ['.tsx', '.ts', '.jsx', '.mjs', '.js', '.mts', '.json'],
+    },
     // Tauri prints its own logs; don't wipe them on every rebuild.
     clearScreen: false,
     // Expose TAURI_ENV_* to the app (e.g. import.meta.env.TAURI_ENV_PLATFORM).

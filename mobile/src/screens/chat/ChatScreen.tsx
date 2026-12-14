@@ -13,6 +13,7 @@ import {
   AppState,
 } from 'react-native';
 import { Image } from 'expo-image';
+import * as Clipboard from 'expo-clipboard';
 import { AppIcon } from '../../ui/AppIcon';
 import { IconActionButton } from '../../ui/IconActionButton';
 import * as ImagePicker from 'expo-image-picker';
@@ -1055,6 +1056,24 @@ export function ChatScreen({
     !selectedList[0].deleted &&
     !selectedList[0].deletedAt;
 
+  const copyPayload = useMemo(() => {
+    const rows = selectedList.flatMap((msg) => {
+      if (msg.deleted || msg.deletedAt) return [];
+      const body = msg.poll
+        ? [msg.poll.question, ...msg.poll.options.map((option) => option.text)]
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .join('\n')
+        : (msg.text?.trim() ?? '');
+      if (!body) return [];
+      return [{ name: msg.senderName, body }];
+    });
+    if (rows.length === 0) return '';
+    if (rows.length === 1) return rows[0].body;
+    return rows.map((row) => `${row.name}: ${row.body}`).join('\n\n');
+  }, [selectedList]);
+  const canCopy = copyPayload.length > 0;
+
   // WhatsApp-style: group message from someone else → continue in their DM.
   const canReplyPrivately =
     !!onReplyPrivately &&
@@ -1080,6 +1099,13 @@ export function ChatScreen({
     setSelectedIds(new Set());
     setSelectMoreOpen(false);
   }, []);
+
+  const onCopySelected = useCallback(async () => {
+    if (!copyPayload) return;
+    await Clipboard.setStringAsync(copyPayload);
+    emitToast('Copied');
+    exitSelectMode();
+  }, [copyPayload, exitSelectMode]);
 
   // Selection owns the chrome (top action bar + ⋮ sheet). Hide the composer
   // so the overflow sheet never stacks under the Message / mic row.
@@ -2050,6 +2076,17 @@ export function ChatScreen({
           <View style={styles.selectBarActions}>
             <IconActionButton
               plain
+              icon="copy-outline"
+              label="Copy"
+              tooltip="Copy"
+              color={colors.link}
+              iconSize={20}
+              style={styles.selectBarClose}
+              disabled={!canCopy}
+              onPress={() => void onCopySelected()}
+            />
+            <IconActionButton
+              plain
               icon="arrow-undo"
               label="Reply"
               color={colors.link}
@@ -2324,6 +2361,13 @@ export function ChatScreen({
         visible={selectMoreOpen}
         onClose={() => setSelectMoreOpen(false)}
         actions={[
+          {
+            key: 'copy',
+            label: 'Copy',
+            icon: 'copy-outline',
+            onPress: () => void onCopySelected(),
+            disabled: !canCopy,
+          },
           {
             key: 'reply-privately',
             label: 'Reply privately',

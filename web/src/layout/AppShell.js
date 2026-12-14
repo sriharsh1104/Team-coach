@@ -56,6 +56,10 @@ export function AppShell() {
         to: '/app/content-creators',
         label: 'Content Creators',
     };
+    const employeesNav = {
+        to: '/app/employees',
+        label: 'Employees',
+    };
     const guildSection = [
         ...(showGuild ? guildNav : []),
         ...(inAGuild
@@ -78,6 +82,7 @@ export function AppShell() {
         ? [
             { to: '/social', label: 'Org Links' },
             contentCreatorsNav,
+            employeesNav,
             ...(org?.isOwner
                 ? [{ to: '/org-settings', label: 'Org Settings' }]
                 : []),

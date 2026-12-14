@@ -4733,6 +4733,79 @@ dialog.chat-new-dm-dialog[open] {
   color: var(--text-muted);
 }
 
+.bubble-copy {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.bubble-copy-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 2px;
+}
+
+.bubble-copy-btn {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg, #0e0e12) 88%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bubble-copy-tip {
+  opacity: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.bubble-copy-btn[data-copied] + .bubble-copy-tip,
+.bubble-copy-btn[data-failed] + .bubble-copy-tip {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .bubble-copy-slot {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    z-index: 2;
+    margin-top: 0;
+  }
+
+  .bubble.mine .bubble-copy-slot {
+    inset-inline-end: auto;
+    inset-inline-start: 0;
+  }
+
+  .bubble-copy-btn {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .bubble:hover .bubble-copy-btn,
+  .bubble:focus-within .bubble-copy-btn,
+  .bubble-copy-btn:focus-visible,
+  .bubble-copy-btn[data-copied],
+  .bubble-copy-btn[data-failed] {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: reduce) {
+  .bubble-copy-btn {
+    transition: none;
+  }
+}
+
 .bubble .bubble-time {
   font-size: 10px;
   color: var(--text-dim);

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type KeyboardEvent,
 } from 'react';
 import { Socket } from 'socket.io-client';
@@ -63,6 +64,60 @@ function ContactAvatar({
       {initial}
     </span>
   );
+}
+
+function messageCopyText(m: ChatMessage): string | null {
+  if (m.deleted || m.deletedAt) return null;
+  if (m.poll) {
+    const body = [m.poll.question, ...m.poll.options.map((option) => option.text)]
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n');
+    return body || null;
+  }
+  return m.text?.trim() || null;
+}
+
+const copyTimers = new WeakMap<HTMLButtonElement, number>();
+let lastCopyMessage = '';
+
+function reportCopy(button: HTMLButtonElement, ok: boolean) {
+  const tip = button.nextElementSibling;
+  if (!(tip instanceof HTMLElement)) return;
+  window.clearTimeout(copyTimers.get(button));
+  button.removeAttribute('data-copied');
+  button.removeAttribute('data-failed');
+  let message = ok ? 'Copied' : 'Copy failed';
+  if (message === lastCopyMessage) message += '\u00A0';
+  lastCopyMessage = message;
+  tip.textContent = '';
+  void button.offsetWidth;
+  button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+  requestAnimationFrame(() => {
+    tip.textContent = message;
+  });
+  copyTimers.set(
+    button,
+    window.setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      tip.textContent = '';
+    }, 2000),
+  );
+}
+
+async function copyFromButton(
+  button: HTMLButtonElement,
+  target: HTMLElement | null,
+) {
+  const text = button.dataset.copy?.trim() || target?.innerText.trim() || '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    reportCopy(button, true);
+  } catch {
+    reportCopy(button, false);
+  }
 }
 
 function MessageBody({
@@ -172,6 +227,12 @@ const MessageBubble = memo(function MessageBubble({
 }) {
   const mediaSrc = resolveMediaUrl(m.mediaUrl);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const copyText = messageCopyText(m);
+  const copyTargetId = m.poll ? `msg-${m.id}` : `msg-copy-${m.id}`;
+  const copyButtonAttrs = {
+    command: '--copy',
+    commandFor: copyTargetId,
+  } as ButtonHTMLAttributes<HTMLButtonElement>;
   const hasCaption = !!m.text?.trim() && !m.poll;
   const mediaOnly =
     !m.poll &&
@@ -235,7 +296,22 @@ const MessageBubble = memo(function MessageBubble({
           onVote={onVotePoll}
         />
       ) : hasCaption ? (
-        <MessageBody text={m.text} knownIgns={knownIgns} />
+        <div id={`msg-copy-${m.id}`} className="bubble-copy">
+          <MessageBody text={m.text} knownIgns={knownIgns} />
+        </div>
+      ) : null}
+      {copyText ? (
+        <span className="bubble-copy-slot">
+          <button
+            type="button"
+            className="bubble-copy-btn"
+            {...(m.poll ? { 'data-copy': copyText } : {})}
+            {...copyButtonAttrs}
+          >
+            Copy
+          </button>
+          <span className="bubble-copy-tip" role="status" />
+        </span>
       ) : null}
       <div className="bubble-time">{formatMessageTime(m.createdAt)}</div>
     </div>
@@ -243,6 +319,36 @@ const MessageBubble = memo(function MessageBubble({
 });
 
 export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' }) {
+  useEffect(() => {
+    function onCommand(event: Event) {
+      const commandEvent = event as Event & {
+        command?: string;
+        source?: EventTarget | null;
+      };
+      if (!commandEvent.command?.startsWith('--copy')) return;
+      const button = commandEvent.source;
+      if (!(button instanceof HTMLButtonElement)) return;
+      const id = button.getAttribute('commandfor');
+      const target = id ? document.getElementById(id) : null;
+      void copyFromButton(button, target);
+    }
+    function onClick(event: MouseEvent) {
+      if (event.defaultPrevented) return;
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest('button[command^="--copy"]');
+      if (!(button instanceof HTMLButtonElement)) return;
+      const id = button.getAttribute('commandfor');
+      const target = id ? document.getElementById(id) : null;
+      void copyFromButton(button, target);
+    }
+    if ('CommandEvent' in window) {
+      document.addEventListener('command', onCommand, true);
+      return () => document.removeEventListener('command', onCommand, true);
+    }
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+
   const { user, org, guild } = useAuth();
   const canDirectVoice = !!user?.canDirectVoice;
   const [channels, setChannels] = useState<ChatChannel[]>([]);
