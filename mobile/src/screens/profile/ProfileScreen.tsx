@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
+  Switch,
 } from 'react-native';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -34,7 +35,8 @@ import { useBookTabs } from '../../ui/BookTabs';
 import { SegmentedTabs } from '../../ui/SegmentedTabs';
 import { Toast, useToast } from '../../ui/Toast';
 import { useSharedStyles, formatRoleBadge } from '../shared';
-import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../../ui/GameBadge';
+import { visibleNameBadges } from '../../ui/nameBadges';
 import { useAuth } from '../../auth/AuthContext';
 import {
   SOCIAL_PLACEHOLDERS,
@@ -53,6 +55,12 @@ import {
 import { apiErrorMessage } from '../../api/apiErrorMessage';
 
 type ProfileTab = 'user' | 'game' | 'devices' | 'social';
+type BadgeFlag =
+  | 'showCreatorBadge'
+  | 'showProBadge'
+  | 'showOwnerBadge'
+  | 'showManagerBadge'
+  | 'showEditorBadge';
 
 const PROFILE_TAB_IDS: ProfileTab[] = ['user', 'game', 'devices', 'social'];
 
@@ -78,6 +86,7 @@ export function ProfileScreen({
   const styles = useThemedStyles(profileStyles);
   const { message: toastMessage, showToast } = useToast();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [savingBadge, setSavingBadge] = useState<BadgeFlag | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const initialTab =
     route?.params?.tab && PROFILE_TAB_IDS.includes(route.params.tab)
@@ -158,6 +167,75 @@ export function ProfileScreen({
 
   const roleBadge = formatRoleBadge(profile.role, profile.isOwner);
   const avatarUri = resolveMediaUrl(profile.avatarUrl);
+  const shown = visibleNameBadges(profile);
+  const badgeRows: Array<{
+    key: BadgeFlag;
+    label: string;
+    hint: string;
+    on: boolean;
+    mark: React.ReactNode;
+  }> = [
+    profile.isContentCreator
+      ? {
+          key: 'showCreatorBadge',
+          label: 'Content Creator',
+          hint: 'V badge next to your name',
+          on: profile.showCreatorBadge !== false,
+          mark: <CreatorBadge />,
+        }
+      : null,
+    profile.role
+      ? {
+          key: 'showProBadge',
+          label: 'Esports Pro',
+          hint: 'PRO badge for your roster seat',
+          on: profile.showProBadge !== false,
+          mark: <ProBadge />,
+        }
+      : null,
+    profile.isOwner
+      ? {
+          key: 'showOwnerBadge',
+          label: 'Owner',
+          hint: 'Shows you own this org',
+          on: profile.showOwnerBadge !== false,
+          mark: <OwnerBadge />,
+        }
+      : null,
+    profile.staffRole === 'MANAGER'
+      ? {
+          key: 'showManagerBadge',
+          label: 'Manager',
+          hint: 'Shows the owner made you a manager',
+          on: profile.showManagerBadge !== false,
+          mark: <ManagerBadge />,
+        }
+      : null,
+    profile.staffRole === 'EDITOR'
+      ? {
+          key: 'showEditorBadge',
+          label: 'Editor',
+          hint: 'Shows the owner made you an editor',
+          on: profile.showEditorBadge !== false,
+          mark: <EditorBadge />,
+        }
+      : null,
+  ].filter((row): row is NonNullable<typeof row> => !!row);
+
+  const onToggleBadge = async (key: BadgeFlag, next: boolean) => {
+    const previous = profile;
+    setProfile({ ...profile, [key]: next });
+    setSavingBadge(key);
+    try {
+      const updated = await usersApi.updateMyProfile({ [key]: next });
+      setProfile(updated);
+    } catch (err) {
+      setProfile(previous);
+      showToast(apiErrorMessage(err, 'Could not update badges'));
+    } finally {
+      setSavingBadge(null);
+    }
+  };
 
   const onPickAvatar = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -221,9 +299,11 @@ export function ProfileScreen({
           </SoftPressable>
           <View style={staticStyles.headerText}>
             <View style={staticStyles.nameRow}>
-              {/* Roster / esports only — guild-only accounts have no role. */}
-              {profile.isContentCreator ? <CreatorBadge /> : null}
-              {profile.role || profile.isOwner ? <ProBadge /> : null}
+              {shown.creator ? <CreatorBadge /> : null}
+              {shown.pro ? <ProBadge /> : null}
+              {shown.owner ? <OwnerBadge /> : null}
+              {shown.manager ? <ManagerBadge /> : null}
+              {shown.editor ? <EditorBadge /> : null}
               <Text style={styles.displayName} numberOfLines={2}>
                 {profile.name}
               </Text>
@@ -235,6 +315,36 @@ export function ProfileScreen({
             ) : null}
           </View>
         </View>
+
+        {!mustComplete && badgeRows.length > 0 ? (
+          <View style={staticStyles.badgeCard}>
+            <Text style={styles.badgeTitle}>Badges</Text>
+            <Text style={styles.badgeHint}>
+              Choose which badges show next to your name.
+            </Text>
+            {badgeRows.map((row) => (
+              <View key={row.key} style={staticStyles.badgeRow}>
+                {row.mark}
+                <View style={staticStyles.badgeCopy}>
+                  <Text style={styles.badgeLabel}>{row.label}</Text>
+                  <Text style={styles.badgeHint}>{row.hint}</Text>
+                </View>
+                <Switch
+                  value={row.on}
+                  disabled={savingBadge === row.key}
+                  onValueChange={(next) => void onToggleBadge(row.key, next)}
+                  accessibilityLabel={`Show ${row.label} badge`}
+                  accessibilityState={{ checked: row.on }}
+                  trackColor={{
+                    false: colors.border,
+                    true: 'rgba(201,204,209,0.55)',
+                  }}
+                  thumbColor={row.on ? colors.chrome : colors.textMuted}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         {mustComplete && (
           <View style={staticStyles.onboardingBanner}>
@@ -1025,6 +1135,23 @@ const staticStyles = StyleSheet.create({
     gap: 14,
     marginBottom: 18,
   },
+  badgeCard: {
+    marginBottom: 18,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 4,
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  badgeCopy: { flex: 1, minWidth: 0 },
   headerText: {
     flex: 1,
     minWidth: 0,
@@ -1109,6 +1236,21 @@ function profileStyles(c: ThemeColors) {
       color: c.link,
       fontWeight: '700' as const,
       fontSize: 12,
+    },
+    badgeTitle: {
+      color: c.text,
+      fontSize: 16,
+      fontWeight: '700' as const,
+    },
+    badgeLabel: {
+      color: c.text,
+      fontSize: 15,
+      fontWeight: '700' as const,
+    },
+    badgeHint: {
+      color: c.textMuted,
+      fontSize: 12,
+      marginTop: 2,
     },
     deviceRow: {
       flexDirection: 'row' as const,

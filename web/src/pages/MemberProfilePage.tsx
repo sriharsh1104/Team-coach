@@ -7,7 +7,8 @@ import { useCachedQuery } from '../hooks/useCachedQuery';
 import { copyText } from '../lib/copyText';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { IconButton } from '../ui/IconButton';
-import { CreatorBadge, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 
 const SOCIAL: Array<{
   key: keyof Pick<
@@ -122,8 +123,11 @@ export function MemberProfilePage() {
       <div className="topbar">
         <div>
           <h1 className="name-with-badge">
-            {profile.isContentCreator ? <CreatorBadge /> : null}
-            {profile.role || profile.isOwner ? <ProBadge /> : null}
+            {visibleNameBadges(profile).creator ? <CreatorBadge /> : null}
+            {visibleNameBadges(profile).pro ? <ProBadge /> : null}
+            {visibleNameBadges(profile).owner ? <OwnerBadge /> : null}
+            {visibleNameBadges(profile).manager ? <ManagerBadge /> : null}
+            {visibleNameBadges(profile).editor ? <EditorBadge /> : null}
             <span>{profile.name}</span>
           </h1>
           <p>

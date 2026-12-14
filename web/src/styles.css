@@ -4765,7 +4765,13 @@ dialog.chat-new-dm-dialog[open] {
 .chat-media-link {
   display: block;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   line-height: 0;
+  cursor: zoom-in;
+  color: inherit;
+  font: inherit;
 }
 
 .chat-media {
@@ -10201,6 +10207,60 @@ input[type='checkbox'][switch]:focus-visible {
 .role-badge-img--sm {
   width: 16px;
   height: 16px;
+}
+
+.owner-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 5px;
+  background: #1a1408;
+  border: 1.5px solid #e6b422;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.owner-badge--sm {
+  width: 16px;
+  height: 16px;
+  border-width: 1px;
+  border-radius: 4px;
+}
+
+.name-with-badge .owner-badge {
+  margin-left: 0;
+}
+
+.staff-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 5px;
+  border-width: 1.5px;
+  border-style: solid;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.staff-badge--manager {
+  background: #0b1220;
+  border-color: #93c5fd;
+}
+
+.staff-badge--editor {
+  background: #04201c;
+  border-color: #5eead4;
+}
+
+.staff-badge--sm {
+  width: 16px;
+  height: 16px;
+  border-width: 1px;
+  border-radius: 4px;
 }
 
 .name-with-badge {

@@ -27,7 +27,8 @@ import {
 import { ImageEditDialog } from '../media/ImageEditDialog';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { AppDialog } from '../ui/AppDialog';
-import { CreatorBadge, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleMessageBadges } from '../ui/nameBadges';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -170,6 +171,7 @@ const MessageBubble = memo(function MessageBubble({
   onVotePoll: (optionId: string) => void;
 }) {
   const mediaSrc = resolveMediaUrl(m.mediaUrl);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const hasCaption = !!m.text?.trim() && !m.poll;
   const mediaOnly =
     !m.poll &&
@@ -186,24 +188,30 @@ const MessageBubble = memo(function MessageBubble({
     >
       {!mine ? (
         <div className="sender name-with-badge">
-          {m.senderIsCreator ? <CreatorBadge compact /> : null}
-          {m.senderRole || m.senderIsOwner ? <ProBadge compact /> : null}
+          {visibleMessageBadges(m).creator ? <CreatorBadge compact /> : null}
+          {visibleMessageBadges(m).pro ? <ProBadge compact /> : null}
+          {visibleMessageBadges(m).owner ? <OwnerBadge compact /> : null}
+          {visibleMessageBadges(m).manager ? <ManagerBadge compact /> : null}
+          {visibleMessageBadges(m).editor ? <EditorBadge compact /> : null}
           <span>{m.senderName}</span>
         </div>
       ) : null}
       {m.mediaType === 'IMAGE' && mediaSrc ? (
-        <a
-          href={mediaSrc}
-          target="_blank"
-          rel="noreferrer"
-          className="chat-media-link"
-        >
-          <img
-            src={mediaSrc}
-            alt=""
-            className="chat-media"
-          />
-        </a>
+        <>
+          <button
+            type="button"
+            className="chat-media-link"
+            onClick={() => setPhotoOpen(true)}
+            aria-label="Open photo"
+          >
+            <img src={mediaSrc} alt="" className="chat-media" />
+          </button>
+          {photoOpen ? (
+            <AppDialog open wide title="Photo" onClose={() => setPhotoOpen(false)}>
+              <img src={mediaSrc} alt="" className="media-viewer-image" />
+            </AppDialog>
+          ) : null}
+        </>
       ) : null}
       {m.mediaType === 'VIDEO' && mediaSrc ? (
         <video
@@ -247,6 +255,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     [],
   );
   const [creatorUserIds, setCreatorUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [proUserIds, setProUserIds] = useState<Set<string>>(() => new Set());
+  const [ownerUserIds, setOwnerUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [managerUserIds, setManagerUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [editorUserIds, setEditorUserIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [directVoicePeerIds, setDirectVoicePeerIds] = useState<Set<string>>(
@@ -418,12 +436,14 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     return [...byKey.values()];
   }, [channels, startedDmKeys, teammates]);
 
-  const rosterUserIds = useMemo(
-    () => new Set(rosterMentionables.map((t) => t.userId)),
-    [rosterMentionables],
-  );
   const peerIsPro = (userId: string | null | undefined) =>
-    !!userId && rosterUserIds.has(userId);
+    !!userId && proUserIds.has(userId);
+  const peerIsOwner = (userId: string | null | undefined) =>
+    !!userId && ownerUserIds.has(userId);
+  const peerIsManager = (userId: string | null | undefined) =>
+    !!userId && managerUserIds.has(userId);
+  const peerIsEditor = (userId: string | null | undefined) =>
+    !!userId && editorUserIds.has(userId);
   const peerIsCreator = (userId: string | null | undefined) =>
     !!userId && creatorUserIds.has(userId);
 
@@ -521,6 +541,17 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         );
         applyMentions(data);
         setCreatorUserIds(new Set(data.creatorUserIds ?? []));
+        setProUserIds(
+          new Set(
+            data.proUserIds ??
+              (data.rosterMentionables ?? data.mentionables ?? []).map(
+                (t) => t.userId,
+              ),
+          ),
+        );
+        setOwnerUserIds(new Set(data.ownerUserIds ?? []));
+        setManagerUserIds(new Set(data.managerUserIds ?? []));
+        setEditorUserIds(new Set(data.editorUserIds ?? []));
       })
       .catch(() => {
         if (variant === 'guild') {
@@ -1013,6 +1044,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                             <CreatorBadge compact />
                           ) : null}
                           {peerIsPro(ch.peerUserId) ? <ProBadge compact /> : null}
+                          {peerIsOwner(ch.peerUserId) ? <OwnerBadge compact /> : null}
+                          {peerIsManager(ch.peerUserId) ? <ManagerBadge compact /> : null}
+                          {peerIsEditor(ch.peerUserId) ? <EditorBadge compact /> : null}
                           <span>{ch.title}</span>
                         </strong>
                         <span>{ch.lastPreview ?? 'No messages yet'}</span>
@@ -1066,6 +1100,15 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     ) : null}
                     {active.type === 'DM' && peerIsPro(active.peerUserId) ? (
                       <ProBadge compact />
+                    ) : null}
+                    {active.type === 'DM' && peerIsOwner(active.peerUserId) ? (
+                      <OwnerBadge compact />
+                    ) : null}
+                    {active.type === 'DM' && peerIsManager(active.peerUserId) ? (
+                      <ManagerBadge compact />
+                    ) : null}
+                    {active.type === 'DM' && peerIsEditor(active.peerUserId) ? (
+                      <EditorBadge compact />
                     ) : null}
                     <span>{active.title}</span>
                   </h2>
@@ -1519,6 +1562,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 <strong className="name-with-badge">
                   {peerIsCreator(t.userId) ? <CreatorBadge compact /> : null}
                   {peerIsPro(t.userId) ? <ProBadge compact /> : null}
+                  {peerIsOwner(t.userId) ? <OwnerBadge compact /> : null}
+                  {peerIsManager(t.userId) ? <ManagerBadge compact /> : null}
+                  {peerIsEditor(t.userId) ? <EditorBadge compact /> : null}
                   <span>{t.name}</span>
                 </strong>
                 {t.inGameName ? <span>@{t.inGameName}</span> : null}

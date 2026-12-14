@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { resolveMediaUrl } from '../api/client';
 import * as ccApi from '../api/contentCreators';
 import type { ContentCreatorProfile } from '../api/contentCreators';
-import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 import { ListSkeleton } from '../ui/ListSkeleton';
 
 function fmtMinutes(mins: number) {
@@ -93,9 +94,21 @@ export function ContentCreatorProfilePage() {
               </span>
               <div>
                 <h2 className="cc-row-name name-with-badge">
-                  <CreatorBadge />
-                  {profile.onRoster ? <ProBadge /> : null}
-                  <GameBadgeRow games={profile.games} />
+                  {visibleNameBadges({ ...profile, isContentCreator: true }).creator ? (
+                    <CreatorBadge />
+                  ) : null}
+                  {visibleNameBadges({ ...profile, isContentCreator: true }).pro ? (
+                    <ProBadge />
+                  ) : null}
+                  {visibleNameBadges({ ...profile, isContentCreator: true }).owner ? (
+                    <OwnerBadge />
+                  ) : null}
+                  {visibleNameBadges({ ...profile, isContentCreator: true }).manager ? (
+                    <ManagerBadge />
+                  ) : null}
+                  {visibleNameBadges({ ...profile, isContentCreator: true }).editor ? (
+                    <EditorBadge />
+                  ) : null}
                   <span>{profile.name}</span>
                 </h2>
               </div>

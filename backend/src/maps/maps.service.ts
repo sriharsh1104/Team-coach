@@ -45,8 +45,6 @@ export class MapsService {
 
   private deliveryForFileKey(fileKey: string | null | undefined): string {
     if (!fileKey) return PLACEHOLDER_IMAGE;
-    const cloud = this.storage.buildDeliveryUrl(fileKey);
-    if (cloud) return cloud;
     return `/maps/overrides/${encodeURIComponent(fileKey)}`;
   }
 
@@ -437,9 +435,7 @@ export class MapsService {
 
   resolveOverrideFile(fileKey: string) {
     if (this.storage.isCloudinaryKey(fileKey)) {
-      const url = this.storage.buildDeliveryUrl(fileKey);
-      if (!url) throw new NotFoundException('Map image not found');
-      return { redirectUrl: url as string };
+      return { cloudinary: true as const };
     }
     const filePath = this.storage.localFilePath(fileKey);
     if (!existsSync(filePath) || !statSync(filePath).isFile()) {

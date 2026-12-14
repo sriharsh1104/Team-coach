@@ -203,8 +203,14 @@ export interface ChatMessage {
   senderName: string;
   senderRole: MembershipRole | null;
   senderIsOwner: boolean;
-  /** Content-creator V badge. Absent on older payloads. */
+  /** Content-creator V badge. Absent on older payloads. Already respects hide. */
   senderIsCreator?: boolean;
+  /** False when this person turned the PRO badge off. Absent = show. */
+  senderShowPro?: boolean;
+  /** False when this person turned the Owner badge off. Absent = show. */
+  senderShowOwner?: boolean;
+  /** MANAGER | EDITOR when that badge is still shown. */
+  senderStaffRole?: 'MANAGER' | 'EDITOR' | null;
   text: string | null;
   mediaUrl: string | null;
   mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
@@ -248,8 +254,16 @@ export interface ChatChannelsResponse {
   rosterMentionables?: ChatTeammate[];
   /** Guild chat (@) — guild seats only. */
   guildMentionables?: ChatTeammate[];
-  /** User ids with a content-creator seat in this org. */
+  /** User ids with a content-creator seat who still show the V badge. */
   creatorUserIds?: string[];
+  /** Roster seats who still show the PRO badge. */
+  proUserIds?: string[];
+  /** Org owners who still show the Owner badge. */
+  ownerUserIds?: string[];
+  /** Managers who still show the Manager badge. */
+  managerUserIds?: string[];
+  /** Editors who still show the Editor badge. */
+  editorUserIds?: string[];
   totalUnread: number;
 }
 
@@ -294,6 +308,14 @@ export interface Profile {
   showDiscordToMembers?: boolean;
   showYoutubeToMembers?: boolean;
   showKickToMembers?: boolean;
+  /** Which earned badges appear next to the name. Absent = show. */
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
+  /** Owner-assigned staff role. Null when they have none. */
+  staffRole?: 'MANAGER' | 'EDITOR' | null;
   gameProfiles?: GameProfile[];
   devices: Device[];
   role: MembershipRole | null;
@@ -319,6 +341,11 @@ export interface UpdateProfileInput {
   showDiscordToMembers?: boolean;
   showYoutubeToMembers?: boolean;
   showKickToMembers?: boolean;
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
 }
 
 export type ScrimEventType = 'SCRIM' | 'TOURNAMENT';

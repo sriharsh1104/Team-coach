@@ -10,7 +10,8 @@ import { CopyableField } from './CopyableField';
 import { CopyButton } from './CopyButton';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles, formatRoleBadge } from '../shared';
-import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../../ui/GameBadge';
+import { visibleNameBadges } from '../../ui/nameBadges';
 import { MainStackParamList } from '../../navigation/types';
 import {
   openSocialUrl,
@@ -91,6 +92,7 @@ export function MemberProfileScreen({ route }: Props) {
 
   const displayName = profile.name?.trim() || name;
   const roleBadge = formatRoleBadge(profile.role, profile.isOwner);
+  const badges = visibleNameBadges(profile);
   const games: GameProfile[] =
     profile.gameProfiles && profile.gameProfiles.length > 0
       ? profile.gameProfiles
@@ -127,9 +129,11 @@ export function MemberProfileScreen({ route }: Props) {
           />
           <View style={staticStyles.headerText}>
             <View style={staticStyles.nameRow}>
-              {/* Roster seat only — guild-only members have no role / no PRO. */}
-              {profile.isContentCreator ? <CreatorBadge /> : null}
-              {profile.role || profile.isOwner ? <ProBadge /> : null}
+              {badges.creator ? <CreatorBadge /> : null}
+              {badges.pro ? <ProBadge /> : null}
+              {badges.owner ? <OwnerBadge /> : null}
+              {badges.manager ? <ManagerBadge /> : null}
+              {badges.editor ? <EditorBadge /> : null}
               <Text style={styles.displayName} numberOfLines={2}>
                 {displayName}
               </Text>

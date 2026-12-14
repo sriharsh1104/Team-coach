@@ -22,7 +22,8 @@ import {
 } from '../../lib/openSocialUrl';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
-import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../../ui/GameBadge';
+import { visibleNameBadges } from '../../ui/nameBadges';
 
 const SOCIAL_LINKS: Array<{
   key: keyof Profile;
@@ -64,6 +65,7 @@ export function ChatMemberProfilePanel({
   }, [userId]);
 
   const displayName = profile?.name?.trim() || name;
+  const badges = profile ? visibleNameBadges(profile) : null;
   const roleBadge = profile
     ? formatRoleBadge(profile.role, profile.isOwner)
     : null;
@@ -95,15 +97,6 @@ export function ChatMemberProfilePanel({
       <ChatFlowHeader
         title={displayName}
         onBack={onBack}
-        titleAdornment={
-          profile &&
-          (profile.isContentCreator || profile.role || profile.isOwner) ? (
-            <View style={staticStyles.nameLine}>
-              {profile.isContentCreator ? <CreatorBadge size={18} /> : null}
-              {profile.role || profile.isOwner ? <ProBadge size={18} /> : null}
-            </View>
-          ) : null
-        }
       />
 
       {isLoading ? (
@@ -130,8 +123,11 @@ export function ChatMemberProfilePanel({
             />
             <View style={staticStyles.headerText}>
               <View style={staticStyles.nameLine}>
-                {profile.isContentCreator ? <CreatorBadge /> : null}
-                {profile.role || profile.isOwner ? <ProBadge /> : null}
+                {badges?.creator ? <CreatorBadge /> : null}
+                {badges?.pro ? <ProBadge /> : null}
+                {badges?.owner ? <OwnerBadge /> : null}
+                {badges?.manager ? <ManagerBadge /> : null}
+                {badges?.editor ? <EditorBadge /> : null}
                 <Text style={styles.name} numberOfLines={2}>
                   {displayName}
                 </Text>

@@ -20,7 +20,7 @@ import { emitToast } from '../ui/toastBus';
 
 const sacredLogo = require('../../assets/sacred-logo-transparent.png');
 
-const WEBSITE_URL = 'https://sacredesports.com';
+const WEBSITE_URL = 'https://www.sacredesports.com/';
 const SUPPORT_EMAIL = 'sacredesportsss@gmail.com';
 
 function appVersion(): string {
@@ -109,7 +109,7 @@ export function AboutScreen() {
           <LinkRow
             icon="globe-outline"
             label="Website"
-            subtitle="sacredesports.com"
+            subtitle="www.sacredesports.com"
             onPress={() => openUrl(WEBSITE_URL, 'Could not open website')}
           />
           <LinkRow

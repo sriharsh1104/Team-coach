@@ -30,6 +30,13 @@ export type ContentCreatorRow = {
   addedAt: string;
   /** True when they also hold a roster (esports) seat — show PRO. Guild-only = false. */
   onRoster?: boolean;
+  isOwner?: boolean;
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
+  staffRole?: 'MANAGER' | 'EDITOR' | null;
   stats: ContentCreatorStats;
 };
 
@@ -51,6 +58,13 @@ export type ContentCreatorProfile = {
   addedAt: string;
   /** Roster seat → PRO badge. Guild-only creators omit this / false. */
   onRoster?: boolean;
+  isOwner?: boolean;
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
+  staffRole?: 'MANAGER' | 'EDITOR' | null;
   stats: ContentCreatorStats;
   history: LiveSessionHistoryEntry[];
 };

@@ -56,6 +56,11 @@ const PROFILE_SELECT = {
   showDiscordToMembers: true,
   showYoutubeToMembers: true,
   showKickToMembers: true,
+  showCreatorBadge: true,
+  showProBadge: true,
+  showOwnerBadge: true,
+  showManagerBadge: true,
+  showEditorBadge: true,
   devices: {
     select: { id: true, name: true, model: true },
   },
@@ -89,6 +94,11 @@ const PEER_PROFILE_SELECT = {
   showDiscordToMembers: true,
   showYoutubeToMembers: true,
   showKickToMembers: true,
+  showCreatorBadge: true,
+  showProBadge: true,
+  showOwnerBadge: true,
+  showManagerBadge: true,
+  showEditorBadge: true,
   devices: {
     select: { id: true, name: true, model: true },
   },
@@ -144,8 +154,6 @@ export class UsersService {
     viewerId: string,
   ) {
     if (avatarFileKey) {
-      const cloud = this.storage.buildDeliveryUrl(avatarFileKey);
-      if (cloud) return cloud;
       const token = await this.jwtService.signAsync(
         { sub: viewerId, fileKey: avatarFileKey, purpose: 'media-file' },
         { expiresIn: '7d' },
@@ -244,21 +252,18 @@ export class UsersService {
     await this.assertUniqueProfileFields(userId, data);
 
     try {
-      const [updated, membership] = await Promise.all([
-        this.prisma.user.update({
-          where: { id: userId },
-          data: {
-            ...data,
-            // First legacy IGN/UID save pins Free Fire as the primary game.
-            ...(!existingPrimary &&
-            (data.inGameName !== undefined || data.inGameUid !== undefined)
-              ? { primaryGame: 'FREE_FIRE' }
-              : {}),
-          },
-          select: PROFILE_SELECT,
-        }),
-        this.prisma.membership.findFirst({ where: { userId } }),
-      ]);
+      const updated = await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...data,
+          // First legacy IGN/UID save pins Free Fire as the primary game.
+          ...(!existingPrimary &&
+          (data.inGameName !== undefined || data.inGameUid !== undefined)
+            ? { primaryGame: 'FREE_FIRE' }
+            : {}),
+        },
+        select: PROFILE_SELECT,
+      });
 
       // Keep the FREE_FIRE game-profile row aligned with the legacy columns
       // that chat / stats / the completion gate still read.
@@ -274,15 +279,7 @@ export class UsersService {
         await this.clearProfileCompletionDeadline(userId);
       }
 
-      const refreshed = await this.prisma.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: PROFILE_SELECT,
-      });
-      return {
-        ...refreshed,
-        role: membership?.role ?? null,
-        isOwner: membership?.isOwner ?? false,
-      };
+      return this.getMyProfile(userId);
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -703,12 +700,18 @@ export class UsersService {
       }),
     ]);
     const orgId = membership?.orgId ?? guild?.orgId ?? null;
-    const creator = orgId
-      ? await this.prisma.contentCreator.findFirst({
-          where: { orgId, userId },
-          select: { id: true },
-        })
-      : null;
+    const [creator, staff] = orgId
+      ? await Promise.all([
+          this.prisma.contentCreator.findFirst({
+            where: { orgId, userId },
+            select: { id: true },
+          }),
+          this.prisma.orgStaff.findFirst({
+            where: { orgId, userId },
+            select: { role: true },
+          }),
+        ])
+      : [null, null];
     const { avatarFileKey, ...rest } = profile;
     return {
       ...rest,
@@ -720,6 +723,7 @@ export class UsersService {
       role: membership?.role ?? null,
       isOwner: membership?.isOwner ?? false,
       isContentCreator: !!creator,
+      staffRole: staff?.role ?? null,
     };
   }
 
@@ -932,6 +936,13 @@ export class UsersService {
         where: { orgId: targetOrgId, userId: targetUserId },
         select: { id: true },
       })),
+      staffRole:
+        (
+          await this.prisma.orgStaff.findFirst({
+            where: { orgId: targetOrgId, userId: targetUserId },
+            select: { role: true },
+          })
+        )?.role ?? null,
     };
   }
 

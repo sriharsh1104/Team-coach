@@ -17,8 +17,9 @@ import { SidebarSection, pathMatchesSection } from './SidebarSection';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
 
+const CHAT_NAV: NavItem[] = [{ to: '/app', label: 'Chats', end: true }];
+
 const ROSTER_NAV_BASE: NavItem[] = [
-  { to: '/app', label: 'Chats', end: true },
   { to: '/app/voice', label: 'Team Voice' },
   { to: '/app/members', label: 'Roster' },
   { to: '/app/media', label: 'Media' },
@@ -98,6 +99,10 @@ export function AppShell() {
     to: '/app/content-creators',
     label: 'Content Creators',
   };
+  const employeesNav: NavItem = {
+    to: '/app/employees',
+    label: 'Employees',
+  };
 
   const guildSection: NavItem[] = [
     ...(showGuild ? guildNav : []),
@@ -122,6 +127,7 @@ export function AppShell() {
     ? [
         { to: '/social', label: 'Org Links' },
         contentCreatorsNav,
+        employeesNav,
         ...(org?.isOwner
           ? [{ to: '/org-settings', label: 'Org Settings' }]
           : []),
@@ -154,6 +160,8 @@ export function AppShell() {
               (isAdmin ? 'Platform admin' : 'Team Coach')}
           </small>
         </div>
+
+        {showRoster ? <NavItems items={CHAT_NAV} /> : null}
 
         {showRoster ? (
           <SidebarSection

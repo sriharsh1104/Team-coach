@@ -20,6 +20,12 @@ enum GuildRole {
   LEADER
 }
 
+/// Org staff the owner assigns. One role per person.
+enum StaffRole {
+  MANAGER
+  EDITOR
+}
+
 model User {
   id            String   @id @default(cuid())
   email         String   @unique
@@ -61,6 +67,14 @@ model User {
   showDiscordToMembers   Boolean @default(true)
   showYoutubeToMembers   Boolean @default(true)
   showKickToMembers      Boolean @default(true)
+
+  // Which earned marks show next to the name (chat, profile, creator list).
+  // Earning the seat is separate — turning one off only hides that badge.
+  showCreatorBadge Boolean @default(true)
+  showProBadge     Boolean @default(true)
+  showOwnerBadge   Boolean @default(true)
+  showManagerBadge Boolean @default(true)
+  showEditorBadge  Boolean @default(true)
 
   // Expo push token for the device currently signed in. One per user is enough
   // for Phase 1 testing; move to a per-device table if multi-device push matters later.
@@ -181,6 +195,8 @@ model User {
   personalLinks         PersonalLink[]
   contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
   contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
+  staffOf               OrgStaff[]          @relation("OrgStaffUser")
+  staffAdded            OrgStaff[]          @relation("OrgStaffAddedBy")
   liveSessions          LiveSession[]
   voiceBans             VoiceBan[]
 
@@ -393,6 +409,7 @@ model Org {
   achievements       OrgAchievement[]
   gameMatches        GameMatch[]
   contentCreators    ContentCreator[]
+  staff              OrgStaff[]
   liveSessions       LiveSession[]
   voiceBans          VoiceBan[]
 }
@@ -433,6 +450,25 @@ model ContentCreator {
   // One content-creator entry per person per org.
   @@unique([orgId, userId])
   @@index([orgId])
+}
+
+/// Owner-assigned org staff. One role per person (manager or editor).
+/// Everyone in the org can see the list; only the owner assigns or removes.
+model OrgStaff {
+  id        String    @id @default(cuid())
+  orgId     String
+  userId    String
+  role      StaffRole
+  addedById String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  org     Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user    User @relation("OrgStaffUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User @relation("OrgStaffAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId, role])
 }
 
 // One row per Go Live broadcast (see GoLiveScreen / LiveContext) — purely a

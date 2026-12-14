@@ -19,11 +19,15 @@ import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { mediaFileInterceptorOptions } from '../media/multer-options';
+import { MediaStorageService } from '../media/media-storage.service';
 import { MapsService } from './maps.service';
 
 @Controller('maps')
 export class MapsController {
-  constructor(private readonly mapsService: MapsService) {}
+  constructor(
+    private readonly mapsService: MapsService,
+    private readonly storage: MediaStorageService,
+  ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get()
@@ -119,11 +123,12 @@ export class MapsController {
 
   @SkipThrottle()
   @Get('overrides/:fileKey')
-  overrideFile(@Param('fileKey') fileKey: string, @Res() res: Response) {
+  async overrideFile(@Param('fileKey') fileKey: string, @Res() res: Response) {
     const decoded = decodeURIComponent(fileKey);
     const file = this.mapsService.resolveOverrideFile(decoded);
-    if ('redirectUrl' in file && file.redirectUrl) {
-      return res.redirect(file.redirectUrl);
+    if ('cloudinary' in file && file.cloudinary) {
+      await this.storage.pipeCloudinaryFile(decoded, res);
+      return;
     }
     if (!('stream' in file) || !file.stream) {
       throw new NotFoundException('Map image not found');

@@ -11,7 +11,8 @@ import { MainStackParamList } from '../navigation/types';
 import { ThemeColors } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
-import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -97,6 +98,17 @@ export function ContentCreatorProfileScreen({ route }: Props) {
       ? ccApi.normalizeCreatorStats(profile?.stats)
       : null) ?? ccApi.emptyCreatorStats();
   const games = profile?.games ?? [];
+  const badges = visibleNameBadges({
+    isContentCreator: true,
+    onRoster: profile?.onRoster,
+    isOwner: profile?.isOwner,
+    showCreatorBadge: profile?.showCreatorBadge,
+    showProBadge: profile?.showProBadge,
+    showOwnerBadge: profile?.showOwnerBadge,
+    staffRole: profile?.staffRole,
+    showManagerBadge: profile?.showManagerBadge,
+    showEditorBadge: profile?.showEditorBadge,
+  });
   const per = {
     ...ccApi.emptyCreatorStats().perPlatform!,
     ...(stats.perPlatform ?? {}),
@@ -123,9 +135,11 @@ export function ContentCreatorProfileScreen({ route }: Props) {
           />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
-              <CreatorBadge />
-              {profile?.onRoster ? <ProBadge /> : null}
-              <GameBadgeRow games={games} />
+              {badges.creator ? <CreatorBadge /> : null}
+              {badges.pro ? <ProBadge /> : null}
+              {badges.owner ? <OwnerBadge /> : null}
+              {badges.manager ? <ManagerBadge /> : null}
+              {badges.editor ? <EditorBadge /> : null}
               <Text style={styles.name}>{profile?.name ?? name}</Text>
             </View>
             <Text style={styles.sub} numberOfLines={1}>

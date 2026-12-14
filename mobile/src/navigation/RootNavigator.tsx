@@ -471,6 +471,15 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="Employees"
+              getComponent={() =>
+                require('../screens/EmployeesScreen').EmployeesScreen
+              }
+              options={sectionOptions(guildDrawer.openWith, () => ({
+                title: 'Employees',
+              }))}
+            />
+            <MainStack.Screen
               name="ContentCreatorProfile"
               getComponent={() =>
                 require('../screens/ContentCreatorProfileScreen')
@@ -811,6 +820,15 @@ export function RootNavigator() {
               }
               options={sectionOptions(orgDrawer.openWith, () => ({
                 title: 'Content Creators',
+              }))}
+            />
+            <MainStack.Screen
+              name="Employees"
+              getComponent={() =>
+                require('../screens/EmployeesScreen').EmployeesScreen
+              }
+              options={sectionOptions(orgDrawer.openWith, () => ({
+                title: 'Employees',
               }))}
             />
             <MainStack.Screen

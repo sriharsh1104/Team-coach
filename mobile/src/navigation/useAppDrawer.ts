@@ -142,6 +142,13 @@ export function useOrgDrawer() {
                 screen: 'ContentCreators',
               }),
           },
+          {
+            key: 'employees',
+            label: 'Employees',
+            icon: 'people-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'Employees' }),
+          },
           ...(isOwner
             ? [
                 {
@@ -183,6 +190,13 @@ export function useOrgDrawer() {
           icon: 'star-outline' as const,
           onPress: () =>
             goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
+        },
+        {
+          key: 'employees',
+          label: 'Employees',
+          icon: 'people-outline' as const,
+          onPress: () =>
+            goToSection(navigation, 'OrgHome', { screen: 'Employees' }),
         },
         {
           key: 'games',
@@ -278,6 +292,13 @@ export function useGuildDrawer() {
               goToSection(navigation, 'GuildHome', {
                 screen: 'ContentCreators',
               }),
+          },
+          {
+            key: 'employees',
+            label: 'Employees',
+            icon: 'people-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'GuildHome', { screen: 'Employees' }),
           },
           {
             key: 'games',

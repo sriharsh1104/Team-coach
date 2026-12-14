@@ -79,8 +79,9 @@ export class MediaController {
     // Express may decode `image:foo/bar` oddly — accept encoded keys too.
     const key = decodeURIComponent(fileKey);
     const result = await this.mediaService.getFileForDownload(key, token);
-    if (result.redirectUrl) {
-      return res.redirect(result.redirectUrl);
+    if (result.cloudinary) {
+      await this.storage.pipeCloudinaryFile(key, res);
+      return;
     }
     if (!result.filePath || !existsSync(result.filePath)) {
       return res.status(404).end();

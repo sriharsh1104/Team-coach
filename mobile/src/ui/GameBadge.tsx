@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 /**
  * Compact game letter chips for Content Creators.
@@ -82,6 +83,94 @@ export function ProBadge({ size = BADGE_SIZE }: { size?: number }) {
   );
 }
 
+/** Gold crown — org owner. Separate from the esports PRO image. */
+export function OwnerBadge({ size = BADGE_SIZE }: { size?: number }) {
+  const icon = Math.max(10, Math.round(size * 0.68));
+  return (
+    <View
+      style={[
+        styles.ownerBadge,
+        {
+          width: size,
+          height: size,
+          borderRadius: Math.max(3, Math.round(size * 0.22)),
+        },
+      ]}
+      accessibilityLabel="Owner"
+      accessibilityRole="image"
+    >
+      <Svg width={icon} height={icon} viewBox="0 0 24 24">
+        <Path d="M3 7l4.5 5L12 5l4.5 7L21 7l-2 12H5L3 7z" fill="#f5c542" />
+      </Svg>
+    </View>
+  );
+}
+
+/** People mark — org manager, assigned by the owner. */
+export function ManagerBadge({ size = BADGE_SIZE }: { size?: number }) {
+  const icon = Math.max(10, Math.round(size * 0.72));
+  return (
+    <View
+      style={[
+        styles.managerBadge,
+        {
+          width: size,
+          height: size,
+          borderRadius: Math.max(3, Math.round(size * 0.22)),
+        },
+      ]}
+      accessibilityLabel="Manager"
+      accessibilityRole="image"
+    >
+      <Svg width={icon} height={icon} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M16 19v-1.5a3 3 0 00-3-3H7a3 3 0 00-3 3V19"
+          stroke="#93c5fd"
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+        <Circle cx="10" cy="8" r="3" stroke="#93c5fd" strokeWidth={2} />
+        <Path
+          d="M20 19v-1.5a3 3 0 00-2.2-2.9M15.5 5.2a3 3 0 010 5.6"
+          stroke="#93c5fd"
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+      </Svg>
+    </View>
+  );
+}
+
+/** Pencil mark — org editor, assigned by the owner. */
+export function EditorBadge({ size = BADGE_SIZE }: { size?: number }) {
+  const icon = Math.max(10, Math.round(size * 0.7));
+  return (
+    <View
+      style={[
+        styles.editorBadge,
+        {
+          width: size,
+          height: size,
+          borderRadius: Math.max(3, Math.round(size * 0.22)),
+        },
+      ]}
+      accessibilityLabel="Editor"
+      accessibilityRole="image"
+    >
+      <Svg width={icon} height={icon} viewBox="0 0 24 24" fill="none">
+        <Path d="M12 20h8" stroke="#5eead4" strokeWidth={2} strokeLinecap="round" />
+        <Path
+          d="M16.2 3.8a2 2 0 012.8 2.8L8 17.6 4 18.6l1-4z"
+          stroke="#5eead4"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -114,5 +203,26 @@ const styles = StyleSheet.create({
     width: BADGE_SIZE,
     height: BADGE_SIZE,
     resizeMode: 'contain',
+  },
+  ownerBadge: {
+    backgroundColor: '#1a1408',
+    borderWidth: 1.5,
+    borderColor: '#e6b422',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  managerBadge: {
+    backgroundColor: '#0b1220',
+    borderWidth: 1.5,
+    borderColor: '#93c5fd',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorBadge: {
+    backgroundColor: '#04201c',
+    borderWidth: 1.5,
+    borderColor: '#5eead4',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -24,7 +24,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { SoftPressable } from '../ui/SoftPressable';
 import { AppIcon } from '../ui/AppIcon';
-import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, GameBadgeRow, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 import { SkeletonList } from '../ui/Skeleton';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
@@ -160,7 +161,9 @@ export function ContentCreatorsScreen({ navigation }: Props) {
           {loading ? (
             <SkeletonList count={5} avatarSize={40} />
           ) : rows && rows.length > 0 ? (
-            rows.map((row) => (
+            rows.map((row) => {
+              const badges = visibleNameBadges({ ...row, isContentCreator: true });
+              return (
               <Pressable
                 key={row.id}
                 style={styles.row}
@@ -180,9 +183,11 @@ export function ContentCreatorsScreen({ navigation }: Props) {
                     <Text style={styles.rowName} numberOfLines={1}>
                       {row.name}
                     </Text>
-                    <CreatorBadge />
-                    <GameBadgeRow games={row.games} />
-                    {row.onRoster ? <ProBadge /> : null}
+                    {badges.creator ? <CreatorBadge /> : null}
+                    {badges.pro ? <ProBadge /> : null}
+                    {badges.owner ? <OwnerBadge /> : null}
+                    {badges.manager ? <ManagerBadge /> : null}
+                    {badges.editor ? <EditorBadge /> : null}
                   </View>
                   <Text style={styles.rowSub} numberOfLines={1}>
                     {row.games.length ? row.games.map(gameLabel).join(' · ') : 'All games'}
@@ -201,7 +206,8 @@ export function ContentCreatorsScreen({ navigation }: Props) {
                   <Text style={styles.statLabel}>Live</Text>
                 </View>
               </Pressable>
-            ))
+              );
+            })
           ) : (
             <Text style={styles.empty}>
               {isOwner

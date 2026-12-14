@@ -169,6 +169,13 @@ export function OrgHomeScreen({ navigation }: Props) {
                 screen: 'ContentCreators',
               }),
           },
+          {
+            key: 'employees',
+            label: 'Employees',
+            icon: 'people-outline' as const,
+            onPress: () =>
+              goToSection(navigation, 'OrgHome', { screen: 'Employees' }),
+          },
           ...(isOwner
             ? [
                 {
@@ -211,6 +218,13 @@ export function OrgHomeScreen({ navigation }: Props) {
           icon: 'star-outline' as const,
           onPress: () =>
             goToSection(navigation, 'OrgHome', { screen: 'ContentCreators' }),
+        },
+        {
+          key: 'employees',
+          label: 'Employees',
+          icon: 'people-outline' as const,
+          onPress: () =>
+            goToSection(navigation, 'OrgHome', { screen: 'Employees' }),
         },
         {
           key: 'games',

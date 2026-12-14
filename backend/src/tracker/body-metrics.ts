@@ -5,7 +5,7 @@
  * Adult screening estimates only. Cut-offs follow Indian adult guidance
  * (healthy up to 22.9, overweight 23.0–24.9, obesity 25+); protein follows
  * ICMR-NIN 2020 (floor) and ISSN (1.2–1.6 g/kg suggested); activity follows
- * WHO / ACSM. See HEALTH-BODY-PLAN.md for sources.
+ * WHO / ACSM.
  */
 
 export type BodyCategory =

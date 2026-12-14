@@ -21,6 +21,7 @@ import {
   GoLivePage,
   ContentCreatorsPage,
   ContentCreatorProfilePage,
+  EmployeesPage,
   GuildSpacePage,
   GuildVoicePage,
   HelpSupportPage,
@@ -256,6 +257,14 @@ export default function App() {
           element={
             <RequireProfileComplete>
               <ContentCreatorsPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/app/employees"
+          element={
+            <RequireProfileComplete>
+              <EmployeesPage />
             </RequireProfileComplete>
           }
         />

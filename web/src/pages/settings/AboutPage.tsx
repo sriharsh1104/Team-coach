@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 
-const WEBSITE_URL = 'https://sacredesports.com';
+const WEBSITE_URL = 'https://www.sacredesports.com/';
 const SUPPORT_EMAIL = 'sacredesportsss@gmail.com';
 
 export function AboutPage() {
@@ -43,7 +43,7 @@ export function AboutPage() {
           >
             <div className="settings-row-body">
               <span className="settings-row-label">Website</span>
-              <span className="settings-row-sub">sacredesports.com</span>
+              <span className="settings-row-sub">www.sacredesports.com</span>
             </div>
             <span className="settings-row-chevron" aria-hidden>
               ›

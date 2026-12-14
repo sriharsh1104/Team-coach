@@ -4,24 +4,32 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { createReadStream, existsSync } from 'fs';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { mediaFileInterceptorOptions } from '../media/multer-options';
-import { MediaStorageService } from '../media/media-storage.service';
+import {
+  MediaStorageService,
+  localMediaType,
+} from '../media/media-storage.service';
 import { OrgService } from './org.service';
 import { CreateOrgDto } from './dto/create-org.dto';
 import { CreateAchievementDto } from './dto/create-achievement.dto';
 import { AddContentCreatorDto } from './dto/add-content-creator.dto';
+import { AssignStaffDto } from './dto/assign-staff.dto';
 import { JoinOrgDto } from './dto/join-org.dto';
 import {
   CancelGuildJoinDto,
@@ -120,6 +128,23 @@ export class OrgController {
     @Body() dto: SetOwnRosterRoleDto,
   ) {
     return this.orgService.setOwnRosterRole(user.userId, dto);
+  }
+
+  /** Guild logo for the browse list — streamed from this host, not storage. */
+  @Get('guild/logo/:orgId')
+  async guildLogo(@Param('orgId') orgId: string, @Res() res: Response) {
+    const key = await this.orgService.guildLogoFileKey(orgId);
+    if (!key) throw new NotFoundException('Logo not found');
+    if (this.storage.isCloudinaryKey(key)) {
+      await this.storage.pipeCloudinaryFile(key, res);
+      return;
+    }
+    const filePath = this.storage.localFilePath(key);
+    if (!existsSync(filePath)) throw new NotFoundException('Logo not found');
+    res.setHeader('Content-Type', localMediaType(key));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    createReadStream(filePath).pipe(res);
   }
 
   /** Searchable guild list for users who are not in a guild yet. */
@@ -333,5 +358,29 @@ export class OrgController {
     @Param('userId') userId: string,
   ) {
     return this.orgService.removeContentCreator(user.userId, userId);
+  }
+
+  /** Visible to anyone in the org. */
+  @Get('staff')
+  listStaff(@CurrentUser() user: { userId: string }) {
+    return this.orgService.listStaff(user.userId);
+  }
+
+  /** Owner-only. Assigns or changes a manager / editor role. */
+  @Post('staff')
+  assignStaff(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: AssignStaffDto,
+  ) {
+    return this.orgService.assignStaff(user.userId, dto.userId, dto.role);
+  }
+
+  /** Owner-only. */
+  @Delete('staff/:userId')
+  removeStaff(
+    @CurrentUser() user: { userId: string },
+    @Param('userId') userId: string,
+  ) {
+    return this.orgService.removeStaff(user.userId, userId);
   }
 }

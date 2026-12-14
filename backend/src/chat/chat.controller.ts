@@ -621,9 +621,8 @@ export class ChatController {
     await this.chatService.getChatContext(payload.sub);
 
     if (this.storage.isCloudinaryKey(key)) {
-      const redirectUrl = this.storage.buildDeliveryUrl(key);
-      if (!redirectUrl) throw new NotFoundException('File not found');
-      return res.redirect(redirectUrl);
+      await this.storage.pipeCloudinaryFile(key, res);
+      return;
     }
 
     const filePath = this.storage.localFilePath(key);

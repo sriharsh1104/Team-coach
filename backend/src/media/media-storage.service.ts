@@ -220,8 +220,9 @@ export class MediaStorageService {
   }
 
   /**
-   * Delivery URL for API responses. Cloudinary → signed HTTPS.
-   * Local → null (caller builds JWT query URL).
+   * Signed Cloudinary URL for server-side fetch only. Never send this to
+   * clients — the browser should load files through our own /chat/files and
+   * /media/files routes so the storage host stays off the address bar.
    */
   buildDeliveryUrl(fileKey: string): string | null {
     if (!this.isCloudinaryKey(fileKey)) return null;
@@ -231,9 +232,44 @@ export class MediaStorageService {
       type: 'authenticated',
       sign_url: true,
       secure: true,
-      // 1 hour — clients refresh URLs on list/reload.
+      // 1 hour — the proxy remints this on each download.
       expires_at: Math.floor(Date.now() / 1000) + 3600,
     });
+  }
+
+  /**
+   * Stream a stored file to the client from this API host. The signed
+   * storage URL is used only on the server.
+   */
+  async pipeCloudinaryFile(
+    fileKey: string,
+    res: import('express').Response,
+  ): Promise<void> {
+    const url = this.buildDeliveryUrl(fileKey);
+    if (!url) {
+      res.status(404).end();
+      return;
+    }
+    const upstream = await fetch(url);
+    if (!upstream.ok || !upstream.body) {
+      res.status(404).end();
+      return;
+    }
+    const raw =
+      upstream.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ??
+      '';
+    const contentType = /^(image|video|audio)\//.test(raw)
+      ? raw
+      : localMediaType(fileKey);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    const len = upstream.headers.get('content-length');
+    if (len && /^\d+$/.test(len)) res.setHeader('Content-Length', len);
+    Readable.fromWeb(
+      upstream.body as import('stream/web').ReadableStream<Uint8Array>,
+    ).pipe(res);
   }
 
   /** Bytes for OCR / processing — works for local + Cloudinary. */

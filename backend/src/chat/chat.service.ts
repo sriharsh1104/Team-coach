@@ -575,6 +575,27 @@ export class ChatService {
       nicknames[targetId] = nick;
     }
 
+    const [creatorIds, badgeSeats, staffRows] = await Promise.all([
+      this.loadCreatorIds(orgId),
+      this.prisma.membership.findMany({
+        where: { orgId },
+        select: {
+          userId: true,
+          role: true,
+          isOwner: true,
+          user: { select: { showProBadge: true, showOwnerBadge: true } },
+        },
+      }),
+      this.prisma.orgStaff.findMany({
+        where: { orgId },
+        select: {
+          userId: true,
+          role: true,
+          user: { select: { showManagerBadge: true, showEditorBadge: true } },
+        },
+      }),
+    ]);
+
     return {
       channels,
       // Viewer-only aliases keyed by target user id.
@@ -586,7 +607,19 @@ export class ChatService {
       mentionables: rosterMentionables,
       rosterMentionables,
       guildMentionables,
-      creatorUserIds: [...(await this.loadCreatorIds(orgId))],
+      creatorUserIds: [...creatorIds],
+      managerUserIds: staffRows
+        .filter((row) => row.role === 'MANAGER' && row.user.showManagerBadge)
+        .map((row) => row.userId),
+      editorUserIds: staffRows
+        .filter((row) => row.role === 'EDITOR' && row.user.showEditorBadge)
+        .map((row) => row.userId),
+      proUserIds: badgeSeats
+        .filter((m) => !!m.role && m.user.showProBadge)
+        .map((m) => m.userId),
+      ownerUserIds: badgeSeats
+        .filter((m) => m.isOwner && m.user.showOwnerBadge)
+        .map((m) => m.userId),
       totalUnread:
         groupUnread +
         guildUnread +
@@ -708,9 +741,10 @@ export class ChatService {
     // one batched lookup for every distinct sender in this page, rather than
     // storing role on the message (which would go stale on a promotion).
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const [roleByUserId, creatorIds] = await Promise.all([
+    const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
       this.loadRoles(orgId, senderIds),
       this.loadCreatorIds(orgId, senderIds),
+      this.loadStaffRoles(orgId, senderIds),
     ]);
     const gameByUserId =
       channelKey === ORGANIZATION_CHANNEL
@@ -775,6 +809,7 @@ export class ChatService {
             reactionsByMessage.get(m.id),
             gameByUserId?.get(m.senderId) ?? null,
             creatorIds.has(m.senderId),
+          staffRoles.get(m.senderId) ?? null,
           ),
           starred: starSet.has(m.id),
           pinned: pinSet.has(m.id),
@@ -805,9 +840,10 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const [roleByUserId, creatorIds] = await Promise.all([
+    const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
       this.loadRoles(orgId, senderIds),
       this.loadCreatorIds(orgId, senderIds),
+      this.loadStaffRoles(orgId, senderIds),
     ]);
     const nickByTarget = await this.loadNicknames(userId, orgId);
     return this.rescopeForViewer(
@@ -820,6 +856,7 @@ export class ChatService {
           undefined,
           undefined,
           creatorIds.has(m.senderId),
+          staffRoles.get(m.senderId) ?? null,
         ),
       ),
       userId,
@@ -863,9 +900,10 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const [roleByUserId, creatorIds] = await Promise.all([
+    const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
       this.loadRoles(orgId, senderIds),
       this.loadCreatorIds(orgId, senderIds),
+      this.loadStaffRoles(orgId, senderIds),
     ]);
     const nickByTarget = await this.loadNicknames(userId, orgId);
     return this.rescopeForViewer(
@@ -878,6 +916,7 @@ export class ChatService {
           undefined,
           undefined,
           creatorIds.has(m.senderId),
+          staffRoles.get(m.senderId) ?? null,
         ),
       ),
       userId,
@@ -904,9 +943,10 @@ export class ChatService {
     });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
-    const [roleByUserId, creatorIds] = await Promise.all([
+    const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
       this.loadRoles(orgId, senderIds),
       this.loadCreatorIds(orgId, senderIds),
+      this.loadStaffRoles(orgId, senderIds),
     ]);
     return this.rescopeForViewer(
       messages.map((m) =>
@@ -918,6 +958,7 @@ export class ChatService {
           undefined,
           undefined,
           creatorIds.has(m.senderId),
+          staffRoles.get(m.senderId) ?? null,
         ),
       ),
       userId,
@@ -1035,6 +1076,9 @@ export class ChatService {
 
     const senderMembership = await this.prisma.membership.findFirst({
       where: { userId, orgId },
+      include: {
+        user: { select: { showProBadge: true, showOwnerBadge: true } },
+      },
     });
     const senderGame =
       channelKey === ORGANIZATION_CHANNEL
@@ -1047,9 +1091,11 @@ export class ChatService {
     const replyPreview = replyToId
       ? await this.loadReplyPreviews([replyToId]).then((m) => m.get(replyToId!))
       : undefined;
-    const senderIsCreator = (
-      await this.loadCreatorIds(orgId, [userId])
-    ).has(userId);
+    const [creatorIds, staffRoles] = await Promise.all([
+      this.loadCreatorIds(orgId, [userId]),
+      this.loadStaffRoles(orgId, [userId]),
+    ]);
+    const senderIsCreator = creatorIds.has(userId);
     const response = this.toResponse(
       message,
       senderName,
@@ -1058,6 +1104,7 @@ export class ChatService {
       undefined,
       senderGame,
       senderIsCreator,
+      staffRoles.get(userId) ?? null,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -1234,15 +1281,20 @@ export class ChatService {
 
     const senderMembership = await this.prisma.membership.findFirst({
       where: { userId, orgId },
+      include: {
+        user: { select: { showProBadge: true, showOwnerBadge: true } },
+      },
     });
     const replyPreview = updated.replyToId
       ? await this.loadReplyPreviews([updated.replyToId]).then((m) =>
           m.get(updated.replyToId!),
         )
       : undefined;
-    const senderIsCreator = (
-      await this.loadCreatorIds(orgId, [userId])
-    ).has(userId);
+    const [creatorIds, staffRoles] = await Promise.all([
+      this.loadCreatorIds(orgId, [userId]),
+      this.loadStaffRoles(orgId, [userId]),
+    ]);
+    const senderIsCreator = creatorIds.has(userId);
     const response = this.toResponse(
       updated,
       updated.sender.name,
@@ -1251,6 +1303,7 @@ export class ChatService {
       undefined,
       undefined,
       senderIsCreator,
+      staffRoles.get(userId) ?? null,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -1376,9 +1429,10 @@ export class ChatService {
       orderBy: { pinnedAt: 'desc' },
     });
     const senderIds = [...new Set(pins.map((p) => p.message.senderId))];
-    const [roleByUserId, creatorIds] = await Promise.all([
+    const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
       this.loadRoles(orgId, senderIds),
       this.loadCreatorIds(orgId, senderIds),
+      this.loadStaffRoles(orgId, senderIds),
     ]);
     return this.rescopeForViewer(
       pins.map((p) => ({
@@ -1390,6 +1444,7 @@ export class ChatService {
           undefined,
           undefined,
           creatorIds.has(p.message.senderId),
+          staffRoles.get(p.message.senderId) ?? null,
         ),
         pinned: true,
         pinnedAt: p.pinnedAt,
@@ -1625,8 +1680,6 @@ export class ChatService {
     viewerId: string,
   ): Promise<string | null> {
     if (avatarFileKey) {
-      const cloud = this.storage.buildDeliveryUrl(avatarFileKey);
-      if (cloud) return cloud;
       const token = await this.jwtService.signAsync(
         { sub: viewerId, fileKey: avatarFileKey, purpose: 'media-file' },
         { expiresIn: '7d' },
@@ -2288,6 +2341,33 @@ export class ChatService {
 
   // Batched role/isOwner lookup for a page of messages — keyed by userId so
   // listMessages can resolve every sender's current standing in one query.
+  /** Visible staff role per user — hidden badges are omitted. */
+  private async loadStaffRoles(orgId: string, userIds?: string[]) {
+    if (userIds && userIds.length === 0) {
+      return new Map<string, 'MANAGER' | 'EDITOR'>();
+    }
+    const rows = await this.prisma.orgStaff.findMany({
+      where: {
+        orgId,
+        ...(userIds ? { userId: { in: userIds } } : {}),
+      },
+      select: {
+        userId: true,
+        role: true,
+        user: { select: { showManagerBadge: true, showEditorBadge: true } },
+      },
+    });
+    const map = new Map<string, 'MANAGER' | 'EDITOR'>();
+    for (const row of rows) {
+      if (row.role === 'MANAGER' && row.user.showManagerBadge) {
+        map.set(row.userId, 'MANAGER');
+      } else if (row.role === 'EDITOR' && row.user.showEditorBadge) {
+        map.set(row.userId, 'EDITOR');
+      }
+    }
+    return map;
+  }
+
   private async loadCreatorIds(orgId: string, userIds?: string[]) {
     if (userIds && userIds.length === 0) return new Set<string>();
     const rows = await this.prisma.contentCreator.findMany({
@@ -2295,14 +2375,23 @@ export class ChatService {
         orgId,
         ...(userIds ? { userId: { in: userIds } } : {}),
       },
-      select: { userId: true },
+      select: {
+        userId: true,
+        user: { select: { showCreatorBadge: true } },
+      },
     });
-    return new Set(rows.map((row) => row.userId));
+    return new Set(
+      rows.filter((row) => row.user.showCreatorBadge).map((row) => row.userId),
+    );
   }
 
   private async loadRoles(orgId: string, userIds: string[]) {
+    if (userIds.length === 0) return new Map();
     const memberships = await this.prisma.membership.findMany({
       where: { orgId, userId: { in: userIds } },
+      include: {
+        user: { select: { showProBadge: true, showOwnerBadge: true } },
+      },
     });
     return new Map(memberships.map((m) => [m.userId, m]));
   }
@@ -2334,13 +2423,11 @@ export class ChatService {
 
   // Chat messages store a stable `/chat/files/{fileKey}?token=…` proxy
   // (or, for older rows, a Cloudinary delivery URL). On every history/media
-  // list we turn that into something the viewer can load right now:
-  //   • Cloudinary fileKey → freshly signed CDN URL (same as Media feed)
-  //   • Local fileKey → reminted proxy token scoped to this viewer
-  //   • Legacy Cloudinary delivery URL → regenerate from the public_id
-  // Reminting the proxy token matters because the upload-time token is
-  // scoped to the uploader — a departed member's shared link must stop
-  // working against *their* membership, not the original uploader's.
+  // list we remint that proxy for this viewer. The API streams the bytes, so
+  // the browser never follows a redirect to the storage host.
+  // Reminting matters because the upload-time token is scoped to the
+  // uploader — a departed member's shared link must stop working against
+  // *their* membership, not the original uploader's.
   private async rescopeMediaUrlForViewer(
     mediaUrl: string | null,
     viewerId: string,
@@ -2350,10 +2437,6 @@ export class ChatService {
     const local = mediaUrl.match(LOCAL_CHAT_FILE_URL_RE);
     if (local) {
       const fileKey = decodeURIComponent(local[1]);
-      if (this.storage.isCloudinaryKey(fileKey)) {
-        const fresh = this.storage.buildDeliveryUrl(fileKey);
-        if (fresh) return fresh;
-      }
       const token = await this.jwtService.signAsync(
         { sub: viewerId, fileKey, purpose: 'chat-file' },
         { expiresIn: '7d' },
@@ -2365,10 +2448,12 @@ export class ChatService {
     if (cloud) {
       const resourceType = cloud[1] as 'image' | 'video';
       const publicId = decodeURIComponent(cloud[2].replace(/\/$/, ''));
-      const fresh = this.storage.buildDeliveryUrl(
-        `${resourceType}:${publicId}`,
+      const fileKey = `${resourceType}:${publicId}`;
+      const token = await this.jwtService.signAsync(
+        { sub: viewerId, fileKey, purpose: 'chat-file' },
+        { expiresIn: '7d' },
       );
-      if (fresh) return fresh;
+      return `/chat/files/${encodeURIComponent(fileKey)}?token=${token}`;
     }
 
     return mediaUrl;
@@ -2467,7 +2552,11 @@ export class ChatService {
       forwarded?: boolean;
     },
     senderName: string,
-    senderMembership?: { role: MembershipRole; isOwner: boolean },
+    senderMembership?: {
+      role: MembershipRole | null;
+      isOwner: boolean;
+      user?: { showProBadge: boolean; showOwnerBadge: boolean };
+    },
     replyTo?: {
       id: string;
       senderId?: string;
@@ -2479,6 +2568,7 @@ export class ChatService {
     reactions?: ReactionSummary[],
     senderGame?: string | null,
     senderIsCreator = false,
+    senderStaffRole: 'MANAGER' | 'EDITOR' | null = null,
   ) {
     const deleted = !!message.deletedAt;
     return {
@@ -2490,7 +2580,11 @@ export class ChatService {
       // to read a role from) — the name still shows, just no role badge.
       senderRole: senderMembership?.role ?? null,
       senderIsOwner: senderMembership?.isOwner ?? false,
+      senderShowPro: senderMembership?.user?.showProBadge !== false,
+      senderShowOwner: senderMembership?.user?.showOwnerBadge !== false,
       senderIsCreator,
+      /** MANAGER | EDITOR when that badge is still shown. Null otherwise. */
+      senderStaffRole,
       /** FREE_FIRE | BGMI | … — Organization Chat uses this for F / B tags. */
       senderGame: senderGame ?? null,
       text: deleted ? null : message.text,
@@ -2584,11 +2678,15 @@ export class ChatService {
       this.logger.warn(`Poll push failed: ${(err as Error).message}`),
     );
 
-    const [senderMembership, creatorIds] = await Promise.all([
+    const [senderMembership, creatorIds, staffRoles] = await Promise.all([
       this.prisma.membership.findFirst({
         where: { userId, orgId },
+        include: {
+          user: { select: { showProBadge: true, showOwnerBadge: true } },
+        },
       }),
       this.loadCreatorIds(orgId, [userId]),
+      this.loadStaffRoles(orgId, [userId]),
     ]);
     const polls = await this.loadPolls([message.id], userId);
     const response = {
@@ -2600,6 +2698,7 @@ export class ChatService {
         undefined,
         undefined,
         creatorIds.has(userId),
+        staffRoles.get(userId) ?? null,
       ),
       poll: polls.get(message.id) ?? null,
     };

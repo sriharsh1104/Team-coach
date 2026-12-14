@@ -1140,18 +1140,40 @@ export class OrgService {
         orgId,
         ...(game ? { games: { has: game } } : {}),
       },
-      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            showCreatorBadge: true,
+            showProBadge: true,
+            showOwnerBadge: true,
+            showManagerBadge: true,
+            showEditorBadge: true,
+          },
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
     // Roster seat (= esports Pro). Guild-only creators stay onRoster: false.
-    const roster = await this.prisma.membership.findMany({
-      where: { orgId, userId: { in: rows.map((r) => r.userId) } },
-      select: { userId: true },
-    });
-    const onRoster = new Set(roster.map((r) => r.userId));
+    const userIds = rows.map((r) => r.userId);
+    const [roster, staff] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { orgId, userId: { in: userIds } },
+        select: { userId: true, isOwner: true },
+      }),
+      this.prisma.orgStaff.findMany({
+        where: { orgId, userId: { in: userIds } },
+        select: { userId: true, role: true },
+      }),
+    ]);
+    const rosterByUser = new Map(roster.map((r) => [r.userId, r]));
+    const staffByUser = new Map(staff.map((s) => [s.userId, s.role]));
     return Promise.all(
       rows.map(async (row) => {
         const { history: _history, ...stats } = await this.liveStatsFor(row.userId);
+        const seat = rosterByUser.get(row.userId);
         return {
           id: row.id,
           userId: row.userId,
@@ -1159,7 +1181,14 @@ export class OrgService {
           avatarUrl: row.user.avatarUrl,
           games: row.games,
           addedAt: row.createdAt.toISOString(),
-          onRoster: onRoster.has(row.userId),
+          onRoster: !!seat,
+          isOwner: !!seat?.isOwner,
+          showCreatorBadge: row.user.showCreatorBadge,
+          showProBadge: row.user.showProBadge,
+          showOwnerBadge: row.user.showOwnerBadge,
+          showManagerBadge: row.user.showManagerBadge,
+          showEditorBadge: row.user.showEditorBadge,
+          staffRole: staffByUser.get(row.userId) ?? null,
           stats,
         };
       }),
@@ -1171,14 +1200,31 @@ export class OrgService {
     const orgId = await this.resolveCallerOrgId(currentUserId);
     const row = await this.prisma.contentCreator.findUnique({
       where: { orgId_userId: { orgId, userId: targetUserId } },
-      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            showCreatorBadge: true,
+            showProBadge: true,
+            showOwnerBadge: true,
+            showManagerBadge: true,
+            showEditorBadge: true,
+          },
+        },
+      },
     });
     if (!row) throw new NotFoundException('Not a content creator here');
-    const [{ history, ...stats }, rosterSeat] = await Promise.all([
+    const [{ history, ...stats }, rosterSeat, staffSeat] = await Promise.all([
       this.liveStatsFor(targetUserId),
       this.prisma.membership.findFirst({
         where: { orgId, userId: targetUserId },
-        select: { userId: true },
+        select: { userId: true, isOwner: true },
+      }),
+      this.prisma.orgStaff.findUnique({
+        where: { orgId_userId: { orgId, userId: targetUserId } },
+        select: { role: true },
       }),
     ]);
     return {
@@ -1188,6 +1234,13 @@ export class OrgService {
       games: row.games,
       addedAt: row.createdAt.toISOString(),
       onRoster: !!rosterSeat,
+      isOwner: !!rosterSeat?.isOwner,
+      showCreatorBadge: row.user.showCreatorBadge,
+      showProBadge: row.user.showProBadge,
+      showOwnerBadge: row.user.showOwnerBadge,
+      showManagerBadge: row.user.showManagerBadge,
+      showEditorBadge: row.user.showEditorBadge,
+      staffRole: staffSeat?.role ?? null,
       stats,
       history,
     };
@@ -1227,11 +1280,30 @@ export class OrgService {
         addedById: currentUserId,
       },
       update: { games: cleanGames },
-      include: { user: { select: { id: true, name: true, avatarUrl: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            showCreatorBadge: true,
+            showProBadge: true,
+            showOwnerBadge: true,
+            showManagerBadge: true,
+            showEditorBadge: true,
+          },
+        },
+      },
     });
     this.realtime.publish(current.orgId, 'members.changed');
     // Always return stats so the list can append without crashing on undefined.
-    const { history: _history, ...stats } = await this.liveStatsFor(targetUserId);
+    const [{ history: _history, ...stats }, staffSeat] = await Promise.all([
+      this.liveStatsFor(targetUserId),
+      this.prisma.orgStaff.findUnique({
+        where: { orgId_userId: { orgId: current.orgId, userId: targetUserId } },
+        select: { role: true },
+      }),
+    ]);
     return {
       id: row.id,
       userId: row.userId,
@@ -1240,6 +1312,13 @@ export class OrgService {
       games: row.games,
       addedAt: row.createdAt.toISOString(),
       onRoster: !!targetRoster,
+      isOwner: !!targetRoster?.isOwner,
+      showCreatorBadge: row.user.showCreatorBadge,
+      showProBadge: row.user.showProBadge,
+      showOwnerBadge: row.user.showOwnerBadge,
+      showManagerBadge: row.user.showManagerBadge,
+      showEditorBadge: row.user.showEditorBadge,
+      staffRole: staffSeat?.role ?? null,
       stats,
     };
   }
@@ -1258,6 +1337,112 @@ export class OrgService {
     });
     if (!row) throw new NotFoundException('Content creator not found');
     await this.prisma.contentCreator.delete({ where: { id: row.id } });
+    this.realtime.publish(current.orgId, 'members.changed');
+    return { removed: true };
+  }
+
+  /** Everyone in the org can see who the owner assigned as manager or editor. */
+  async listStaff(currentUserId: string) {
+    const orgId = await this.resolveCallerOrgId(currentUserId);
+    const rows = await this.prisma.orgStaff.findMany({
+      where: { orgId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            showManagerBadge: true,
+            showEditorBadge: true,
+          },
+        },
+      },
+      orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      name: row.user.name,
+      avatarUrl: row.user.avatarUrl,
+      role: row.role,
+      showManagerBadge: row.user.showManagerBadge,
+      showEditorBadge: row.user.showEditorBadge,
+      addedAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  /** Owner-only. Assigns or changes that person's staff role. */
+  async assignStaff(
+    currentUserId: string,
+    targetUserId: string,
+    role: 'MANAGER' | 'EDITOR',
+  ) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) throw new NotFoundException('You are not part of an org yet');
+    if (!current.isOwner) {
+      throw new ForbiddenException('Only the org owner can assign staff roles');
+    }
+    const [targetRoster, targetGuild] = await Promise.all([
+      this.prisma.membership.findFirst({
+        where: { userId: targetUserId, orgId: current.orgId },
+      }),
+      this.prisma.guildMembership.findFirst({
+        where: { userId: targetUserId, orgId: current.orgId },
+      }),
+    ]);
+    if (!targetRoster && !targetGuild) {
+      throw new BadRequestException('That person is not part of your org');
+    }
+    const row = await this.prisma.orgStaff.upsert({
+      where: { orgId_userId: { orgId: current.orgId, userId: targetUserId } },
+      create: {
+        orgId: current.orgId,
+        userId: targetUserId,
+        role,
+        addedById: currentUserId,
+      },
+      update: { role },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            showManagerBadge: true,
+            showEditorBadge: true,
+          },
+        },
+      },
+    });
+    this.realtime.publish(current.orgId, 'members.changed');
+    return {
+      id: row.id,
+      userId: row.userId,
+      name: row.user.name,
+      avatarUrl: row.user.avatarUrl,
+      role: row.role,
+      showManagerBadge: row.user.showManagerBadge,
+      showEditorBadge: row.user.showEditorBadge,
+      addedAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /** Owner-only. */
+  async removeStaff(currentUserId: string, targetUserId: string) {
+    const current = await this.prisma.membership.findFirst({
+      where: { userId: currentUserId },
+    });
+    if (!current) throw new NotFoundException('You are not part of an org yet');
+    if (!current.isOwner) {
+      throw new ForbiddenException('Only the org owner can remove staff roles');
+    }
+    const row = await this.prisma.orgStaff.findUnique({
+      where: { orgId_userId: { orgId: current.orgId, userId: targetUserId } },
+    });
+    if (!row) throw new NotFoundException('Staff role not found');
+    await this.prisma.orgStaff.delete({ where: { id: row.id } });
     this.realtime.publish(current.orgId, 'members.changed');
     return { removed: true };
   }
@@ -1291,8 +1476,6 @@ export class OrgService {
     viewerId: string,
   ): Promise<string | null> {
     if (!fileKey) return null;
-    const cloud = this.storage.buildDeliveryUrl(fileKey);
-    if (cloud) return cloud;
     const token = await this.jwtService.signAsync(
       { sub: viewerId, fileKey, purpose: 'media-file' },
       { expiresIn: '7d' },
@@ -1567,15 +1750,10 @@ export class OrgService {
     return {
       guilds: orgs.map((o) => {
         const meta = o.chatChannelMetas[0];
-        // Prefer a fresh Cloudinary delivery URL so browse (no membership)
-        // still loads the logo. Fall back to the stored avatarUrl.
-        const fromKey = meta?.avatarFileKey
-          ? this.storage.buildDeliveryUrl(meta.avatarFileKey)
-          : null;
         return {
           id: o.id,
           name: o.name,
-          logoUrl: fromKey ?? meta?.avatarUrl ?? null,
+          logoUrl: meta?.avatarFileKey ? `/orgs/guild/logo/${o.id}` : null,
           memberCount: o._count.guildMemberships,
           rosterCount: o._count.memberships,
           createdAt: o.createdAt.toISOString(),
@@ -1583,6 +1761,15 @@ export class OrgService {
         };
       }),
     };
+  }
+
+  /** Guild chat photo used as the org logo on the browse list. */
+  async guildLogoFileKey(orgId: string): Promise<string | null> {
+    const meta = await this.prisma.chatChannelMeta.findFirst({
+      where: { orgId, channelKey: GUILD_CHANNEL_KEY },
+      select: { avatarFileKey: true },
+    });
+    return meta?.avatarFileKey ?? null;
   }
 
   /**

@@ -52,7 +52,7 @@ import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
 import { ChannelAvatar } from './ChannelAvatar';
-import { CreatorBadge, ProBadge } from '../../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../../ui/GameBadge';
 import { OnlineNowStrip } from './OnlineNowStrip';
 import { VoiceJoinHeaderButton } from './VoiceJoinHeaderButton';
 import { emitToast } from '../../ui/toastBus';
@@ -103,7 +103,16 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const { colors: theme } = useTheme();
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammate[]>([]);
-  const [rosterUserIds, setRosterUserIds] = useState<Set<string>>(
+  const [proUserIds, setProUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [ownerUserIds, setOwnerUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [managerUserIds, setManagerUserIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [editorUserIds, setEditorUserIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [creatorUserIds, setCreatorUserIds] = useState<Set<string>>(
@@ -133,6 +142,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
     () => new Set(),
   );
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatQuery, setNewChatQuery] = useState('');
   /** Inbox long-press target for mute / nickname. */
   const [optionsChannel, setOptionsChannel] = useState<ChatChannel | null>(null);
 
@@ -148,9 +158,15 @@ export function ChatHubScreen({ onLoadError }: Props) {
       (data) => {
         setChannels(data.channels);
         setTeammates(data.teammates);
-        setRosterUserIds(
-          new Set((data.rosterMentionables ?? []).map((t) => t.userId)),
+        setProUserIds(
+          new Set(
+            data.proUserIds ??
+              (data.rosterMentionables ?? []).map((t) => t.userId),
+          ),
         );
+        setOwnerUserIds(new Set(data.ownerUserIds ?? []));
+        setManagerUserIds(new Set(data.managerUserIds ?? []));
+        setEditorUserIds(new Set(data.editorUserIds ?? []));
         setCreatorUserIds(new Set(data.creatorUserIds ?? []));
         setIsLoadingInbox(false);
       },
@@ -250,6 +266,42 @@ export function ChatHubScreen({ onLoadError }: Props) {
     const openKeys = new Set(visibleDmChannels.map((d) => d.channelKey));
     return teammates.filter((t) => !openKeys.has(t.channelKey));
   }, [teammates, visibleDmChannels]);
+
+  const filteredNewChatTeammates = useMemo(() => {
+    const q = newChatQuery.trim().toLowerCase();
+    if (!q) return startDmTeammates;
+    return startDmTeammates.filter((t) =>
+      matchesPersonQuery(q, {
+        name: t.name,
+        email: t.email,
+        inGameName: t.inGameName,
+      }),
+    );
+  }, [startDmTeammates, newChatQuery]);
+
+  const closeNewChat = () => {
+    setNewChatQuery('');
+    setNewChatOpen(false);
+  };
+
+  const personBadges = (userId: string | null | undefined, size: number) => {
+    if (!userId) return null;
+    const creator = creatorUserIds.has(userId);
+    const pro = proUserIds.has(userId);
+    const owner = ownerUserIds.has(userId);
+    const manager = managerUserIds.has(userId);
+    const editor = editorUserIds.has(userId);
+    if (!creator && !pro && !owner && !manager && !editor) return null;
+    return (
+      <>
+        {creator ? <CreatorBadge size={size} /> : null}
+        {pro ? <ProBadge size={size} /> : null}
+        {owner ? <OwnerBadge size={size} /> : null}
+        {manager ? <ManagerBadge size={size} /> : null}
+        {editor ? <EditorBadge size={size} /> : null}
+      </>
+    );
+  };
 
   const teammateById = useMemo(() => {
     const map = new Map<string, ChatTeammate>();
@@ -489,9 +541,15 @@ export function ChatHubScreen({ onLoadError }: Props) {
         .then((data) => {
           setChannels(data.channels);
           setTeammates(data.teammates);
-          setRosterUserIds(
-            new Set((data.rosterMentionables ?? []).map((t) => t.userId)),
+          setProUserIds(
+            new Set(
+              data.proUserIds ??
+                (data.rosterMentionables ?? []).map((t) => t.userId),
+            ),
           );
+          setOwnerUserIds(new Set(data.ownerUserIds ?? []));
+          setManagerUserIds(new Set(data.managerUserIds ?? []));
+          setEditorUserIds(new Set(data.editorUserIds ?? []));
           setCreatorUserIds(new Set(data.creatorUserIds ?? []));
           const existing = data.channels.find(
             (c) => c.channelKey === req.channelKey,
@@ -859,17 +917,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
             active.type === 'ORG' ? 'Team members' : 'Member profile'
           }
           titleAdornment={
-            active.type === 'DM' &&
-            active.peerUserId &&
-            (creatorUserIds.has(active.peerUserId) ||
-              rosterUserIds.has(active.peerUserId)) ? (
+            active.type === 'DM' && personBadges(active.peerUserId, 18) ? (
               <View style={styles.nameLine}>
-                {creatorUserIds.has(active.peerUserId) ? (
-                  <CreatorBadge size={18} />
-                ) : null}
-                {rosterUserIds.has(active.peerUserId) ? (
-                  <ProBadge size={18} />
-                ) : null}
+                {personBadges(active.peerUserId, 18)}
               </View>
             ) : null
           }
@@ -1188,14 +1238,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
                 />
                 <View style={styles.rowMain}>
                   <View style={styles.nameLine}>
-                    {channel.peerUserId &&
-                    creatorUserIds.has(channel.peerUserId) ? (
-                      <CreatorBadge size={16} />
-                    ) : null}
-                    {channel.peerUserId &&
-                    rosterUserIds.has(channel.peerUserId) ? (
-                      <ProBadge size={16} />
-                    ) : null}
+                    {personBadges(channel.peerUserId, 16)}
                     <Text
                       style={[styles.rowTitle, styles.nameLineText, { color: theme.text }]}
                       numberOfLines={1}
@@ -1240,12 +1283,12 @@ export function ChatHubScreen({ onLoadError }: Props) {
         visible={newChatOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setNewChatOpen(false)}
+        onRequestClose={closeNewChat}
       >
         <View style={styles.newChatRoot}>
           <Pressable
             style={styles.newChatBackdrop}
-            onPress={() => setNewChatOpen(false)}
+            onPress={closeNewChat}
             accessibilityLabel="Close New chat"
           />
           <View
@@ -1262,8 +1305,16 @@ export function ChatHubScreen({ onLoadError }: Props) {
             <Text style={[styles.newChatHint, { color: theme.textMuted }]}>
               Choose a contact to start messaging
             </Text>
+            <View style={{ paddingHorizontal: 16 }}>
+              <ListSearchField
+                value={newChatQuery}
+                onChangeText={setNewChatQuery}
+                placeholder="Search by name or email"
+                accessibilityLabel="Search contacts"
+              />
+            </View>
             <FlatList
-              data={startDmTeammates}
+              data={filteredNewChatTeammates}
               keyExtractor={(item) => item.userId}
               style={styles.newChatList}
               keyboardShouldPersistTaps="handled"
@@ -1273,7 +1324,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
                     styles.newChatRow,
                     { borderBottomColor: theme.border },
                   ]}
-                  onPress={() => startDirectFromContact(mate)}
+                  onPress={() => {
+                    closeNewChat();
+                    startDirectFromContact(mate);
+                  }}
                   pressScale={0.98}
                 >
                   <ChannelAvatar
@@ -1284,12 +1338,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
                   />
                   <View style={{ flex: 1 }}>
                     <View style={styles.nameLine}>
-                      {creatorUserIds.has(mate.userId) ? (
-                        <CreatorBadge size={16} />
-                      ) : null}
-                      {rosterUserIds.has(mate.userId) ? (
-                        <ProBadge size={16} />
-                      ) : null}
+                      {personBadges(mate.userId, 16)}
                       <Text
                         style={[styles.rowTitle, styles.nameLineText, { color: theme.text }]}
                         numberOfLines={1}
@@ -1309,7 +1358,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
               )}
               ListEmptyComponent={
                 <Text style={[styles.empty, { color: theme.textMuted }]}>
-                  No contacts left to start.
+                  {newChatQuery.trim()
+                    ? 'No matches.'
+                    : 'No contacts left to start.'}
                 </Text>
               }
             />

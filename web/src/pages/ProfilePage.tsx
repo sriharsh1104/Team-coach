@@ -55,7 +55,8 @@ import { BookStage, useBookTabs } from '../ui/BookTabs';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { SesLoader } from '../ui/SesLoader';
 import { IconButton } from '../ui/IconButton';
-import { CreatorBadge, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 
 type ProfileTab = 'user' | 'game' | 'devices' | 'social';
 
@@ -211,6 +212,104 @@ function initialProfileTab(raw: string | null): ProfileTab {
   return 'user';
 }
 
+function BadgeDisplay({
+  profile,
+  saving,
+  onToggle,
+}: {
+  profile: Profile;
+  saving:
+    | 'showCreatorBadge'
+    | 'showProBadge'
+    | 'showOwnerBadge'
+    | 'showManagerBadge'
+    | 'showEditorBadge'
+    | null;
+  onToggle: (
+    key:
+      | 'showCreatorBadge'
+      | 'showProBadge'
+      | 'showOwnerBadge'
+      | 'showManagerBadge'
+      | 'showEditorBadge',
+    next: boolean,
+  ) => void;
+}) {
+  const rows = [
+    profile.isContentCreator
+      ? {
+          key: 'showCreatorBadge' as const,
+          label: 'Content Creator',
+          hint: 'V badge next to your name',
+          mark: <CreatorBadge />,
+        }
+      : null,
+    profile.role
+      ? {
+          key: 'showProBadge' as const,
+          label: 'Esports Pro',
+          hint: 'PRO badge for your roster seat',
+          mark: <ProBadge />,
+        }
+      : null,
+    profile.isOwner
+      ? {
+          key: 'showOwnerBadge' as const,
+          label: 'Owner',
+          hint: 'Shows you own this org',
+          mark: <OwnerBadge />,
+        }
+      : null,
+    profile.staffRole === 'MANAGER'
+      ? {
+          key: 'showManagerBadge' as const,
+          label: 'Manager',
+          hint: 'Shows the owner made you a manager',
+          mark: <ManagerBadge />,
+        }
+      : null,
+    profile.staffRole === 'EDITOR'
+      ? {
+          key: 'showEditorBadge' as const,
+          label: 'Editor',
+          hint: 'Shows the owner made you an editor',
+          mark: <EditorBadge />,
+        }
+      : null,
+  ].filter((row): row is NonNullable<typeof row> => !!row);
+  if (rows.length === 0) return null;
+  return (
+    <section className="panel" aria-label="Badges">
+      <h2 className="profile-section-title">Badges</h2>
+      <p className="muted">Choose which badges show next to your name.</p>
+      {rows.map((row) => {
+        const on = profile[row.key] !== false;
+        return (
+          <label key={row.key} className="settings-privacy-row">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              {row.mark}
+              <span>
+                <strong>{row.label}</strong>
+                <span className="muted" style={{ display: 'block' }}>
+                  {row.hint}
+                </span>
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              switch
+              checked={on}
+              disabled={saving === row.key}
+              onChange={(e) => onToggle(row.key, e.target.checked)}
+              aria-label={`Show ${row.label} badge`}
+            />
+          </label>
+        );
+      })}
+    </section>
+  );
+}
+
 export function ProfilePage() {
   const { user, org, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
@@ -223,6 +322,14 @@ export function ProfilePage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savingBadge, setSavingBadge] = useState<
+    | 'showCreatorBadge'
+    | 'showProBadge'
+    | 'showOwnerBadge'
+    | 'showManagerBadge'
+    | 'showEditorBadge'
+    | null
+  >(null);
   // Sticky for the whole User→Game→Devices→Social walk — stays true even
   // after required fields flip profileComplete, so optional tabs still get Continue.
   const [onboarding] = useState(() => !(user?.profileComplete ?? false));
@@ -250,6 +357,30 @@ export function ProfilePage() {
   async function onProfileUpdated(updated: Profile) {
     setProfile(updated);
     await refreshUser();
+  }
+
+  async function onToggleBadge(
+    key:
+      | 'showCreatorBadge'
+      | 'showProBadge'
+      | 'showOwnerBadge'
+      | 'showManagerBadge'
+      | 'showEditorBadge',
+    next: boolean,
+  ) {
+    if (!profile) return;
+    const previous = profile;
+    setProfile({ ...previous, [key]: next });
+    setSavingBadge(key);
+    try {
+      const updated = await usersApi.updateMyProfile({ [key]: next });
+      setProfile(updated);
+    } catch {
+      setProfile(previous);
+      setError('Could not update badges');
+    } finally {
+      setSavingBadge(null);
+    }
   }
 
   if (loading) {
@@ -392,8 +523,11 @@ export function ProfilePage() {
       <div className="topbar">
         <div>
           <h1 className="name-with-badge">
-            {!onboarding && profile.isContentCreator ? <CreatorBadge /> : null}
-            {!onboarding && (profile.role || profile.isOwner) ? <ProBadge /> : null}
+            {!onboarding && visibleNameBadges(profile).creator ? <CreatorBadge /> : null}
+            {!onboarding && visibleNameBadges(profile).pro ? <ProBadge /> : null}
+            {!onboarding && visibleNameBadges(profile).owner ? <OwnerBadge /> : null}
+            {!onboarding && visibleNameBadges(profile).manager ? <ManagerBadge /> : null}
+            {!onboarding && visibleNameBadges(profile).editor ? <EditorBadge /> : null}
             <span>{onboarding ? 'Complete your profile' : profile.name}</span>
           </h1>
           <p>
@@ -415,6 +549,13 @@ export function ProfilePage() {
         ) : null}
       </div>
       <div className="content profile-page">
+        {!onboarding && profile ? (
+          <BadgeDisplay
+            profile={profile}
+            saving={savingBadge}
+            onToggle={onToggleBadge}
+          />
+        ) : null}
         {onboarding ? (
           <p className="muted" style={{ marginTop: 0 }}>
             User and Game are required. Devices and Social are optional — use

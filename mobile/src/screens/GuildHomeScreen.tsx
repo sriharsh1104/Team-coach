@@ -101,6 +101,13 @@ export function GuildHomeScreen({ navigation }: Props) {
                 }),
             },
             {
+              key: 'employees',
+              label: 'Employees',
+              icon: 'people-outline' as const,
+              onPress: () =>
+                goToSection(navigation, 'GuildHome', { screen: 'Employees' }),
+            },
+            {
               key: 'games',
               label: 'Games',
               icon: 'game-controller-outline' as const,

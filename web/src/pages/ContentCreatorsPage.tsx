@@ -6,7 +6,8 @@ import type { ContentCreatorRow } from '../api/contentCreators';
 import * as orgApi from '../api/org';
 import { GameId } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { CreatorBadge, GameBadgeRow, ProBadge } from '../ui/GameBadge';
+import { CreatorBadge, EditorBadge, GameBadgeRow, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
+import { visibleNameBadges } from '../ui/nameBadges';
 import { IconButton } from '../ui/IconButton';
 import { ListSkeleton } from '../ui/ListSkeleton';
 import { AppDialog } from '../ui/AppDialog';
@@ -141,9 +142,21 @@ export function ContentCreatorsPage() {
                     <div className="cc-row-copy">
                       <strong className="cc-row-name">
                         {row.name}
-                        <CreatorBadge />
-                        <GameBadgeRow games={row.games} />
-                        {row.onRoster ? <ProBadge /> : null}
+                        {visibleNameBadges({ ...row, isContentCreator: true }).creator ? (
+                          <CreatorBadge />
+                        ) : null}
+                        {visibleNameBadges({ ...row, isContentCreator: true }).pro ? (
+                          <ProBadge />
+                        ) : null}
+                        {visibleNameBadges({ ...row, isContentCreator: true }).owner ? (
+                          <OwnerBadge />
+                        ) : null}
+                        {visibleNameBadges({ ...row, isContentCreator: true }).manager ? (
+                          <ManagerBadge />
+                        ) : null}
+                        {visibleNameBadges({ ...row, isContentCreator: true }).editor ? (
+                          <EditorBadge />
+                        ) : null}
                       </strong>
                       <span className="muted">
                         {stats.totalSessions ?? 0} lives ·{' '}

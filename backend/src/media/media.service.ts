@@ -99,9 +99,6 @@ export class MediaService {
   }
 
   async buildFileUrl(fileKey: string, userId: string): Promise<string> {
-    const cloudUrl = this.storage.buildDeliveryUrl(fileKey);
-    if (cloudUrl) return cloudUrl;
-
     const payload: FileTokenPayload = {
       sub: userId,
       fileKey,
@@ -119,7 +116,7 @@ export class MediaService {
     token: string | undefined,
   ): Promise<{
     filePath?: string;
-    redirectUrl?: string;
+    cloudinary?: boolean;
   }> {
     let payload: FileTokenPayload | undefined;
     if (token) {
@@ -142,9 +139,7 @@ export class MediaService {
     }
 
     if (this.storage.isCloudinaryKey(fileKey)) {
-      const redirectUrl = this.storage.buildDeliveryUrl(fileKey);
-      if (!redirectUrl) throw new NotFoundException('File not found');
-      return { redirectUrl };
+      return { cloudinary: true };
     }
 
     return { filePath: this.storage.localFilePath(fileKey) };

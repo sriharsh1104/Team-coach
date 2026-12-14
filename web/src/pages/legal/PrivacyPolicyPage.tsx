@@ -5,7 +5,7 @@ const CONTACT_EMAIL = 'sacredesportsss@gmail.com';
 
 /**
  * Public privacy policy for Google Play / App Store and in-app disclosure.
- * Must stay aligned with Play Console Data safety answers (see PLAY-CONSOLE.md).
+ * Must stay aligned with Play Console Data safety answers.
  */
 export function PrivacyPolicyPage() {
   return (

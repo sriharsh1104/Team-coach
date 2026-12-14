@@ -86,6 +86,8 @@ export type MainStackParamList = {
   GuildVoice: undefined;
   /** Who creates content for this org — owner-managed; everyone can view. */
   ContentCreators: undefined;
+  /** Managers and editors — owner assigns; everyone can view. */
+  Employees: undefined;
   ContentCreatorProfile: { userId: string; name: string };
   Maps: undefined;
   RuleBook: undefined;

@@ -53,6 +53,8 @@ export function drawerItemKeyForRoute(
     case 'ContentCreators':
     case 'ContentCreatorProfile':
       return 'contentCreators';
+    case 'Employees':
+      return 'employees';
     case 'Announcements':
       return 'announcements';
     case 'Achievements':

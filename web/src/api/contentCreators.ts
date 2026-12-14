@@ -25,6 +25,13 @@ export type ContentCreatorRow = {
   addedAt: string;
   /** Roster (esports) seat — PRO. Guild-only = false. */
   onRoster?: boolean;
+  isOwner?: boolean;
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
+  staffRole?: 'MANAGER' | 'EDITOR' | null;
   stats: ContentCreatorStats;
 };
 
@@ -43,6 +50,13 @@ export type ContentCreatorProfile = {
   games: string[];
   addedAt: string;
   onRoster?: boolean;
+  isOwner?: boolean;
+  showCreatorBadge?: boolean;
+  showProBadge?: boolean;
+  showOwnerBadge?: boolean;
+  showManagerBadge?: boolean;
+  showEditorBadge?: boolean;
+  staffRole?: 'MANAGER' | 'EDITOR' | null;
   stats: ContentCreatorStats;
   history: LiveSessionHistoryEntry[];
 };

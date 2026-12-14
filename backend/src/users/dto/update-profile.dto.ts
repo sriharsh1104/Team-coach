@@ -115,4 +115,24 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsBoolean()
   showKickToMembers?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showCreatorBadge?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showProBadge?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showOwnerBadge?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showManagerBadge?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showEditorBadge?: boolean;
 }
