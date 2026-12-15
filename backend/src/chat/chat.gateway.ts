@@ -181,7 +181,25 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         // Online presence: broadcast only on the FIRST device coming online
         // (a second tab/device reconnecting is a no-op for everyone else).
         if (this.presence.markOnline(user.id, socket.id)) {
-          this.broadcastPresence(ctx.orgId, user.id, true, null);
+          void this.prisma.user
+            .update({
+              where: { id: user.id },
+              data: { lastSeenAt: new Date() },
+            })
+            .then((updated) => {
+              this.broadcastPresence(
+                ctx.orgId,
+                user.id,
+                true,
+                updated.lastSeenAt,
+              );
+            })
+            .catch((err) => {
+              this.logger.warn(
+                `lastSeenAt update failed for ${user.id}: ${(err as Error).message}`,
+              );
+              this.broadcastPresence(ctx.orgId, user.id, true, new Date());
+            });
         }
         next();
       } catch (err) {

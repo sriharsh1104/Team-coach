@@ -55,6 +55,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           isPlatformAdmin: true,
           blockedAt: true,
           deactivatedAt: true,
+          lastSeenAt: true,
         },
       }),
       payload.jti
@@ -77,6 +78,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException(
         'This account is deactivated — sign in again to reactivate',
       );
+    }
+    // Any signed-in request counts as activity. Chat only wrote this when the
+    // socket dropped, so people who stayed in the app showed "never".
+    const seenAt = user.lastSeenAt?.getTime() ?? 0;
+    if (Date.now() - seenAt > 60_000) {
+      void this.prisma.user
+        .update({
+          where: { id: payload.sub },
+          data: { lastSeenAt: new Date() },
+        })
+        .catch(() => undefined);
     }
     return {
       userId: payload.sub,

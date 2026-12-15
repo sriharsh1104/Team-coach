@@ -142,7 +142,7 @@ export function AdminHostApp() {
               <AdminPage
                 section="creates"
                 heading="Org requests"
-                lede="Approve or reject organization creation requests."
+                lede="Organization creation requests. Review the list, then block or delete an account."
               />
             }
           />

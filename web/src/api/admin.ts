@@ -52,6 +52,8 @@ export interface AdminOrgRow {
   id: string;
   name: string;
   orgCode: string;
+  /** In-game guild id the owner entered. Null when they left it blank. */
+  freeFireGuildId: string | null;
   createdAt: string;
   rosterCount: number;
   guildCount: number;
@@ -100,6 +102,8 @@ export interface AdminOrgDetail {
   name: string;
   orgCode: string;
   rosterCode: string;
+  /** In-game guild id the owner entered. Null when they left it blank. */
+  freeFireGuildId: string | null;
   createdAt: string;
   owner: { id: string; name: string; email: string } | null;
   counts: {

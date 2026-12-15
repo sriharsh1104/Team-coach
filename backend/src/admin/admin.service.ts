@@ -245,6 +245,7 @@ export class AdminService {
           id: true,
           name: true,
           orgCode: true,
+          freeFireGuildId: true,
           createdAt: true,
           _count: {
             select: {
@@ -270,6 +271,7 @@ export class AdminService {
         id: org.id,
         name: org.name,
         orgCode: org.orgCode,
+        freeFireGuildId: org.freeFireGuildId,
         createdAt: org.createdAt,
         rosterCount: org._count.memberships,
         guildCount: org._count.guildMemberships,
@@ -292,12 +294,15 @@ export class AdminService {
       id: true,
       name: true,
       email: true,
-      // So the admin can grant 1-on-1 voice from the member row itself,
-      // rather than copying an email into a separate form.
+      emailVerified: true,
+      inGameName: true,
+      inGameUid: true,
+      avatarUrl: true,
+      phone: true,
+      blockedAt: true,
+      blockedReason: true,
+      createdAt: true,
       canDirectVoice: true,
-      // Needed only for the org-wide "active in last 24h" count below —
-      // stripped back out per-member in mergeMembers() before it reaches
-      // the member list the admin actually sees.
       lastSeenAt: true,
     } as const;
 
@@ -308,6 +313,7 @@ export class AdminService {
         name: true,
         orgCode: true,
         rosterCode: true,
+        freeFireGuildId: true,
         createdAt: true,
         _count: {
           select: {
@@ -361,6 +367,7 @@ export class AdminService {
       name: org.name,
       orgCode: org.orgCode,
       rosterCode: org.rosterCode,
+      freeFireGuildId: org.freeFireGuildId,
       createdAt: org.createdAt,
       owner: owner && {
         id: owner.id,
@@ -611,20 +618,13 @@ export class AdminService {
       user: { id: string } & Record<string, unknown>;
     }[],
   ) {
-    // lastSeenAt rides along in memberUserSelect purely for the org-wide
-    // "active in last 24h" count computed before this runs — drop it here so
-    // it never reaches the member list itself.
-    const dropLastSeen = ({ lastSeenAt: _lastSeenAt, ...rest }: Record<string, unknown>) =>
-      rest;
-
     const rosterByUser = new Map(memberships.map((m) => [m.user.id, m]));
     const merged = guildMemberships.map((m) => {
       const roster = rosterByUser.get(m.user.id);
       rosterByUser.delete(m.user.id);
-      const seen = m.user as { lastSeenAt?: Date | null };
       return {
-        ...dropLastSeen(m.user),
-        lastSeenAt: seen.lastSeenAt ?? null,
+        ...m.user,
+        online: this.presence.isOnline(m.user.id),
         joinedAt: roster?.createdAt ?? m.createdAt,
         guildRole: m.role,
         onRoster: !!roster,
@@ -635,10 +635,9 @@ export class AdminService {
     });
 
     for (const roster of rosterByUser.values()) {
-      const seen = roster.user as { lastSeenAt?: Date | null };
       merged.push({
-        ...dropLastSeen(roster.user),
-        lastSeenAt: seen.lastSeenAt ?? null,
+        ...roster.user,
+        online: this.presence.isOnline(roster.user.id),
         joinedAt: roster.createdAt,
         guildRole: null as never,
         onRoster: true,

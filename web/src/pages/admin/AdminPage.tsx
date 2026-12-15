@@ -384,70 +384,10 @@ export function AdminPage({
             loading={orgCreatesLoading}
             onSkip={setOrgCreateSkip}
             busyId={createBusyId}
-            onApprove={(id) => {
-              setCreateBusyId(id);
-              setError(null);
-              setNotice(null);
-              void adminApi
-                .approveOrgCreation(id)
-                .then(() => {
-                  setNotice('Org approved and created');
-                  void loadOrgCreates();
-                  void loadOverview();
-                })
-                .catch(() => setError('Could not approve that request'))
-                .finally(() => setCreateBusyId(null));
-            }}
-            onReject={(id) => {
-              const reason =
-                window.prompt(
-                  'Reject reason (account stays active):',
-                  'Org creation request rejected',
-                ) ?? undefined;
-              if (reason === undefined) return;
-              setCreateBusyId(id);
-              setError(null);
-              setNotice(null);
-              void adminApi
-                .rejectOrgCreation(id, {
-                  reason: reason || undefined,
-                  ban: false,
-                })
-                .then(() => {
-                  setNotice('Request rejected');
-                  void loadOrgCreates();
-                  void loadOverview();
-                })
-                .catch(() => setError('Could not reject that request'))
-                .finally(() => setCreateBusyId(null));
-            }}
-            onRejectBan={(id) => {
-              const reason =
-                window.prompt(
-                  'Reject & ban reason:',
-                  'Org creation request rejected',
-                ) ?? undefined;
-              if (reason === undefined) return;
-              setCreateBusyId(id);
-              setError(null);
-              setNotice(null);
-              void adminApi
-                .rejectOrgCreation(id, {
-                  reason: reason || undefined,
-                  ban: true,
-                })
-                .then(() => {
-                  setNotice('Request rejected — user account banned');
-                  void loadOrgCreates();
-                  void loadOverview();
-                })
-                .catch(() => setError('Could not reject that request'))
-                .finally(() => setCreateBusyId(null));
-            }}
-            onBan={(row) => {
+            onBlock={(row) => {
               if (
                 !window.confirm(
-                  `Ban ${row.user.email}? Request stays pending until you approve or reject it.`,
+                  `Block ${row.user.email}? They stay on this list and cannot sign in.`,
                 )
               ) {
                 return;
@@ -456,13 +396,35 @@ export function AdminPage({
               setError(null);
               setNotice(null);
               void adminApi
-                .blockUser(row.user.id, 'Banned by admin from org creation inbox')
+                .blockUser(row.user.id, 'Blocked by admin from org creation inbox')
                 .then(() => {
-                  setNotice(`Banned ${row.user.email}`);
+                  setNotice(`Blocked ${row.user.email}`);
                   void loadOrgCreates();
                   void loadOverview();
                 })
-                .catch(() => setError('Could not ban that user'))
+                .catch(() => setError('Could not block that user'))
+                .finally(() => setCreateBusyId(null));
+            }}
+            onDelete={(row) => {
+              const typed = window.prompt(
+                `Delete ${row.user.name} permanently? This removes their account and this request.\n\nType their email to confirm:`,
+              );
+              if (!typed) return;
+              setCreateBusyId(row.id);
+              setError(null);
+              setNotice(null);
+              void adminApi
+                .deleteUser(row.user.id, typed.trim())
+                .then(() => {
+                  setNotice(`Deleted ${row.user.email}`);
+                  void loadOrgCreates();
+                  void loadOverview();
+                })
+                .catch((err: { response?: { data?: { message?: string } } }) =>
+                  setError(
+                    err?.response?.data?.message ?? 'Could not delete that account',
+                  ),
+                )
                 .finally(() => setCreateBusyId(null));
             }}
           />
@@ -671,6 +633,13 @@ function ensureCopyListener() {
   });
 }
 
+function GuildIdLine({ value }: { value: string | null | undefined }) {
+  if (!value) {
+    return <span className="admin-copy-line muted">Guild ID not set</span>;
+  }
+  return <CopyChip label="Guild ID" value={value} />;
+}
+
 function CopyChip({ value, label }: { value: string; label: string }) {
   const textId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -847,7 +816,7 @@ function GuildsTab({
                       {org.name}
                     </button>
                     <CopyChip label="Code" value={org.orgCode} />
-                    <CopyChip label="Guild UID" value={org.id} />
+                    <GuildIdLine value={org.freeFireGuildId} />
                   </th>
                   <td data-label="Owner">
                     {org.owner ? (
@@ -950,7 +919,7 @@ function GuildDetail({
       </p>
       <div className="admin-id-row">
         <CopyChip label="Code" value={detail.orgCode} />
-        <CopyChip label="Guild UID" value={detail.id} />
+        <GuildIdLine value={detail.freeFireGuildId} />
       </div>
 
       <div className="admin-stats">
@@ -1121,7 +1090,7 @@ function MemberList({
               {m.inGameName ? <span className="admin-ign"> · {m.inGameName}</span> : null}
               <span className="muted">
                 {m.email}
-                {m.emailVerified ? '' : ' (unverified)'}
+                {m.emailVerified === false ? ' (unverified)' : ''}
                 {m.phone ? ` · ${m.phone}` : ''}
                 {m.inGameUid ? ` · UID ${m.inGameUid}` : ''}
               </span>
@@ -1130,7 +1099,9 @@ function MemberList({
               {seatLabel(m)}
               <span className="muted">Joined {formatDate(m.joinedAt)}</span>
             </td>
-            <td data-label="Last seen">{formatRelative(m.lastSeenAt)}</td>
+            <td data-label="Last seen">
+              {m.online ? 'Online' : formatRelative(m.lastSeenAt)}
+            </td>
             <td data-label="Account">
               <div className="admin-actions">
                 <button
@@ -1171,10 +1142,8 @@ function OrgCreatesTab({
   loading,
   onSkip,
   busyId,
-  onApprove,
-  onReject,
-  onRejectBan,
-  onBan,
+  onBlock,
+  onDelete,
 }: {
   requests: AdminOrgCreationRequest[] | null;
   total: number;
@@ -1182,10 +1151,8 @@ function OrgCreatesTab({
   loading: boolean;
   onSkip: (skip: number) => void;
   busyId: string | null;
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
-  onRejectBan: (id: string) => void;
-  onBan: (row: AdminOrgCreationRequest) => void;
+  onBlock: (row: AdminOrgCreationRequest) => void;
+  onDelete: (row: AdminOrgCreationRequest) => void;
 }) {
   const rows = requests ?? [];
   const captionId = useId();
@@ -1194,8 +1161,7 @@ function OrgCreatesTab({
     <section className="admin-section">
       <h2>Pending org creates{total ? ` (${total})` : ''}</h2>
       <p className="muted admin-note">
-        Approve creates the org. Reject, ban, and reject &amp; ban are separate
-        actions.
+        This list is for review. Block stops sign-in. Delete removes the account.
       </p>
       <p className="sr-only" role="status">
         {loading ? 'Loading org requests' : ''}
@@ -1245,35 +1211,19 @@ function OrgCreatesTab({
                   <div className="admin-actions">
                     <button
                       type="button"
-                      className="admin-req-btn primary"
-                      disabled={busyId === row.id}
-                      onClick={() => onApprove(row.id)}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-req-btn"
-                      disabled={busyId === row.id}
-                      onClick={() => onReject(row.id)}
-                    >
-                      Reject
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-req-btn"
+                      className={`admin-req-btn${row.user?.blockedAt ? ' primary' : ''}`}
                       disabled={busyId === row.id || !!row.user?.blockedAt}
-                      onClick={() => onBan(row)}
+                      onClick={() => onBlock(row)}
                     >
-                      Ban
+                      {row.user?.blockedAt ? 'Blocked' : 'Block'}
                     </button>
                     <button
                       type="button"
                       className="admin-req-btn danger"
                       disabled={busyId === row.id}
-                      onClick={() => onRejectBan(row.id)}
+                      onClick={() => onDelete(row)}
                     >
-                      Reject &amp; ban
+                      Delete
                     </button>
                   </div>
                 </td>
@@ -1282,7 +1232,7 @@ function OrgCreatesTab({
             {requests && rows.length === 0 ? (
               <tr>
                 <td className="admin-empty" colSpan={6}>
-                  No requests waiting for approval.
+                  No organization requests.
                 </td>
               </tr>
             ) : null}
