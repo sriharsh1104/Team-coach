@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -489,6 +490,10 @@ export class AuthService {
     // a wrong password would tell a stranger that the account exists.
     this.assertNotBlocked(user);
 
+    if (dto.adminPortal && !user.isPlatformAdmin) {
+      throw new ForbiddenException('This account cannot sign in here');
+    }
+
     if (!user.emailVerified) {
       await this.issueEmailVerificationCode(user.id, user.email);
       const challengeToken = await this.jwtService.signAsync(
@@ -546,6 +551,9 @@ export class AuthService {
     let passwordEmailSent = false;
 
     if (user) {
+      if (dto.adminPortal && !user.isPlatformAdmin) {
+        throw new ForbiddenException('This account cannot sign in here');
+      }
       // Returning Google user — only email a password when this account still
       // has none (legacy Google-only rows created before we started mailing).
       this.logger.log(
@@ -565,6 +573,9 @@ export class AuthService {
       });
 
       if (existingByEmail) {
+        if (dto.adminPortal && !existingByEmail.isPlatformAdmin) {
+          throw new ForbiddenException('This account cannot sign in here');
+        }
         user = await this.prisma.user.update({
           where: { id: existingByEmail.id },
           data: { googleId: payload.sub, emailVerified: true },
@@ -582,6 +593,8 @@ export class AuthService {
           user = await this.assignAndEmailGooglePassword(user);
           passwordEmailSent = true;
         }
+      } else if (dto.adminPortal) {
+        throw new ForbiddenException('This account cannot sign in here');
       } else {
         // Google already required a verified email above, so this account
         // doesn't need the signup OTP gate — emailVerified is true from

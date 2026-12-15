@@ -26,8 +26,18 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'health', label: 'Health' },
 ];
 
-export function AdminPage() {
-  const [tab, setTab] = useState<Tab>('overview');
+export function AdminPage({
+  onlyTabs,
+  heading = 'Platform admin',
+  lede = 'Guilds, people, and backend health across the whole platform.',
+}: {
+  /** Limits the pill switch. The admin host splits organization and voice. */
+  onlyTabs?: Tab[];
+  heading?: string;
+  lede?: string;
+} = {}) {
+  const visibleTabs = TABS.filter((t) => !onlyTabs || onlyTabs.includes(t.id));
+  const [tab, setTab] = useState<Tab>(visibleTabs[0]?.id ?? 'overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
   const [list, setList] = useState<AdminOrgList | null>(null);
@@ -242,8 +252,8 @@ export function AdminPage() {
     <>
       <div className="topbar">
         <div>
-          <h1>Platform admin</h1>
-          <p>Guilds, people, and backend health across the whole platform.</p>
+          <h1>{heading}</h1>
+          <p>{lede}</p>
         </div>
         <div className="topbar-actions">
           <button type="button" onClick={refreshAll}>
@@ -256,8 +266,9 @@ export function AdminPage() {
         {error ? <p className="error">{error}</p> : null}
         {notice ? <p className="admin-notice">{notice}</p> : null}
 
+        {visibleTabs.length > 1 ? (
         <div className="pill-switch" role="tablist" aria-label="Admin sections">
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -273,6 +284,7 @@ export function AdminPage() {
             </button>
           ))}
         </div>
+        ) : null}
 
         {tab === 'overview' ? (
           <OverviewTab overview={overview} health={health} onOpenHealth={() => setTab('health')} />

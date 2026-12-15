@@ -1,4 +1,4 @@
-import { IsEmail, IsString } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString } from 'class-validator';
 
 export class LoginDto {
   @IsEmail()
@@ -6,4 +6,12 @@ export class LoginDto {
 
   @IsString()
   password: string;
+
+  /**
+   * Set only by the admin host. A correct password for any other account
+   * is rejected and no session is issued.
+   */
+  @IsOptional()
+  @IsBoolean()
+  adminPortal?: boolean;
 }

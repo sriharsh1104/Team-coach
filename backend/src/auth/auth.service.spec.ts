@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -164,6 +165,17 @@ describe('AuthService (unit)', () => {
         UnauthorizedException,
       );
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('admin portal does not create an account for an unknown Google user', async () => {
+      const { service, prisma } = buildService();
+      mockGooglePayload(verifiedPayload);
+
+      await expect(
+        service.googleLogin({ idToken: 'fake', adminPortal: true }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it('creates a new user when the email is verified and no account exists yet, with a generated password emailed to them', async () => {
@@ -670,6 +682,43 @@ describe('AuthService (unit)', () => {
         expect.objectContaining({ sub: 'u1' }),
         { expiresIn: '30d' },
       );
+    });
+
+    it('refuses the admin portal when the password is right but the account is not a platform admin', async () => {
+      const { service } = await buildLoginableUser();
+
+      await expect(
+        service.login({
+          email: 'a@b.com',
+          password: 'CorrectHorse1!',
+          adminPortal: true,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('signs in a platform admin on the admin portal', async () => {
+      const passwordHash = await bcrypt.hash('CorrectHorse1!', 4);
+      const { service } = buildService({
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'admin-1',
+            email: 'admin@b.com',
+            passwordHash,
+            emailVerified: true,
+            twoFactorEnabled: false,
+            tokenVersion: 2,
+            isPlatformAdmin: true,
+          }),
+        },
+      });
+
+      const result = await service.login({
+        email: 'admin@b.com',
+        password: 'CorrectHorse1!',
+        adminPortal: true,
+      });
+
+      expect('accessToken' in result && result.accessToken).toBe('signed-jwt');
     });
   });
 

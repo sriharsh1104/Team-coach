@@ -1,5 +1,7 @@
 import { Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { AdminHostApp } from './admin/AdminHostApp';
+import { isAdminHost } from './admin/adminHost';
 import { useAuth } from './auth/AuthContext';
 import { postAuthPath } from './auth/postAuthPath';
 import { AppShell } from './layout/AppShell';
@@ -103,6 +105,11 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  if (isAdminHost()) return <AdminHostApp />;
+  return <PlayerApp />;
+}
+
+function PlayerApp() {
   const { user } = useAuth();
   // Once signed in, quietly fetch the pages people open first.
   useEffect(() => {

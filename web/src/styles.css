@@ -10860,3 +10860,38 @@ h2.name-with-badge {
   border-color: var(--chrome);
 }
 
+/* Admin host: the user app hides .sidebar under 900px and has no replacement.
+   Three section links stay in a row so Organization / Voice / Settings
+   remain reachable. The active link uses the same inset bar as .nav-item.active,
+   not color alone. */
+@media (max-width: 900px) {
+  .admin-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .admin-shell > .sidebar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px;
+  }
+
+  .admin-shell > .sidebar > .sidebar-brand {
+    flex: 1 0 100%;
+    padding-bottom: 8px;
+  }
+
+  .admin-shell > .sidebar > .nav-item {
+    margin-bottom: 0;
+  }
+
+  .admin-shell > .sidebar > .sidebar-foot {
+    display: none;
+  }
+}
+

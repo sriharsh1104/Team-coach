@@ -6,6 +6,8 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   autoComplete?: string;
+  name?: string;
+  enterKeyHint?: 'done' | 'go' | 'next' | 'send' | 'search';
   required?: boolean;
   minLength?: number;
 };
@@ -33,6 +35,8 @@ export function PasswordField({
   value,
   onChange,
   autoComplete,
+  name,
+  enterKeyHint,
   required,
   minLength,
 }: Props) {
@@ -44,8 +48,11 @@ export function PasswordField({
       <div className="password-field">
         <input
           id={id}
+          name={name ?? id}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
+          enterKeyHint={enterKeyHint}
+          spellCheck={false}
           value={value}
           minLength={minLength}
           required={required}

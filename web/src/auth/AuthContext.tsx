@@ -101,6 +101,7 @@ interface AuthContextValue {
   login: (
     email: string,
     password: string,
+    options?: { adminPortal?: boolean },
   ) => Promise<
     | AuthResponse
     | TwoFactorChallengeResponse
@@ -108,6 +109,7 @@ interface AuthContextValue {
   >;
   loginWithGoogle: (
     idToken: string,
+    options?: { adminPortal?: boolean },
   ) => Promise<AuthResponse | TwoFactorChallengeResponse>;
   completeTwoFactorLogin: (
     challengeToken: string,
@@ -206,8 +208,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string) => {
-      const result = await authApi.login(email, password);
+    async (
+      email: string,
+      password: string,
+      options?: { adminPortal?: boolean },
+    ) => {
+      const result = await authApi.login(
+        email,
+        password,
+        options?.adminPortal === true,
+      );
       if ('requiresTwoFactor' in result || 'requiresEmailVerification' in result) {
         return result;
       }
@@ -218,8 +228,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithGoogle = useCallback(
-    async (idToken: string) => {
-      const result = await authApi.googleLogin(idToken);
+    async (idToken: string, options?: { adminPortal?: boolean }) => {
+      const result = await authApi.googleLogin(
+        idToken,
+        options?.adminPortal === true,
+      );
       if ('requiresTwoFactor' in result) return result;
       await applyAuthResponse(result);
       return result;
