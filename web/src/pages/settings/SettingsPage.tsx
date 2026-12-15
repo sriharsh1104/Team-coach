@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { isAdminHost } from '../../admin/adminHost';
 import { useAuth } from '../../auth/AuthContext';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
 import {
@@ -243,14 +244,17 @@ export function SettingsPage() {
               icon="phone"
               to="/settings/permissions"
               label="Permissions"
+              last={isAdminHost()}
             />
-            <SettingsRow
-              icon="share"
-              to="/profile?tab=social&edit=1"
-              label="My Social Handles"
-              subtitle="WhatsApp, Instagram, Discord, and more"
-              last
-            />
+            {isAdminHost() ? null : (
+              <SettingsRow
+                icon="share"
+                to="/profile?tab=social&edit=1"
+                label="My Social Handles"
+                subtitle="WhatsApp, Instagram, Discord, and more"
+                last
+              />
+            )}
           </div>
         </div>
 

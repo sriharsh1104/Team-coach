@@ -9,6 +9,7 @@ import {
   PASSWORD_RULES_ERROR,
   PASSWORD_RULES_HINT,
 } from '../../auth/passwordRules';
+import { isAdminHost } from '../../admin/adminHost';
 import { useAuth } from '../../auth/AuthContext';
 import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
 import { ListSkeleton } from '../../ui/ListSkeleton';
@@ -1076,7 +1077,10 @@ export function AccountSettingsPage() {
         ) : (
           <>
             <p className="settings-section-label">Contact</p>
-            {PRIVACY_TOGGLES.map((row) => (
+            {(isAdminHost()
+              ? PRIVACY_TOGGLES.filter((row) => row.key === 'showPhoneToMembers')
+              : PRIVACY_TOGGLES
+            ).map((row) => (
               <label key={row.key} className="settings-privacy-row">
                 <div className="settings-row-body">
                   <span className="settings-row-label">{row.label}</span>
@@ -1094,6 +1098,8 @@ export function AccountSettingsPage() {
               </label>
             ))}
 
+            {isAdminHost() ? null : (
+              <>
             <p className="settings-section-label">Games — IGN & UID</p>
             <p className="muted">
               Control IGN and UID separately for each title you play.
@@ -1141,6 +1147,8 @@ export function AccountSettingsPage() {
                 </div>
               );
             })}
+              </>
+            )}
           </>
         )}
       </div>

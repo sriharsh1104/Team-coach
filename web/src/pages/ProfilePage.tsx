@@ -44,6 +44,7 @@ function lockedPrimaryGame(profile: Profile): GameId | null {
   }
   return null;
 }
+import { isAdminHost } from '../admin/adminHost';
 import { useAuth } from '../auth/AuthContext';
 import { postAuthPath } from '../auth/postAuthPath';
 import {
@@ -314,11 +315,12 @@ export function ProfilePage() {
   const { user, org, refreshUser, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const adminSite = isAdminHost();
   const startEditing = searchParams.get('edit') === '1';
   const [profile, setProfile] = useState<Profile | null>(null);
   const { tab, openTab, turn } = useBookTabs(
-    TAB_IDS,
-    initialProfileTab(searchParams.get('tab')),
+    adminSite ? ['user'] : TAB_IDS,
+    adminSite ? 'user' : initialProfileTab(searchParams.get('tab')),
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -332,7 +334,10 @@ export function ProfilePage() {
   >(null);
   // Sticky for the whole User→Game→Devices→Social walk — stays true even
   // after required fields flip profileComplete, so optional tabs still get Continue.
-  const [onboarding] = useState(() => !(user?.profileComplete ?? false));
+  // The admin site does not collect a player game, device, or social profile.
+  const [onboarding] = useState(
+    () => !adminSite && !(user?.profileComplete ?? false),
+  );
 
   const load = useCallback(async () => {
     const data = await usersApi.getMyProfile();
@@ -348,11 +353,15 @@ export function ProfilePage() {
   }, [load]);
 
   useEffect(() => {
+    if (adminSite) {
+      if (tab !== 'user') openTab('user');
+      return;
+    }
     const next = initialProfileTab(searchParams.get('tab'));
     if (next !== tab) openTab(next);
     // Only react to the URL — openTab identity is stable enough for this sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, adminSite]);
 
   async function onProfileUpdated(updated: Profile) {
     setProfile(updated);
@@ -564,19 +573,21 @@ export function ProfilePage() {
           </p>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
-        <nav className="profile-tabs" aria-label="Profile sections">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`profile-tab${tab === t.id ? ' active' : ''}`}
-              onClick={() => tryOpenTab(t.id)}
-              aria-disabled={onboarding && !canOpenTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        {adminSite ? null : (
+          <nav className="profile-tabs" aria-label="Profile sections">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`profile-tab${tab === t.id ? ' active' : ''}`}
+                onClick={() => tryOpenTab(t.id)}
+                aria-disabled={onboarding && !canOpenTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        )}
 
         <BookStage
           tab={tab}
