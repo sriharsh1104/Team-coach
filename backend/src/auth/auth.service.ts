@@ -469,7 +469,9 @@ export class AuthService {
     dto: LoginDto,
     mobile = false,
     meta: AuthSessionClientMeta = {},
+    adminPortal = false,
   ) {
+    const portal = adminPortal || dto.adminPortal === true;
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
       where: { email },
@@ -490,7 +492,7 @@ export class AuthService {
     // a wrong password would tell a stranger that the account exists.
     this.assertNotBlocked(user);
 
-    if (dto.adminPortal && !user.isPlatformAdmin) {
+    if (portal && !user.isPlatformAdmin) {
       throw new ForbiddenException('This account cannot sign in here');
     }
 
@@ -510,7 +512,9 @@ export class AuthService {
     dto: GoogleLoginDto,
     mobile = false,
     meta: AuthSessionClientMeta = {},
+    adminPortal = false,
   ) {
+    const portal = adminPortal || dto.adminPortal === true;
     // Anything that goes wrong here — a malformed/garbage token, an expired
     // one, or even a transient failure fetching Google's verification certs —
     // is something the caller should see as "couldn't verify your Google
@@ -551,7 +555,7 @@ export class AuthService {
     let passwordEmailSent = false;
 
     if (user) {
-      if (dto.adminPortal && !user.isPlatformAdmin) {
+      if (portal && !user.isPlatformAdmin) {
         throw new ForbiddenException('This account cannot sign in here');
       }
       // Returning Google user — only email a password when this account still
@@ -573,7 +577,7 @@ export class AuthService {
       });
 
       if (existingByEmail) {
-        if (dto.adminPortal && !existingByEmail.isPlatformAdmin) {
+        if (portal && !existingByEmail.isPlatformAdmin) {
           throw new ForbiddenException('This account cannot sign in here');
         }
         user = await this.prisma.user.update({
@@ -593,7 +597,7 @@ export class AuthService {
           user = await this.assignAndEmailGooglePassword(user);
           passwordEmailSent = true;
         }
-      } else if (dto.adminPortal) {
+      } else if (portal) {
         throw new ForbiddenException('This account cannot sign in here');
       } else {
         // Google already required a verified email above, so this account

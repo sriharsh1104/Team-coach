@@ -30,11 +30,11 @@ export function resendEmailVerification(challengeToken: string) {
 
 export function login(email: string, password: string, adminPortal = false) {
   return apiClient
-    .post<LoginResult>('/auth/login', {
-      email,
-      password,
-      ...(adminPortal ? { adminPortal: true } : {}),
-    })
+    .post<LoginResult>(
+      '/auth/login',
+      { email, password },
+      adminPortal ? { headers: { 'X-Admin-Portal': '1' } } : undefined,
+    )
     .then((res) => res.data);
 }
 
@@ -56,10 +56,11 @@ export function resetPassword(email: string, code: string, newPassword: string) 
 
 export function googleLogin(idToken: string, adminPortal = false) {
   return apiClient
-    .post<GoogleLoginResult>('/auth/google', {
-      idToken,
-      ...(adminPortal ? { adminPortal: true } : {}),
-    })
+    .post<GoogleLoginResult>(
+      '/auth/google',
+      { idToken },
+      adminPortal ? { headers: { 'X-Admin-Portal': '1' } } : undefined,
+    )
     .then((res) => res.data);
 }
 

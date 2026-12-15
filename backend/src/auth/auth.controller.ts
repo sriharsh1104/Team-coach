@@ -49,6 +49,12 @@ const resendVerificationThrottleLimit = () =>
 // see MOBILE_ACCESS_TOKEN_EXPIRES_IN in auth.service.ts.
 const isMobileClient = (platform?: string) => platform === 'mobile';
 
+/** Admin site sends this instead of a body field, which the whitelist rejects. */
+function isAdminPortalHeader(value: string | undefined): boolean {
+  const flag = value?.trim().toLowerCase();
+  return flag === '1' || flag === 'true';
+}
+
 function headerValue(
   value: string | string[] | undefined,
 ): string | undefined {
@@ -97,6 +103,7 @@ export class AuthController {
       dto,
       isMobileClient(platform),
       sessionClientMeta(req, platform),
+      isAdminPortalHeader(req.header('x-admin-portal')),
     );
   }
 
@@ -111,6 +118,7 @@ export class AuthController {
       dto,
       isMobileClient(platform),
       sessionClientMeta(req, platform),
+      isAdminPortalHeader(req.header('x-admin-portal')),
     );
   }
 
