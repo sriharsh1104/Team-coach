@@ -621,8 +621,11 @@ export class AdminService {
     const merged = guildMemberships.map((m) => {
       const roster = rosterByUser.get(m.user.id);
       rosterByUser.delete(m.user.id);
+      const seen = m.user as { lastSeenAt?: Date | null };
       return {
         ...dropLastSeen(m.user),
+        lastSeenAt: seen.lastSeenAt ?? null,
+        joinedAt: roster?.createdAt ?? m.createdAt,
         guildRole: m.role,
         onRoster: !!roster,
         rosterRole: roster?.role ?? null,
@@ -632,8 +635,11 @@ export class AdminService {
     });
 
     for (const roster of rosterByUser.values()) {
+      const seen = roster.user as { lastSeenAt?: Date | null };
       merged.push({
         ...dropLastSeen(roster.user),
+        lastSeenAt: seen.lastSeenAt ?? null,
+        joinedAt: roster.createdAt,
         guildRole: null as never,
         onRoster: true,
         rosterRole: roster.role,

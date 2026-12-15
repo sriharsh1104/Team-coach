@@ -1,5 +1,4 @@
 import {
-  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -9,7 +8,9 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
+import { AppDialog } from '../../ui/AppDialog';
 import { IconButton } from '../../ui/IconButton';
+import { copyText } from '../../lib/copyText';
 import {
   AdminDirectVoiceUser,
   AdminHealth,
@@ -485,13 +486,11 @@ export function AdminPage({
             onOpen={openOrg}
             onMemberTab={setMemberTab}
             onClose={() => {
+              openSeq.current += 1;
               setSelected(null);
               setSelectedId(null);
+              setDetailFailed(false);
             }}
-            voiceBusyId={voiceBusyId}
-            onToggleVoice={(userId, enabled) =>
-              void toggleDirectVoice({ userId }, enabled)
-            }
             onDelete={(id, typedName) => void deleteGuild(id, typedName)}
             onModerate={(member, action) => void moderate(member, action)}
           />
@@ -596,6 +595,145 @@ function OverviewTab({
 
 /* ---------------- Guilds ---------------- */
 
+const copyTimers = new WeakMap<HTMLButtonElement, number>();
+let lastCopyMessage = '';
+let copyListenerReady = false;
+
+function reportCopy(button: HTMLButtonElement, ok: boolean) {
+  const tip = button.nextElementSibling;
+  if (!(tip instanceof HTMLElement)) return;
+  window.clearTimeout(copyTimers.get(button));
+  button.removeAttribute('data-copied');
+  button.removeAttribute('data-failed');
+  let message = ok ? 'Copied' : 'Copy failed';
+  if (message === lastCopyMessage) message += '\u00A0';
+  lastCopyMessage = message;
+  tip.textContent = '';
+  void button.offsetWidth;
+  button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+  requestAnimationFrame(() => {
+    tip.textContent = message;
+  });
+  copyTimers.set(
+    button,
+    window.setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      tip.textContent = '';
+    }, 2000),
+  );
+}
+
+async function copyTarget(button: HTMLButtonElement, target: HTMLElement) {
+  const text = target.matches('input, textarea')
+    ? (target as HTMLInputElement).value
+    : target.innerText.trim();
+  if (!text) return;
+  reportCopy(button, await copyText(text));
+}
+
+function ensureCopyListener() {
+  if (copyListenerReady || typeof document === 'undefined') return;
+  copyListenerReady = true;
+  if ('CommandEvent' in window) {
+    document.addEventListener(
+      'command',
+      (event) => {
+        const commandEvent = event as Event & {
+          command?: string;
+          source?: HTMLButtonElement;
+        };
+        if (!commandEvent.command?.startsWith('--copy')) return;
+        const button = commandEvent.source;
+        const target = event.target;
+        if (
+          !(button instanceof HTMLButtonElement) ||
+          !(target instanceof HTMLElement)
+        ) {
+          return;
+        }
+        void copyTarget(button, target);
+      },
+      true,
+    );
+    return;
+  }
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    const button = (event.target as HTMLElement | null)?.closest(
+      'button[command^="--copy"]',
+    );
+    if (!(button instanceof HTMLButtonElement)) return;
+    const id = button.getAttribute('commandfor');
+    const target = id ? document.getElementById(id) : null;
+    if (!target) return;
+    void copyTarget(button, target);
+  });
+}
+
+function CopyChip({ value, label }: { value: string; label: string }) {
+  const textId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    ensureCopyListener();
+    const button = buttonRef.current;
+    if (!button) return;
+    button.setAttribute('command', '--copy');
+    button.setAttribute('commandfor', textId);
+  }, [textId]);
+
+  return (
+    <span className="admin-copy-line">
+      <span className="muted">{label}</span>
+      <span id={textId} className="admin-copy-text">
+        {value}
+      </span>
+      <span className="copy">
+        <button
+          ref={buttonRef}
+          type="button"
+          className="copy-button"
+          aria-label={`Copy ${label}`}
+        >
+          <svg
+            className="icon-copy"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            aria-hidden="true"
+          >
+            <rect x="9" y="9" width="13" height="13" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path
+              d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+          </svg>
+          <svg
+            className="icon-check"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            aria-hidden="true"
+          >
+            <path
+              d="M20 6 9 17l-5-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        <span className="tip" role="status" />
+      </span>
+    </span>
+  );
+}
+
 function GuildsTab({
   list,
   loading,
@@ -610,8 +748,6 @@ function GuildsTab({
   onOpen,
   onMemberTab,
   onClose,
-  voiceBusyId,
-  onToggleVoice,
   onDelete,
   onModerate,
 }: {
@@ -628,25 +764,15 @@ function GuildsTab({
   onOpen: (id: string) => void;
   onMemberTab: (tab: MemberTab) => void;
   onClose: () => void;
-  voiceBusyId: string | null;
-  onToggleVoice: (userId: string, enabled: boolean) => void;
   onDelete: (id: string, typedName: string) => void;
   onModerate: (member: AdminMember, action: 'block' | 'unblock' | 'delete') => void;
 }) {
   const searchId = useId();
   const captionId = useId();
-  const detailId = useId();
-  const detailRef = useRef<HTMLTableRowElement>(null);
   const total = list?.total ?? 0;
   const rows = list?.orgs ?? [];
-  const openOnPage = rows.some((org) => org.id === selectedId);
   const detail =
     selected && selected.id === selectedId ? selected : null;
-
-  useEffect(() => {
-    if (!selectedId) return;
-    detailRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedId, detail]);
 
   return (
     <>
@@ -698,75 +824,45 @@ function GuildsTab({
             {rows.map((org, index) => {
               const open = selectedId === org.id;
               return (
-                <Fragment key={org.id}>
-                  <tr
-                    className={open ? 'is-selected' : undefined}
-                    onClick={(event) => {
-                      const target = event.target as HTMLElement;
-                      if (target.closest('button, a, input, textarea')) return;
-                      onOpen(org.id);
-                    }}
-                  >
-                    <td className="admin-sno" data-label="#">
-                      {skip + index + 1}
-                    </td>
-                    <th scope="row">
-                      <button
-                        type="button"
-                        className="admin-row-open"
-                        aria-expanded={open}
-                        aria-controls={open ? detailId : undefined}
-                        onClick={() => onOpen(org.id)}
-                      >
-                        {org.name}
-                      </button>
-                      <span className="muted">Code {org.orgCode}</span>
-                    </th>
-                    <td data-label="Owner">
-                      {org.owner ? (
-                        <>
-                          {org.owner.name}
-                          <span className="muted">{org.owner.email}</span>
-                        </>
-                      ) : (
-                        'No owner'
-                      )}
-                    </td>
-                    <td data-label="Members">{org.guildCount}</td>
-                    <td data-label="Roster">{org.rosterCount}</td>
-                    <td data-label="Messages">{org.messageCount}</td>
-                  </tr>
-                  {open ? (
-                    <tr
-                      id={detailId}
-                      ref={detailRef}
-                      className="admin-detail-row"
+                <tr
+                  key={org.id}
+                  className={open ? 'is-selected' : undefined}
+                  onClick={(event) => {
+                    const target = event.target as HTMLElement;
+                    if (target.closest('button, a, input, textarea')) return;
+                    onOpen(org.id);
+                  }}
+                >
+                  <td className="admin-sno" data-label="#">
+                    {skip + index + 1}
+                  </td>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      className="admin-row-open"
+                      aria-haspopup="dialog"
+                      aria-expanded={open}
+                      onClick={() => onOpen(org.id)}
                     >
-                      <td colSpan={6}>
-                        {detail ? (
-                          <GuildDetail
-                            detail={detail}
-                            memberTab={memberTab}
-                            onMemberTab={onMemberTab}
-                            onClose={onClose}
-                            voiceBusyId={voiceBusyId}
-                            onToggleVoice={onToggleVoice}
-                            onDelete={onDelete}
-                            onModerate={onModerate}
-                          />
-                        ) : detailFailed ? (
-                          <p className="error" role="alert">
-                            Could not load that guild.
-                          </p>
-                        ) : (
-                          <p className="muted" role="status">
-                            Loading guild…
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
+                      {org.name}
+                    </button>
+                    <CopyChip label="Code" value={org.orgCode} />
+                    <CopyChip label="Guild UID" value={org.id} />
+                  </th>
+                  <td data-label="Owner">
+                    {org.owner ? (
+                      <>
+                        {org.owner.name}
+                        <span className="muted">{org.owner.email}</span>
+                      </>
+                    ) : (
+                      'No owner'
+                    )}
+                  </td>
+                  <td data-label="Members">{org.guildCount}</td>
+                  <td data-label="Roster">{org.rosterCount}</td>
+                  <td data-label="Messages">{org.messageCount}</td>
+                </tr>
               );
             })}
             {list && rows.length === 0 ? (
@@ -794,18 +890,30 @@ function GuildsTab({
         label="Guild pages"
       />
 
-      {selectedId && !openOnPage && detail ? (
-        <GuildDetail
-          detail={detail}
-          memberTab={memberTab}
-          onMemberTab={onMemberTab}
-          onClose={onClose}
-          voiceBusyId={voiceBusyId}
-          onToggleVoice={onToggleVoice}
-          onDelete={onDelete}
-          onModerate={onModerate}
-        />
-      ) : null}
+      <AppDialog
+        open={selectedId !== null}
+        onClose={onClose}
+        title={detail?.name ?? 'Guild'}
+        className="admin-guild-dialog"
+      >
+        {detail ? (
+          <GuildDetail
+            detail={detail}
+            memberTab={memberTab}
+            onMemberTab={onMemberTab}
+            onDelete={onDelete}
+            onModerate={onModerate}
+          />
+        ) : detailFailed ? (
+          <p className="error" role="alert">
+            Could not load that guild.
+          </p>
+        ) : (
+          <p className="muted" role="status">
+            Loading guild…
+          </p>
+        )}
+      </AppDialog>
     </>
   );
 }
@@ -814,18 +922,12 @@ function GuildDetail({
   detail,
   memberTab,
   onMemberTab,
-  onClose,
-  voiceBusyId,
-  onToggleVoice,
   onDelete,
   onModerate,
 }: {
   detail: AdminOrgDetail;
   memberTab: MemberTab;
   onMemberTab: (tab: MemberTab) => void;
-  onClose: () => void;
-  voiceBusyId: string | null;
-  onToggleVoice: (userId: string, enabled: boolean) => void;
   onDelete: (id: string, typedName: string) => void;
   onModerate: (member: AdminMember, action: 'block' | 'unblock' | 'delete') => void;
 }) {
@@ -840,17 +942,15 @@ function GuildDetail({
 
   return (
     <section className="admin-detail">
-      <div className="admin-detail-head">
-        <div>
-          <h2>{detail.name}</h2>
-          <p className="muted">
-            {detail.owner ? `Owner: ${detail.owner.name} · ${detail.owner.email}` : 'No owner'}
-            {' · '}Code {detail.orgCode} · Created {formatDate(detail.createdAt)}
-          </p>
-        </div>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
+      <p className="muted admin-detail-meta">
+        {detail.owner
+          ? `Owner: ${detail.owner.name} · ${detail.owner.email}`
+          : 'No owner'}
+        {' · '}Created {formatDate(detail.createdAt)}
+      </p>
+      <div className="admin-id-row">
+        <CopyChip label="Code" value={detail.orgCode} />
+        <CopyChip label="Guild UID" value={detail.id} />
       </div>
 
       <div className="admin-stats">
@@ -910,12 +1010,7 @@ function GuildDetail({
           </tbody>
         </AdminDataTable>
       ) : (
-        <MemberList
-          members={memberRows}
-          voiceBusyId={voiceBusyId}
-          onToggleVoice={onToggleVoice}
-          onModerate={onModerate}
-        />
+        <MemberList members={memberRows} onModerate={onModerate} />
       )}
 
       <DangerZone detail={detail} onDelete={onDelete} />
@@ -997,13 +1092,9 @@ function DangerZone({
 
 function MemberList({
   members,
-  voiceBusyId,
-  onToggleVoice,
   onModerate,
 }: {
   members: AdminMember[];
-  voiceBusyId: string | null;
-  onToggleVoice: (userId: string, enabled: boolean) => void;
   onModerate: (member: AdminMember, action: 'block' | 'unblock' | 'delete') => void;
 }) {
   if (members.length === 0) return <p className="muted">Nobody here yet.</p>;
@@ -1015,7 +1106,6 @@ function MemberList({
           <th scope="col">Member</th>
           <th scope="col">Seat</th>
           <th scope="col">Last seen</th>
-          <th scope="col">Voice</th>
           <th scope="col">Account</th>
         </tr>
       </thead>
@@ -1041,25 +1131,6 @@ function MemberList({
               <span className="muted">Joined {formatDate(m.joinedAt)}</span>
             </td>
             <td data-label="Last seen">{formatRelative(m.lastSeenAt)}</td>
-            <td data-label="Voice">
-              <button
-                type="button"
-                className={`admin-voice-btn${m.canDirectVoice ? ' on' : ''}`}
-                disabled={voiceBusyId === m.id}
-                onClick={() => onToggleVoice(m.id, !m.canDirectVoice)}
-                title={
-                  m.canDirectVoice
-                    ? 'Revoke 1-on-1 voice for this person'
-                    : 'Grant 1-on-1 voice to this person'
-                }
-              >
-                {voiceBusyId === m.id
-                  ? '…'
-                  : m.canDirectVoice
-                    ? 'Voice on'
-                    : 'Voice off'}
-              </button>
-            </td>
             <td data-label="Account">
               <div className="admin-actions">
                 <button
@@ -1136,8 +1207,8 @@ function OrgCreatesTab({
         aria-labelledby={captionId}
       >
         <table className="admin-table" aria-busy={loading || undefined}>
-          <caption id={captionId} className="sr-only">
-            Pending org creation requests
+          <caption id={captionId}>
+            Org requests{total ? ` (${total})` : ''}
           </caption>
           <thead>
             <tr>
@@ -1169,14 +1240,12 @@ function OrgCreatesTab({
                   ) : null}
                 </td>
                 <td data-label="Game">{row.game}</td>
-                <td data-label="Requested">
-                  {new Date(row.createdAt).toLocaleString()}
-                </td>
-                <td data-label="Actions">
+                <td data-label="Requested">{formatDate(row.createdAt)}</td>
+                <td className="admin-actions-cell" data-label="Actions">
                   <div className="admin-actions">
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="admin-req-btn primary"
                       disabled={busyId === row.id}
                       onClick={() => onApprove(row.id)}
                     >
@@ -1184,7 +1253,7 @@ function OrgCreatesTab({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="admin-req-btn"
                       disabled={busyId === row.id}
                       onClick={() => onReject(row.id)}
                     >
@@ -1192,7 +1261,7 @@ function OrgCreatesTab({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="admin-req-btn"
                       disabled={busyId === row.id || !!row.user?.blockedAt}
                       onClick={() => onBan(row)}
                     >
@@ -1200,7 +1269,7 @@ function OrgCreatesTab({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="admin-req-btn danger"
                       disabled={busyId === row.id}
                       onClick={() => onRejectBan(row.id)}
                     >
@@ -1566,8 +1635,11 @@ function formatUptime(seconds: number): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

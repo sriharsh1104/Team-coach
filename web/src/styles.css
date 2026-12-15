@@ -6490,6 +6490,150 @@ dialog.chat-new-dm-dialog[open] {
   gap: 6px;
 }
 
+.admin-table td.admin-actions-cell {
+  white-space: normal;
+}
+
+.admin-table tbody th {
+  white-space: normal;
+}
+
+.admin-req-btn {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-req-btn.primary {
+  background: var(--chrome);
+  color: var(--chrome-ink);
+  border-color: transparent;
+}
+
+.admin-req-btn.danger {
+  color: var(--danger);
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.admin-req-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Guild details sit in the top layer, toward the top of the page. */
+dialog.admin-guild-dialog[open] {
+  width: min(980px, calc(100vw - 32px));
+  max-height: min(88vh, 920px);
+  margin-block: max(16px, 4vh) auto;
+}
+
+.admin-guild-dialog .admin-detail {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-detail-meta {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.admin-id-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 14px;
+}
+
+.admin-copy-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+}
+
+.admin-copy-text {
+  font-weight: 700;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.copy {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.copy-button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.copy-button:hover,
+.copy-button:focus-visible {
+  color: var(--text);
+  background: var(--surface);
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.copy-button .icon-check {
+  display: none;
+}
+
+.copy-button[data-copied] .icon-copy {
+  display: none;
+}
+
+.copy-button[data-copied] .icon-check {
+  display: block;
+  color: var(--ok);
+}
+
+.copy .tip {
+  position: absolute;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.copy .tip:not(:empty) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy .tip,
+  .copy-button {
+    transition: none;
+  }
+}
+
 @container admin-table (width < 40rem) {
   .admin-table-wrap table,
   .admin-table-wrap tbody,

@@ -9,12 +9,14 @@ export function AppDialog({
   onClose,
   title,
   wide = false,
+  className,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   wide?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement | null>(null);
@@ -51,7 +53,9 @@ export function AppDialog({
   return (
     <dialog
       ref={ref}
-      className={`app-dialog${wide ? ' app-dialog--wide' : ''}`}
+      className={['app-dialog', wide ? 'app-dialog--wide' : '', className ?? '']
+        .filter(Boolean)
+        .join(' ')}
       closedby="any"
       aria-labelledby={titleId}
       onClose={onClose}
