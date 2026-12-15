@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
 import {
   AdminDirectVoiceUser,
@@ -19,7 +20,7 @@ type Tab = 'overview' | 'creates' | 'guilds' | 'voice' | 'health';
 type MemberTab = 'members' | 'requests';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
+  { id: 'overview', label: 'Dashboard' },
   { id: 'creates', label: 'Org requests' },
   { id: 'guilds', label: 'Guilds' },
   { id: 'voice', label: 'Voice access' },
@@ -27,17 +28,21 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function AdminPage({
-  onlyTabs,
+  section,
   heading = 'Platform admin',
   lede = 'Guilds, people, and backend health across the whole platform.',
 }: {
-  /** Limits the pill switch. The admin host splits organization and voice. */
-  onlyTabs?: Tab[];
+  /** Locks this page to one panel. The admin sidebar owns the switch. */
+  section?: Tab;
   heading?: string;
   lede?: string;
 } = {}) {
-  const visibleTabs = TABS.filter((t) => !onlyTabs || onlyTabs.includes(t.id));
-  const [tab, setTab] = useState<Tab>(visibleTabs[0]?.id ?? 'overview');
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<Tab>(section ?? 'overview');
+
+  useEffect(() => {
+    if (section) setTab(section);
+  }, [section]);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
   const [list, setList] = useState<AdminOrgList | null>(null);
@@ -266,9 +271,9 @@ export function AdminPage({
         {error ? <p className="error">{error}</p> : null}
         {notice ? <p className="admin-notice">{notice}</p> : null}
 
-        {visibleTabs.length > 1 ? (
+        {!section ? (
         <div className="pill-switch" role="tablist" aria-label="Admin sections">
-          {visibleTabs.map((t) => (
+          {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -287,7 +292,14 @@ export function AdminPage({
         ) : null}
 
         {tab === 'overview' ? (
-          <OverviewTab overview={overview} health={health} onOpenHealth={() => setTab('health')} />
+          <OverviewTab
+            overview={overview}
+            health={health}
+            onOpenHealth={() => {
+              if (section) navigate('/organization/health');
+              else setTab('health');
+            }}
+          />
         ) : null}
 
         {tab === 'creates' ? (

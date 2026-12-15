@@ -12,6 +12,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { OrgService } from '../org/org.service';
 import {
   BlockUserDto,
+  CreateHelpFaqDto,
   DeleteOrgDto,
   DeleteUserDto,
   SetDirectVoiceDto,
@@ -777,6 +778,31 @@ export class AdminService {
       },
       services,
     };
+  }
+
+  /** Extra Help & Support entries, oldest first. Built-in copy stays in the web app. */
+  listHelpFaqs() {
+    return this.prisma.helpFaq.findMany({
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, question: true, answer: true, createdAt: true },
+    });
+  }
+
+  createHelpFaq(dto: CreateHelpFaqDto) {
+    return this.prisma.helpFaq.create({
+      data: { question: dto.question, answer: dto.answer },
+      select: { id: true, question: true, answer: true, createdAt: true },
+    });
+  }
+
+  async deleteHelpFaq(id: string) {
+    const row = await this.prisma.helpFaq.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException('FAQ not found');
+    await this.prisma.helpFaq.delete({ where: { id } });
+    return { id };
   }
 
   private async checkDatabase(): Promise<AdminServiceCheck> {

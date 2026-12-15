@@ -1354,3 +1354,14 @@ model PersonalLink {
 
   @@index([userId, sortOrder])
 }
+
+/// Help & Support entries a platform admin adds by hand. Built-in questions
+/// stay in the web app; these are the extra ones, shown to every signed-in user.
+model HelpFaq {
+  id        String   @id @default(cuid())
+  question  String
+  answer    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

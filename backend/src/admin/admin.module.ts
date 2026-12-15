@@ -3,7 +3,7 @@ import { ChatModule } from '../chat/chat.module';
 import { OrgModule } from '../org/org.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RealtimeModule } from '../realtime/realtime.module';
-import { AdminController } from './admin.controller';
+import { AdminController, HelpController } from './admin.controller';
 import { AdminService } from './admin.service';
 
 // ChatModule is imported for ChatPresenceTracker alone — it is where
@@ -14,7 +14,7 @@ import { AdminService } from './admin.service';
 // OrgModule: approve/reject org-creation requests through OrgService.
 @Module({
   imports: [PrismaModule, ChatModule, RealtimeModule, OrgModule],
-  controllers: [AdminController],
+  controllers: [AdminController, HelpController],
   providers: [AdminService],
 })
 export class AdminModule {}

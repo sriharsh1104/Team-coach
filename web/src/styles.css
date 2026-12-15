@@ -2873,6 +2873,7 @@ dialog.app-dialog[open] {
 
 .field input,
 .field select,
+.field textarea,
 .composer input,
 .search-inline input {
   width: 100%;
@@ -2897,9 +2898,15 @@ dialog.app-dialog[open] {
 
 .field input:focus,
 .field select:focus,
+.field textarea:focus,
 .composer input:focus,
 .search-inline input:focus {
   border-color: rgba(168, 176, 255, 0.55);
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 96px;
 }
 
 .field input:disabled {
@@ -7942,6 +7949,58 @@ input[type='checkbox'][switch]:focus-visible {
   line-height: 1.45;
 }
 
+/* Help & Support — a document, not a settings list. Every answer stays visible. */
+.help-page {
+  max-width: 42rem;
+}
+
+.help-add {
+  margin: 0 0 28px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.help-add h2,
+.help-list > h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.help-add-note {
+  margin: 0 0 16px;
+}
+
+.help-add .btn-primary {
+  width: auto;
+  min-width: 10rem;
+}
+
+.help-entry {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.help-entry h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.help-entry p {
+  margin: 0;
+  max-width: 65ch;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.help-remove {
+  margin-top: 10px;
+  width: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
 .settings-about-hero {
   text-align: center;
   padding: 12px 0 8px;
@@ -10860,10 +10919,13 @@ h2.name-with-badge {
   border-color: var(--chrome);
 }
 
+.admin-shell .sidebar-section-body .nav-item {
+  margin-inline-start: 8px;
+}
+
 /* Admin host: the user app hides .sidebar under 900px and has no replacement.
-   Three section links stay in a row so Organization / Voice / Settings
-   remain reachable. The active link uses the same inset bar as .nav-item.active,
-   not color alone. */
+   Organization stays a full-width group; Audio Service and Settings sit beside it.
+   The active link uses the same inset bar as .nav-item.active, not color alone. */
 @media (max-width: 900px) {
   .admin-shell {
     grid-template-columns: 1fr;
@@ -10881,9 +10943,18 @@ h2.name-with-badge {
     padding: 12px;
   }
 
-  .admin-shell > .sidebar > .sidebar-brand {
+  .admin-shell > .sidebar > .sidebar-brand,
+  .admin-shell > .sidebar > .sidebar-section {
     flex: 1 0 100%;
+  }
+
+  .admin-shell > .sidebar > .sidebar-brand {
     padding-bottom: 8px;
+  }
+
+  .admin-shell .sidebar-section-body {
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .admin-shell > .sidebar > .nav-item {

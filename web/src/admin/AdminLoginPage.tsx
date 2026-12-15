@@ -4,6 +4,7 @@ import { GoogleSignInButton } from '../auth/GoogleSignInButton';
 import { PasswordField } from '../auth/PasswordField';
 import { useAuth } from '../auth/AuthContext';
 import { SesLoader } from '../ui/SesLoader';
+import { ADMIN_DENIED_KEY, ADMIN_DENIED_MESSAGE } from './adminHost';
 
 function errorMessage(err: unknown, fallback: string) {
   const msg = (err as { response?: { data?: { message?: string | string[] } } })
@@ -17,7 +18,11 @@ export function AdminLoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    if (sessionStorage.getItem(ADMIN_DENIED_KEY) !== '1') return null;
+    sessionStorage.removeItem(ADMIN_DENIED_KEY);
+    return ADMIN_DENIED_MESSAGE;
+  });
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: FormEvent) {

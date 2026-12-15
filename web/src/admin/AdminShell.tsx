@@ -2,13 +2,16 @@ import { Suspense } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { AccountMenu } from '../layout/AccountMenu';
+import { pathMatchesSection, SidebarSection } from '../layout/SidebarSection';
 import { RouteTransition } from '../ui/RouteTransition';
 import { SesLoader } from '../ui/SesLoader';
 
-const SECTIONS = [
-  { to: '/organization', label: 'Organization' },
-  { to: '/voice', label: 'Voice' },
-  { to: '/settings', label: 'Settings' },
+const ORG_NAV = [
+  { to: '/organization/voice', label: 'Voice access' },
+  { to: '/organization/dashboard', label: 'Dashboard' },
+  { to: '/organization/requests', label: 'Org requests' },
+  { to: '/organization/guilds', label: 'Guilds' },
+  { to: '/organization/health', label: 'Health' },
 ] as const;
 
 export function AdminShell() {
@@ -17,6 +20,7 @@ export function AdminShell() {
   const settingsActive =
     location.pathname.startsWith('/settings') ||
     location.pathname === '/profile';
+  const audioActive = location.pathname.startsWith('/audio-service');
 
   return (
     <div className="shell admin-shell">
@@ -28,24 +32,44 @@ export function AdminShell() {
           Sacred Esports
           <small>Platform admin</small>
         </div>
-        {SECTIONS.map((item) => {
-          const current =
-            item.to === '/settings'
-              ? settingsActive
-              : location.pathname === item.to;
-          return (
+        <SidebarSection
+          id="organization"
+          label="Organization"
+          collapsedByDefault={false}
+          pathActive={pathMatchesSection(location.pathname, location.search, [
+            ...ORG_NAV,
+          ])}
+        >
+          {ORG_NAV.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to !== '/settings'}
+              end
               viewTransition
-              className={() => `nav-item${current ? ' active' : ''}`}
-              aria-current={current ? 'page' : undefined}
+              className={({ isActive }) =>
+                `nav-item${isActive ? ' active' : ''}`
+              }
             >
               {item.label}
             </NavLink>
-          );
-        })}
+          ))}
+        </SidebarSection>
+        <NavLink
+          to="/audio-service"
+          viewTransition
+          className={() => `nav-item${audioActive ? ' active' : ''}`}
+          aria-current={audioActive ? 'page' : undefined}
+        >
+          Audio Service
+        </NavLink>
+        <NavLink
+          to="/settings"
+          viewTransition
+          className={() => `nav-item${settingsActive ? ' active' : ''}`}
+          aria-current={settingsActive ? 'page' : undefined}
+        >
+          Settings
+        </NavLink>
         <div className="sidebar-foot">
           <div className="muted" style={{ padding: '0 10px 10px' }}>
             {user?.name}

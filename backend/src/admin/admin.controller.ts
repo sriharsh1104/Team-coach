@@ -14,6 +14,7 @@ import { PlatformAdminGuard } from '../auth/guards/platform-admin.guard';
 import { AdminService } from './admin.service';
 import {
   BlockUserDto,
+  CreateHelpFaqDto,
   DeleteOrgDto,
   DeleteUserDto,
   ListOrgCreationQueryDto,
@@ -147,5 +148,31 @@ export class AdminController {
   @Post('direct-voice')
   setDirectVoice(@Body() dto: SetDirectVoiceDto) {
     return this.adminService.setDirectVoice(dto);
+  }
+
+  /** Add one Help & Support question. Any signed-in user can read the list. */
+  @Post('help-faqs')
+  createHelpFaq(@Body() dto: CreateHelpFaqDto) {
+    return this.adminService.createHelpFaq(dto);
+  }
+
+  @Delete('help-faqs/:id')
+  deleteHelpFaq(@Param('id') id: string) {
+    return this.adminService.deleteHelpFaq(id);
+  }
+}
+
+/**
+ * Help copy for signed-in users. Separate from AdminController so the read
+ * is not limited to platform admins — only creating and deleting is.
+ */
+@Controller('help')
+@UseGuards(JwtAuthGuard)
+export class HelpController {
+  constructor(private readonly adminService: AdminService) {}
+
+  @Get('faqs')
+  listFaqs() {
+    return this.adminService.listHelpFaqs();
   }
 }

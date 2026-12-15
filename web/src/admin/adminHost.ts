@@ -3,6 +3,11 @@
  * normalizes them, so a lookalike such as
  * `admin.sacredesports.com.evil.test` cannot match by prefix.
  */
+export const ADMIN_DENIED_KEY = 'ses.adminDenied';
+
+export const ADMIN_DENIED_MESSAGE =
+  'This account is not a platform admin. Sign in with the Google account that was granted on the server.';
+
 const ADMIN_HOSTS = new Set([
   'admin.sacredesports.com',
   'www.admin.sacredesports.com',
