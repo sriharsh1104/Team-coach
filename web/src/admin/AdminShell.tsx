@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { AccountMenu } from '../layout/AccountMenu';
 import { pathMatchesSection, SidebarSection } from '../layout/SidebarSection';
 import { RouteTransition } from '../ui/RouteTransition';
-import { SesLoader } from '../ui/SesLoader';
+import { ListSkeleton } from '../ui/ListSkeleton';
 
 const ORG_NAV = [
   { to: '/organization/dashboard', label: 'Dashboard' },
@@ -83,7 +83,13 @@ export function AdminShell() {
           <AccountMenu />
         </div>
         <RouteTransition>
-          <Suspense fallback={<SesLoader label="Loading" />}>
+          <Suspense
+            fallback={
+              <div className="admin-route-skeleton" aria-busy="true">
+                <ListSkeleton rows={8} />
+              </div>
+            }
+          >
             <Outlet />
           </Suspense>
         </RouteTransition>

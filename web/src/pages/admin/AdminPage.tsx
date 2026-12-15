@@ -488,25 +488,36 @@ function OverviewTab({
 
   return (
     <>
+      <p className="sr-only" role="status">
+        {!overview ? 'Loading' : ''}
+      </p>
       <section className="admin-section">
         <h2>People</h2>
-        <div className="admin-stats">
-          <Stat label="Total users" value={overview?.users} />
-          <Stat label="Verified" value={overview?.verifiedUsers} />
-          <Stat label="New (24h)" value={overview?.newUsersLast24Hours} />
-          <Stat label="New (7d)" value={overview?.newUsersLast7Days} />
-          <Stat label="Platform admins" value={overview?.admins} />
-        </div>
+        {overview ? (
+          <div className="admin-stats">
+            <Stat label="Total users" value={overview.users} />
+            <Stat label="Verified" value={overview.verifiedUsers} />
+            <Stat label="New (24h)" value={overview.newUsersLast24Hours} />
+            <Stat label="New (7d)" value={overview.newUsersLast7Days} />
+            <Stat label="Platform admins" value={overview.admins} />
+          </div>
+        ) : (
+          <AdminStatsSkeleton count={5} />
+        )}
       </section>
 
       <section className="admin-section">
         <h2>Active</h2>
-        <div className="admin-stats">
-          <Stat label="Online now" value={overview?.onlineNow} accent />
-          <Stat label="Active (24h)" value={overview?.activeUsers24h} />
-          <Stat label="Active (7d)" value={overview?.activeUsers7d} />
-          <Stat label="Active (30d)" value={overview?.activeUsers30d} />
-        </div>
+        {overview ? (
+          <div className="admin-stats">
+            <Stat label="Online now" value={overview.onlineNow} accent />
+            <Stat label="Active (24h)" value={overview.activeUsers24h} />
+            <Stat label="Active (7d)" value={overview.activeUsers7d} />
+            <Stat label="Active (30d)" value={overview.activeUsers30d} />
+          </div>
+        ) : (
+          <AdminStatsSkeleton count={4} />
+        )}
         <p className="muted admin-note">
           “Online now” is live socket presence and resets when the backend
           restarts. “Active” is last-seen time, which does not.
@@ -515,19 +526,23 @@ function OverviewTab({
 
       <section className="admin-section">
         <h2>Guilds</h2>
-        <div className="admin-stats">
-          <Stat label="Guilds" value={overview?.orgs} />
-          <Stat label="Guild members" value={overview?.guildMembers} />
-          <Stat label="Roster seats" value={overview?.rosterMembers} />
-          <Stat label="Pending join requests" value={overview?.pendingJoinRequests} />
-          <Stat
-            label="Pending org creates"
-            value={overview?.pendingOrgCreations}
-            accent={(overview?.pendingOrgCreations ?? 0) > 0}
-          />
-          <Stat label="Messages" value={overview?.messages} />
-          <Stat label="Scrims" value={overview?.scrims} />
-        </div>
+        {overview ? (
+          <div className="admin-stats">
+            <Stat label="Guilds" value={overview.orgs} />
+            <Stat label="Guild members" value={overview.guildMembers} />
+            <Stat label="Roster seats" value={overview.rosterMembers} />
+            <Stat label="Pending join requests" value={overview.pendingJoinRequests} />
+            <Stat
+              label="Pending org creates"
+              value={overview.pendingOrgCreations}
+              accent={overview.pendingOrgCreations > 0}
+            />
+            <Stat label="Messages" value={overview.messages} />
+            <Stat label="Scrims" value={overview.scrims} />
+          </div>
+        ) : (
+          <AdminStatsSkeleton count={7} />
+        )}
       </section>
 
       <section className="admin-section">
@@ -548,7 +563,18 @@ function OverviewTab({
             </span>
           </button>
         ) : (
-          <p className="muted">Checking…</p>
+          <div
+            className="admin-health-summary admin-health-summary--skeleton"
+            aria-busy="true"
+            aria-hidden="true"
+            inert
+          >
+            <AdminBone className="admin-skeleton-bone--dot" />
+            <span className="admin-skeleton-stack">
+              <AdminBone className="admin-skeleton-bone--wide" />
+              <AdminBone className="admin-skeleton-bone--mid" />
+            </span>
+          </div>
         )}
       </section>
     </>
@@ -746,7 +772,7 @@ function GuildsTab({
   return (
     <>
       <p className="sr-only" role="status">
-        {loading ? 'Loading guilds' : ''}
+        {loading ? 'Loading' : ''}
       </p>
       <search className="admin-search-bar">
         <form onSubmit={(e) => e.preventDefault()}>
@@ -841,13 +867,7 @@ function GuildsTab({
                 </td>
               </tr>
             ) : null}
-            {!list ? (
-              <tr>
-                <td className="admin-empty" colSpan={6}>
-                  Loading guilds…
-                </td>
-              </tr>
-            ) : null}
+            {!list ? <AdminTableSkeletonRows columns={6} rows={6} /> : null}
           </tbody>
         </table>
       </div>
@@ -865,6 +885,9 @@ function GuildsTab({
         title={detail?.name ?? 'Guild'}
         className="admin-guild-dialog"
       >
+        <p className="sr-only" role="status">
+          {!detail && !detailFailed ? 'Loading' : ''}
+        </p>
         {detail ? (
           <GuildDetail
             detail={detail}
@@ -878,9 +901,7 @@ function GuildsTab({
             Could not load that guild.
           </p>
         ) : (
-          <p className="muted" role="status">
-            Loading guild…
-          </p>
+          <GuildDetailSkeleton />
         )}
       </AppDialog>
     </>
@@ -1164,7 +1185,7 @@ function OrgCreatesTab({
         This list is for review. Block stops sign-in. Delete removes the account.
       </p>
       <p className="sr-only" role="status">
-        {loading ? 'Loading org requests' : ''}
+        {loading ? 'Loading' : ''}
       </p>
       <div
         className="admin-table-wrap"
@@ -1236,13 +1257,7 @@ function OrgCreatesTab({
                 </td>
               </tr>
             ) : null}
-            {!requests ? (
-              <tr>
-                <td className="admin-empty" colSpan={6}>
-                  Loading org requests…
-                </td>
-              </tr>
-            ) : null}
+            {!requests ? <AdminTableSkeletonRows columns={6} rows={5} /> : null}
           </tbody>
         </table>
       </div>
@@ -1413,7 +1428,27 @@ function groupByGuild(users: AdminDirectVoiceUser[]) {
 /* ---------------- Health ---------------- */
 
 function HealthTab({ health }: { health: AdminHealth | null }) {
-  if (!health) return <p className="muted">Checking backend…</p>;
+  if (!health) {
+    return (
+      <>
+        <p className="sr-only" role="status">
+          Loading
+        </p>
+        <section className="admin-section">
+          <h2>API process</h2>
+          <AdminStatsSkeleton count={5} />
+        </section>
+        <section className="admin-section">
+          <h2>Probed now</h2>
+          <ListSkeleton rows={4} />
+        </section>
+        <section className="admin-section">
+          <h2>Configuration</h2>
+          <ListSkeleton rows={4} />
+        </section>
+      </>
+    );
+  }
 
   const live = health.services.filter((s) => s.kind === 'live');
   const configured = health.services.filter((s) => s.kind === 'config');
@@ -1484,6 +1519,83 @@ function ServiceRow({ check }: { check: adminApi.AdminServiceCheck }) {
 }
 
 /* ---------------- Bits ---------------- */
+
+function AdminBone({ className = '' }: { className?: string }) {
+  return (
+    <span
+      className={`admin-skeleton-bone${className ? ` ${className}` : ''}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+function AdminStatsSkeleton({ count }: { count: number }) {
+  return (
+    <div
+      className="admin-stats admin-stats--skeleton"
+      aria-busy="true"
+      aria-hidden="true"
+      inert
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="admin-stat">
+          <AdminBone className="admin-skeleton-bone--stat" />
+          <AdminBone className="admin-skeleton-bone--label" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AdminTableSkeletonRows({
+  columns,
+  rows = 6,
+}: {
+  columns: number;
+  rows?: number;
+}) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <tr key={i} className="admin-skeleton-row" aria-hidden="true">
+          {Array.from({ length: columns }, (_, j) => (
+            <td key={j}>
+              <AdminBone
+                className={
+                  j === 0
+                    ? 'admin-skeleton-bone--sno'
+                    : j === 1
+                      ? 'admin-skeleton-bone--wide'
+                      : 'admin-skeleton-bone--mid'
+                }
+              />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function GuildDetailSkeleton() {
+  return (
+    <div
+      className="admin-detail admin-detail--skeleton"
+      aria-busy="true"
+      aria-hidden="true"
+      inert
+    >
+      <AdminBone className="admin-skeleton-bone--meta" />
+      <div className="admin-id-row">
+        <AdminBone className="admin-skeleton-bone--chip" />
+        <AdminBone className="admin-skeleton-bone--chip" />
+      </div>
+      <AdminStatsSkeleton count={7} />
+      <AdminBone className="admin-skeleton-bone--tabs" />
+      <ListSkeleton rows={4} />
+    </div>
+  );
+}
 
 function AdminPager({
   skip,

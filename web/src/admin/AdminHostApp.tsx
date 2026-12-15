@@ -2,7 +2,7 @@ import { Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import * as authApi from '../api/auth';
 import { useAuth } from '../auth/AuthContext';
-import { SesLoader } from '../ui/SesLoader';
+import { ListSkeleton } from '../ui/ListSkeleton';
 import { ADMIN_DENIED_KEY } from './adminHost';
 import {
   AboutPage,
@@ -59,16 +59,27 @@ function usePlatformAdminGate() {
   };
 }
 
+function AdminBootSkeleton({ fullscreen = false }: { fullscreen?: boolean }) {
+  return (
+    <div
+      className={`admin-boot-skeleton${fullscreen ? ' admin-boot-skeleton--fullscreen' : ''}`}
+      aria-busy="true"
+    >
+      <ListSkeleton rows={fullscreen ? 10 : 6} />
+    </div>
+  );
+}
+
 function AdminPublicOnly({ children }: { children: React.ReactNode }) {
   const { user, pending } = usePlatformAdminGate();
-  if (pending) return <SesLoader label="Loading" fullscreen />;
+  if (pending) return <AdminBootSkeleton fullscreen />;
   if (user?.isPlatformAdmin) return <Navigate to="/organization/dashboard" replace />;
   return children;
 }
 
 function RequirePlatformAdmin({ children }: { children: React.ReactNode }) {
   const { user, pending } = usePlatformAdminGate();
-  if (pending) return <SesLoader label="Loading" fullscreen />;
+  if (pending) return <AdminBootSkeleton fullscreen />;
   if (!user?.isPlatformAdmin) return <Navigate to="/" replace />;
   return children;
 }
@@ -80,7 +91,7 @@ function RequirePlatformAdmin({ children }: { children: React.ReactNode }) {
  */
 export function AdminHostApp() {
   return (
-    <Suspense fallback={<SesLoader label="Loading" fullscreen />}>
+    <Suspense fallback={<AdminBootSkeleton fullscreen />}>
       <Routes>
         <Route
           path="/forgot-password"
