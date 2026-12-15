@@ -43,12 +43,12 @@ export function AdminLoginPage() {
         navigate('/2fa', {
           state: {
             challengeToken: challenge.challengeToken,
-            next: '/organization',
+            next: '/organization/dashboard',
           },
         });
         return;
       }
-      navigate('/organization');
+      navigate('/organization/dashboard');
     } catch (err: unknown) {
       setError(errorMessage(err, 'Login failed'));
     } finally {
@@ -65,12 +65,12 @@ export function AdminLoginPage() {
         navigate('/2fa', {
           state: {
             challengeToken: challenge.challengeToken,
-            next: '/organization',
+            next: '/organization/dashboard',
           },
         });
         return;
       }
-      navigate('/organization');
+      navigate('/organization/dashboard');
     } catch (err: unknown) {
       setError(errorMessage(err, 'Google sign-in failed'));
     } finally {

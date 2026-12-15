@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as adminApi from '../../api/admin';
+import { IconButton } from '../../ui/IconButton';
 import {
   AdminDirectVoiceUser,
   AdminHealth,
@@ -46,10 +55,14 @@ export function AdminPage({
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [health, setHealth] = useState<AdminHealth | null>(null);
   const [list, setList] = useState<AdminOrgList | null>(null);
+  const [guildsLoading, setGuildsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [skip, setSkip] = useState(0);
   const [selected, setSelected] = useState<AdminOrgDetail | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
+  /** Latest guild open, so a slow response cannot paint under a newer click. */
+  const openSeq = useRef(0);
   const [memberTab, setMemberTab] = useState<MemberTab>('members');
   const [voiceUsers, setVoiceUsers] = useState<AdminDirectVoiceUser[] | null>(
     null,
@@ -59,6 +72,9 @@ export function AdminPage({
   const [orgCreates, setOrgCreates] = useState<AdminOrgCreationRequest[] | null>(
     null,
   );
+  const [orgCreateTotal, setOrgCreateTotal] = useState(0);
+  const [orgCreateSkip, setOrgCreateSkip] = useState(0);
+  const [orgCreatesLoading, setOrgCreatesLoading] = useState(true);
   const [createBusyId, setCreateBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -90,23 +106,43 @@ export function AdminPage({
     [],
   );
 
-  const loadOrgCreates = useCallback(
-    () =>
-      adminApi
-        .listOrgCreationRequests({ status: 'PENDING', take: PAGE_SIZE })
-        .then((res) => setOrgCreates(res.requests))
-        .catch(() => setError('Could not load org creation requests')),
-    [],
-  );
+  const loadOrgCreates = useCallback(() => {
+    setOrgCreatesLoading(true);
+    return adminApi
+      .listOrgCreationRequests({
+        status: 'PENDING',
+        skip: orgCreateSkip,
+        take: PAGE_SIZE,
+      })
+      .then((res) => {
+        const total = res.total ?? 0;
+        const lastPage = Math.max(0, Math.floor(Math.max(total - 1, 0) / PAGE_SIZE) * PAGE_SIZE);
+        // Approving the last row on a later page would otherwise leave the
+        // table on an empty skip. Step back and let the effect reload.
+        if (orgCreateSkip > 0 && orgCreateSkip > lastPage) {
+          setOrgCreateSkip(lastPage);
+          return;
+        }
+        setOrgCreates(res.requests ?? []);
+        setOrgCreateTotal(total);
+      })
+      .catch(() => {
+        setError('Could not load org creation requests');
+        setOrgCreates((current) => current ?? []);
+      })
+      .finally(() => setOrgCreatesLoading(false));
+  }, [orgCreateSkip]);
 
-  // Everything the dashboard shows is fetched once up front, in parallel, so
-  // switching tabs is instant instead of a spinner per tab.
+  // Dashboard stats load once. Org requests reload on their own when the page changes.
   useEffect(() => {
     void loadOverview();
     void loadHealth();
     void loadVoiceUsers();
+  }, [loadOverview, loadHealth, loadVoiceUsers]);
+
+  useEffect(() => {
     void loadOrgCreates();
-  }, [loadOverview, loadHealth, loadVoiceUsers, loadOrgCreates]);
+  }, [loadOrgCreates]);
 
   // Only poll while the health tab is actually on screen — a dashboard left
   // open on another tab has no business hitting the database every 30s.
@@ -117,10 +153,18 @@ export function AdminPage({
   }, [tab, loadHealth]);
 
   const loadOrgs = useCallback(() => {
+    setGuildsLoading(true);
     adminApi
       .listOrgs({ search: search.trim() || undefined, skip, take: PAGE_SIZE })
       .then(setList)
-      .catch(() => setError('Could not load guilds'));
+      .catch(() => {
+        setError('Could not load guilds');
+        setList(
+          (current) =>
+            current ?? { total: 0, skip, take: PAGE_SIZE, orgs: [] },
+        );
+      })
+      .finally(() => setGuildsLoading(false));
   }, [search, skip]);
 
   // Debounced so typing in the search box isn't one request per keystroke.
@@ -130,15 +174,30 @@ export function AdminPage({
   }, [loadOrgs]);
 
   const openOrg = (id: string) => {
+    if (selectedId === id) {
+      openSeq.current += 1;
+      setSelectedId(null);
+      setSelected(null);
+      setDetailFailed(false);
+      return;
+    }
+    const token = ++openSeq.current;
     setSelectedId(id);
+    setSelected(null);
+    setDetailFailed(false);
     setMemberTab('members');
+    setError(null);
     adminApi
       .getOrg(id)
       .then((detail) => {
-        // A slower earlier request must not overwrite a newer selection.
-        setSelected((prev) => (detail.id === id ? detail : prev));
+        if (openSeq.current !== token) return;
+        setSelected(detail);
       })
-      .catch(() => setError('Could not load that guild'));
+      .catch(() => {
+        if (openSeq.current !== token) return;
+        setDetailFailed(true);
+        setError('Could not load that guild');
+      });
   };
 
   const refreshAll = () => {
@@ -147,8 +206,24 @@ export function AdminPage({
     void loadOverview();
     void loadHealth();
     void loadVoiceUsers();
+    void loadOrgCreates();
     loadOrgs();
-    if (selectedId) openOrg(selectedId);
+    if (selectedId) {
+      const token = ++openSeq.current;
+      const id = selectedId;
+      setDetailFailed(false);
+      adminApi
+        .getOrg(id)
+        .then((detail) => {
+          if (openSeq.current !== token) return;
+          setSelected(detail);
+        })
+        .catch(() => {
+          if (openSeq.current !== token) return;
+          setDetailFailed(true);
+          setError('Could not load that guild');
+        });
+    }
   };
 
   /**
@@ -261,9 +336,7 @@ export function AdminPage({
           <p>{lede}</p>
         </div>
         <div className="topbar-actions">
-          <button type="button" onClick={refreshAll}>
-            Refresh
-          </button>
+          <IconButton icon="reset" label="Refresh" onClick={refreshAll} />
         </div>
       </div>
 
@@ -305,6 +378,10 @@ export function AdminPage({
         {tab === 'creates' ? (
           <OrgCreatesTab
             requests={orgCreates}
+            total={orgCreateTotal}
+            skip={orgCreateSkip}
+            loading={orgCreatesLoading}
+            onSkip={setOrgCreateSkip}
             busyId={createBusyId}
             onApprove={(id) => {
               setCreateBusyId(id);
@@ -393,10 +470,12 @@ export function AdminPage({
         {tab === 'guilds' ? (
           <GuildsTab
             list={list}
+            loading={guildsLoading}
             search={search}
             skip={skip}
             selected={selected}
             selectedId={selectedId}
+            detailFailed={detailFailed}
             memberTab={memberTab}
             onSearch={(value) => {
               setSkip(0);
@@ -519,10 +598,12 @@ function OverviewTab({
 
 function GuildsTab({
   list,
+  loading,
   search,
   skip,
   selected,
   selectedId,
+  detailFailed,
   memberTab,
   onSearch,
   onSkip,
@@ -535,10 +616,12 @@ function GuildsTab({
   onModerate,
 }: {
   list: AdminOrgList | null;
+  loading: boolean;
   search: string;
   skip: number;
   selected: AdminOrgDetail | null;
   selectedId: string | null;
+  detailFailed: boolean;
   memberTab: MemberTab;
   onSearch: (value: string) => void;
   onSkip: (skip: number) => void;
@@ -550,63 +633,170 @@ function GuildsTab({
   onDelete: (id: string, typedName: string) => void;
   onModerate: (member: AdminMember, action: 'block' | 'unblock' | 'delete') => void;
 }) {
+  const searchId = useId();
+  const captionId = useId();
+  const detailId = useId();
+  const detailRef = useRef<HTMLTableRowElement>(null);
   const total = list?.total ?? 0;
-  const pageEnd = Math.min(skip + PAGE_SIZE, total);
+  const rows = list?.orgs ?? [];
+  const openOnPage = rows.some((org) => org.id === selectedId);
+  const detail =
+    selected && selected.id === selectedId ? selected : null;
+
+  useEffect(() => {
+    if (!selectedId) return;
+    detailRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, detail]);
 
   return (
     <>
-      <input
-        className="admin-search"
-        placeholder="Search by guild name, join code, or owner…"
-        value={search}
-        onChange={(e) => onSearch(e.target.value)}
-        aria-label="Search guilds"
-      />
+      <p className="sr-only" role="status">
+        {loading ? 'Loading guilds' : ''}
+      </p>
+      <search className="admin-search-bar">
+        <form onSubmit={(e) => e.preventDefault()}>
+          <label htmlFor={searchId}>Search guilds</label>
+          <input
+            id={searchId}
+            className="admin-search"
+            type="search"
+            name="q"
+            placeholder="Guild name, join code, or owner"
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="search"
+          />
+        </form>
+      </search>
 
-      <div className="list admin-guild-list">
-        {list?.orgs.map((org) => (
-          <button
-            key={org.id}
-            type="button"
-            className={`list-row${selectedId === org.id ? ' active' : ''}`}
-            onClick={() => onOpen(org.id)}
-          >
-            <span className="admin-cell">
-              <strong>{org.name}</strong>
-              <span>
-                {org.owner ? `${org.owner.name} · ${org.owner.email}` : 'No owner'}
-              </span>
-            </span>
-            <span className="admin-row-meta">
-              {org.guildCount} guild · {org.rosterCount} roster · {org.messageCount} msgs
-            </span>
-          </button>
-        ))}
-        {list && list.orgs.length === 0 ? (
-          <p className="muted">No guilds match that search.</p>
-        ) : null}
-        {!list ? <p className="muted">Loading guilds…</p> : null}
+      <div
+        className="admin-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-labelledby={captionId}
+      >
+        <table
+          className="admin-table admin-table-guilds"
+          aria-busy={loading || undefined}
+        >
+          <caption id={captionId}>Guilds{total ? ` (${total})` : ''}</caption>
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Guild</th>
+              <th scope="col">Owner</th>
+              <th scope="col">Members</th>
+              <th scope="col">Roster</th>
+              <th scope="col">Messages</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((org, index) => {
+              const open = selectedId === org.id;
+              return (
+                <Fragment key={org.id}>
+                  <tr
+                    className={open ? 'is-selected' : undefined}
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement;
+                      if (target.closest('button, a, input, textarea')) return;
+                      onOpen(org.id);
+                    }}
+                  >
+                    <td className="admin-sno" data-label="#">
+                      {skip + index + 1}
+                    </td>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="admin-row-open"
+                        aria-expanded={open}
+                        aria-controls={open ? detailId : undefined}
+                        onClick={() => onOpen(org.id)}
+                      >
+                        {org.name}
+                      </button>
+                      <span className="muted">Code {org.orgCode}</span>
+                    </th>
+                    <td data-label="Owner">
+                      {org.owner ? (
+                        <>
+                          {org.owner.name}
+                          <span className="muted">{org.owner.email}</span>
+                        </>
+                      ) : (
+                        'No owner'
+                      )}
+                    </td>
+                    <td data-label="Members">{org.guildCount}</td>
+                    <td data-label="Roster">{org.rosterCount}</td>
+                    <td data-label="Messages">{org.messageCount}</td>
+                  </tr>
+                  {open ? (
+                    <tr
+                      id={detailId}
+                      ref={detailRef}
+                      className="admin-detail-row"
+                    >
+                      <td colSpan={6}>
+                        {detail ? (
+                          <GuildDetail
+                            detail={detail}
+                            memberTab={memberTab}
+                            onMemberTab={onMemberTab}
+                            onClose={onClose}
+                            voiceBusyId={voiceBusyId}
+                            onToggleVoice={onToggleVoice}
+                            onDelete={onDelete}
+                            onModerate={onModerate}
+                          />
+                        ) : detailFailed ? (
+                          <p className="error" role="alert">
+                            Could not load that guild.
+                          </p>
+                        ) : (
+                          <p className="muted" role="status">
+                            Loading guild…
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              );
+            })}
+            {list && rows.length === 0 ? (
+              <tr>
+                <td className="admin-empty" colSpan={6}>
+                  No guilds match that search.
+                </td>
+              </tr>
+            ) : null}
+            {!list ? (
+              <tr>
+                <td className="admin-empty" colSpan={6}>
+                  Loading guilds…
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
       </div>
 
-      {total > PAGE_SIZE ? (
-        <div className="admin-pager">
-          <button type="button" disabled={skip === 0} onClick={() => onSkip(Math.max(0, skip - PAGE_SIZE))}>
-            Previous
-          </button>
-          <span className="muted">
-            {skip + 1}–{pageEnd} of {total}
-          </span>
-          <button type="button" disabled={pageEnd >= total} onClick={() => onSkip(skip + PAGE_SIZE)}>
-            Next
-          </button>
-        </div>
-      ) : null}
+      <AdminPager
+        skip={skip}
+        total={total}
+        onSkip={onSkip}
+        label="Guild pages"
+      />
 
-      {selectedId && !selected ? <p className="muted">Loading guild…</p> : null}
-
-      {selected ? (
+      {selectedId && !openOnPage && detail ? (
         <GuildDetail
-          detail={selected}
+          detail={detail}
           memberTab={memberTab}
           onMemberTab={onMemberTab}
           onClose={onClose}
@@ -689,20 +879,36 @@ function GuildDetail({
       </div>
 
       {memberTab === 'requests' ? (
-        <div className="list">
-          {requestRows.map((r) => (
-            <div key={r.id} className="list-row" style={{ cursor: 'default' }}>
-              <span className="admin-cell">
-                <strong>{r.user.name}</strong>
-                <span>{r.user.email}</span>
-              </span>
-              <span className="admin-row-meta">Asked {formatDate(r.requestedAt)}</span>
-            </div>
-          ))}
-          {requestRows.length === 0 ? (
-            <p className="muted">No one is waiting to join.</p>
-          ) : null}
-        </div>
+        <AdminDataTable caption="Join requests">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Asked</th>
+            </tr>
+          </thead>
+          <tbody>
+            {requestRows.length === 0 ? (
+              <tr>
+                <td className="admin-empty" colSpan={4}>
+                  No one is waiting to join.
+                </td>
+              </tr>
+            ) : (
+              requestRows.map((r, index) => (
+                <tr key={r.id}>
+                  <td className="admin-sno" data-label="#">
+                    {index + 1}
+                  </td>
+                  <th scope="row">{r.user.name}</th>
+                  <td data-label="Email">{r.user.email}</td>
+                  <td data-label="Asked">{formatDate(r.requestedAt)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </AdminDataTable>
       ) : (
         <MemberList
           members={memberRows}
@@ -802,67 +1008,86 @@ function MemberList({
 }) {
   if (members.length === 0) return <p className="muted">Nobody here yet.</p>;
   return (
-    <div className="list">
-      {members.map((m) => (
-        <div key={m.id} className="list-row admin-member" style={{ cursor: 'default' }}>
-          <span className={`admin-dot ${m.online ? 'admin-dot-up' : 'admin-dot-idle'}`} />
-          <span className="admin-cell">
-            <strong>
+    <AdminDataTable caption="Members">
+      <thead>
+        <tr>
+          <th scope="col">#</th>
+          <th scope="col">Member</th>
+          <th scope="col">Seat</th>
+          <th scope="col">Last seen</th>
+          <th scope="col">Voice</th>
+          <th scope="col">Account</th>
+        </tr>
+      </thead>
+      <tbody>
+        {members.map((m, index) => (
+          <tr key={m.id}>
+            <td className="admin-sno" data-label="#">
+              {index + 1}
+            </td>
+            <th scope="row">
+              <span className={`admin-dot ${m.online ? 'admin-dot-up' : 'admin-dot-idle'}`} />
               {m.name}
               {m.inGameName ? <span className="admin-ign"> · {m.inGameName}</span> : null}
-            </strong>
-            <span>
-              {m.email}
-              {m.emailVerified ? '' : ' (unverified)'}
-              {m.phone ? ` · ${m.phone}` : ''}
-              {m.inGameUid ? ` · UID ${m.inGameUid}` : ''}
-            </span>
-          </span>
-          <span className="admin-row-meta">
-            {seatLabel(m)}
-            <br />
-            joined {formatDate(m.joinedAt)} · seen {formatRelative(m.lastSeenAt)}
-          </span>
-          <button
-            type="button"
-            className={`admin-voice-btn${m.canDirectVoice ? ' on' : ''}`}
-            disabled={voiceBusyId === m.id}
-            onClick={() => onToggleVoice(m.id, !m.canDirectVoice)}
-            title={
-              m.canDirectVoice
-                ? 'Revoke 1-on-1 voice for this person'
-                : 'Grant 1-on-1 voice to this person'
-            }
-          >
-            {voiceBusyId === m.id
-              ? '…'
-              : m.canDirectVoice
-                ? 'Voice on'
-                : 'Voice off'}
-          </button>
-          <button
-            type="button"
-            className={`admin-voice-btn${m.blockedAt ? ' on' : ''}`}
-            onClick={() => onModerate(m, m.blockedAt ? 'unblock' : 'block')}
-            title={
-              m.blockedAt
-                ? `Blocked ${formatDate(m.blockedAt)}${m.blockedReason ? ` — ${m.blockedReason}` : ''}`
-                : 'Block this account'
-            }
-          >
-            {m.blockedAt ? 'Blocked' : 'Block'}
-          </button>
-          <button
-            type="button"
-            className="admin-danger-btn admin-row-btn"
-            onClick={() => onModerate(m, 'delete')}
-            title="Delete this account permanently"
-          >
-            Delete
-          </button>
-        </div>
-      ))}
-    </div>
+              <span className="muted">
+                {m.email}
+                {m.emailVerified ? '' : ' (unverified)'}
+                {m.phone ? ` · ${m.phone}` : ''}
+                {m.inGameUid ? ` · UID ${m.inGameUid}` : ''}
+              </span>
+            </th>
+            <td data-label="Seat">
+              {seatLabel(m)}
+              <span className="muted">Joined {formatDate(m.joinedAt)}</span>
+            </td>
+            <td data-label="Last seen">{formatRelative(m.lastSeenAt)}</td>
+            <td data-label="Voice">
+              <button
+                type="button"
+                className={`admin-voice-btn${m.canDirectVoice ? ' on' : ''}`}
+                disabled={voiceBusyId === m.id}
+                onClick={() => onToggleVoice(m.id, !m.canDirectVoice)}
+                title={
+                  m.canDirectVoice
+                    ? 'Revoke 1-on-1 voice for this person'
+                    : 'Grant 1-on-1 voice to this person'
+                }
+              >
+                {voiceBusyId === m.id
+                  ? '…'
+                  : m.canDirectVoice
+                    ? 'Voice on'
+                    : 'Voice off'}
+              </button>
+            </td>
+            <td data-label="Account">
+              <div className="admin-actions">
+                <button
+                  type="button"
+                  className={`admin-voice-btn${m.blockedAt ? ' on' : ''}`}
+                  onClick={() => onModerate(m, m.blockedAt ? 'unblock' : 'block')}
+                  title={
+                    m.blockedAt
+                      ? `Blocked ${formatDate(m.blockedAt)}${m.blockedReason ? ` — ${m.blockedReason}` : ''}`
+                      : 'Block this account'
+                  }
+                >
+                  {m.blockedAt ? 'Blocked' : 'Block'}
+                </button>
+                <button
+                  type="button"
+                  className="admin-danger-btn admin-row-btn"
+                  onClick={() => onModerate(m, 'delete')}
+                  title="Delete this account permanently"
+                >
+                  Delete
+                </button>
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </AdminDataTable>
   );
 }
 
@@ -870,6 +1095,10 @@ function MemberList({
 
 function OrgCreatesTab({
   requests,
+  total,
+  skip,
+  loading,
+  onSkip,
   busyId,
   onApprove,
   onReject,
@@ -877,104 +1106,133 @@ function OrgCreatesTab({
   onBan,
 }: {
   requests: AdminOrgCreationRequest[] | null;
+  total: number;
+  skip: number;
+  loading: boolean;
+  onSkip: (skip: number) => void;
   busyId: string | null;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
   onRejectBan: (id: string) => void;
   onBan: (row: AdminOrgCreationRequest) => void;
 }) {
-  if (!requests) {
-    return (
-      <section className="admin-section">
-        <p className="muted">Loading org creation requests…</p>
-      </section>
-    );
-  }
-
-  if (requests.length === 0) {
-    return (
-      <section className="admin-section">
-        <h2>Pending org creates</h2>
-        <p className="muted">No requests waiting for approval.</p>
-      </section>
-    );
-  }
+  const rows = requests ?? [];
+  const captionId = useId();
 
   return (
     <section className="admin-section">
-      <h2>Pending org creates</h2>
+      <h2>Pending org creates{total ? ` (${total})` : ''}</h2>
       <p className="muted admin-note">
-        Approve creates the org. Reject / Ban / Reject &amp; ban are separate
+        Approve creates the org. Reject, ban, and reject &amp; ban are separate
         actions.
       </p>
-      <div className="admin-table-wrap">
-        <table className="admin-table">
+      <p className="sr-only" role="status">
+        {loading ? 'Loading org requests' : ''}
+      </p>
+      <div
+        className="admin-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-labelledby={captionId}
+      >
+        <table className="admin-table" aria-busy={loading || undefined}>
+          <caption id={captionId} className="sr-only">
+            Pending org creation requests
+          </caption>
           <thead>
             <tr>
-              <th>Org name</th>
-              <th>Requester</th>
-              <th>Game</th>
-              <th>Requested</th>
-              <th />
+              <th scope="col">#</th>
+              <th scope="col">Org name</th>
+              <th scope="col">Requester</th>
+              <th scope="col">Game</th>
+              <th scope="col">Requested</th>
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {requests.map((row) => (
+            {rows.map((row, index) => (
               <tr key={row.id}>
-                <td>
-                  <strong>{row.name}</strong>
+                <td className="admin-sno" data-label="#">
+                  {skip + index + 1}
+                </td>
+                <th scope="row">
+                  {row.name}
                   {row.freeFireGuildId ? (
-                    <div className="muted">FF ID {row.freeFireGuildId}</div>
+                    <span className="muted">FF ID {row.freeFireGuildId}</span>
+                  ) : null}
+                </th>
+                <td data-label="Requester">
+                  {row.user?.name ?? 'Unknown'}
+                  <span className="muted">{row.user?.email}</span>
+                  {row.user?.blockedAt ? (
+                    <span className="muted">Banned</span>
                   ) : null}
                 </td>
-                <td>
-                  {row.user.name}
-                  <div className="muted">{row.user.email}</div>
-                  {row.user.blockedAt ? (
-                    <div className="muted">Banned</div>
-                  ) : null}
+                <td data-label="Game">{row.game}</td>
+                <td data-label="Requested">
+                  {new Date(row.createdAt).toLocaleString()}
                 </td>
-                <td>{row.game}</td>
-                <td>{new Date(row.createdAt).toLocaleString()}</td>
-                <td className="admin-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busyId === row.id}
-                    onClick={() => onApprove(row.id)}
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busyId === row.id}
-                    onClick={() => onReject(row.id)}
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busyId === row.id || !!row.user.blockedAt}
-                    onClick={() => onBan(row)}
-                  >
-                    Ban
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busyId === row.id}
-                    onClick={() => onRejectBan(row.id)}
-                  >
-                    Reject &amp; ban
-                  </button>
+                <td data-label="Actions">
+                  <div className="admin-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busyId === row.id}
+                      onClick={() => onApprove(row.id)}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busyId === row.id}
+                      onClick={() => onReject(row.id)}
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busyId === row.id || !!row.user?.blockedAt}
+                      onClick={() => onBan(row)}
+                    >
+                      Ban
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busyId === row.id}
+                      onClick={() => onRejectBan(row.id)}
+                    >
+                      Reject &amp; ban
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
+            {requests && rows.length === 0 ? (
+              <tr>
+                <td className="admin-empty" colSpan={6}>
+                  No requests waiting for approval.
+                </td>
+              </tr>
+            ) : null}
+            {!requests ? (
+              <tr>
+                <td className="admin-empty" colSpan={6}>
+                  Loading org requests…
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </div>
+      <AdminPager
+        skip={skip}
+        total={total}
+        onSkip={onSkip}
+        label="Org request pages"
+      />
     </section>
   );
 }
@@ -1007,13 +1265,20 @@ function VoiceAccessTab({
             setEmail('');
           }}
         >
+          <label htmlFor="direct-voice-email">Email</label>
           <input
+            id="direct-voice-email"
             className="admin-search"
             type="email"
-            placeholder="Email of the owner or member to grant…"
+            name="email"
+            placeholder="Email of the owner or member to grant"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            aria-label="Email to grant 1-on-1 voice to"
+            autoComplete="email"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="done"
           />
           <button type="submit" disabled={!email.trim() || busyId !== null}>
             Grant
@@ -1048,29 +1313,42 @@ function VoiceAccessTab({
                     : `${group.users.length} people can call each other`}
               </span>
             </div>
-            <div className="list">
-              {group.users.map((u) => (
-                <div key={u.id} className="list-row" style={{ cursor: 'default' }}>
-                  <span className="admin-cell">
-                    <strong>
+            <AdminDataTable caption={`${group.label} voice access`}>
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.users.map((u, index) => (
+                  <tr key={u.id}>
+                    <td className="admin-sno" data-label="#">
+                      {index + 1}
+                    </td>
+                    <th scope="row">
                       {u.name}
                       {u.inGameName ? (
                         <span className="admin-ign"> · {u.inGameName}</span>
                       ) : null}
-                    </strong>
-                    <span>{u.email}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="admin-voice-btn on"
-                    disabled={busyId === u.id}
-                    onClick={() => onRevoke(u.id)}
-                  >
-                    {busyId === u.id ? '…' : 'Revoke'}
-                  </button>
-                </div>
-              ))}
-            </div>
+                    </th>
+                    <td data-label="Email">{u.email}</td>
+                    <td data-label="Access">
+                      <button
+                        type="button"
+                        className="admin-voice-btn on"
+                        disabled={busyId === u.id}
+                        onClick={() => onRevoke(u.id)}
+                      >
+                        {busyId === u.id ? '…' : 'Revoke'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </AdminDataTable>
           </div>
         ))}
       </section>
@@ -1187,6 +1465,69 @@ function ServiceRow({ check }: { check: adminApi.AdminServiceCheck }) {
 }
 
 /* ---------------- Bits ---------------- */
+
+function AdminPager({
+  skip,
+  total,
+  onSkip,
+  label,
+}: {
+  skip: number;
+  total: number;
+  onSkip: (skip: number) => void;
+  label: string;
+}) {
+  if (total <= PAGE_SIZE) return null;
+  const pageEnd = Math.min(skip + PAGE_SIZE, total);
+  return (
+    <nav className="admin-pager" aria-label={label}>
+      <button
+        type="button"
+        disabled={skip === 0}
+        onClick={() => onSkip(Math.max(0, skip - PAGE_SIZE))}
+      >
+        Previous
+      </button>
+      <span className="muted">
+        {skip + 1}–{pageEnd} of {total}
+      </span>
+      <button
+        type="button"
+        disabled={pageEnd >= total}
+        onClick={() => onSkip(skip + PAGE_SIZE)}
+      >
+        Next
+      </button>
+    </nav>
+  );
+}
+
+function AdminDataTable({
+  caption,
+  busy,
+  children,
+}: {
+  caption: string;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  const captionId = useId();
+  return (
+    <div
+      className="admin-table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-labelledby={captionId}
+    >
+      <table className="admin-table" aria-busy={busy || undefined}>
+        <caption id={captionId} className="sr-only">
+          {caption}
+        </caption>
+        {children}
+      </table>
+    </div>
+  );
+}
 
 function Stat({
   label,

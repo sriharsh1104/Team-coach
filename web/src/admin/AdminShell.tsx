@@ -7,10 +7,10 @@ import { RouteTransition } from '../ui/RouteTransition';
 import { SesLoader } from '../ui/SesLoader';
 
 const ORG_NAV = [
-  { to: '/organization/voice', label: 'Voice access' },
   { to: '/organization/dashboard', label: 'Dashboard' },
   { to: '/organization/requests', label: 'Org requests' },
   { to: '/organization/guilds', label: 'Guilds' },
+  { to: '/organization/voice', label: 'Voice access' },
   { to: '/organization/health', label: 'Health' },
 ] as const;
 
