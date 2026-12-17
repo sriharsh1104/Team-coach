@@ -26,6 +26,7 @@ import { installInviteLinkListener } from './src/invite/inviteLinks';
 import { startNetworkWatch } from './src/net/networkStatus';
 import { OfflineBanner } from './src/ui/OfflineBanner';
 import { hydrateQueryCache } from './src/api/queryCache';
+import { startChatPushCapture } from './src/notifications/ChatNotificationBridge';
 import { startStepSyncOnAppActive } from './src/tracker/syncSteps';
 
 // Catch roster/guild invite links from the very start (even while signed out).
@@ -35,6 +36,9 @@ installInviteLinkListener();
 startNetworkWatch();
 // Paint inbox / org / media from disk before the first network round-trip.
 void hydrateQueryCache();
+// Capture chat notification taps before auth/home mount so the hub can open
+// the thread as soon as the signed-in shell appears.
+startChatPushCapture();
 
 /** Runs hooks that need AuthContext — must be rendered inside AuthProvider. */
 function AuthenticatedEffects() {

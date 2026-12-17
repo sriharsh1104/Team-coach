@@ -29,7 +29,12 @@ export function callAudioTypeOptions(): AndroidAudioTypeOptions {
   // isLiveStreaming() kept so callers/tests can still branch; both paths
   // intentionally share media on Android.
   void isLiveStreaming();
-  return AndroidAudioTypePresets.media;
+  // Media mode (MODE_NORMAL) skips AudioSwitch routing unless this is on —
+  // without it, Speaker / Bluetooth taps resolve but the OS never switches.
+  return {
+    ...AndroidAudioTypePresets.media,
+    forceHandleAudioRouting: true,
+  };
 }
 
 /**

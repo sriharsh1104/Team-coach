@@ -19,20 +19,27 @@ describe('voiceAudioProfile', () => {
   });
 
   it('uses media (not communication) so OEM dialer UI does not steal Join', () => {
-    expect(callAudioTypeOptions()).toEqual(AndroidAudioTypePresets.media);
-    expect(callAudioTypeOptions().audioStreamType).toBe('music');
-    expect(callAudioTypeOptions().audioMode).toBe('normal');
+    const opts = callAudioTypeOptions();
+    expect(opts.audioStreamType).toBe('music');
+    expect(opts.audioMode).toBe('normal');
+    expect(opts.forceHandleAudioRouting).toBe(true);
   });
 
   it('stays on media even while Go Live is capturing', () => {
     mockedIsLiveStreaming.mockReturnValue(true);
-    expect(callAudioTypeOptions()).toEqual(AndroidAudioTypePresets.media);
+    expect(callAudioTypeOptions().audioMode).toBe(
+      AndroidAudioTypePresets.media.audioMode,
+    );
+    expect(callAudioTypeOptions().forceHandleAudioRouting).toBe(true);
   });
 
   it('ships the same preferredOutputList for hosted and self-hosted Join', () => {
     expect(androidVoiceAudioConfig()).toEqual({
       preferredOutputList: ['speaker', 'bluetooth', 'headset', 'earpiece'],
-      audioTypeOptions: AndroidAudioTypePresets.media,
+      audioTypeOptions: {
+        ...AndroidAudioTypePresets.media,
+        forceHandleAudioRouting: true,
+      },
     });
   });
 });

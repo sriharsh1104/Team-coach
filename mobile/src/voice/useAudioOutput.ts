@@ -8,6 +8,7 @@ import {
   preferredCallDefault,
   resolveActiveOutput,
   sortAudioOutputs,
+  toNativeAudioOutputId,
 } from './audioOutputs';
 
 /**
@@ -66,7 +67,9 @@ export function useAudioOutput(enabled: boolean): AudioOutputState {
         appliedDefaultRef.current = true;
         if (preferred) {
           setManual(preferred);
-          AudioSession.selectAudioOutput(preferred).catch((err) => {
+          AudioSession.selectAudioOutput(
+            toNativeAudioOutputId(preferred, Platform.OS),
+          ).catch((err) => {
             console.warn('selectAudioOutput (default) failed:', err);
             setManual(null);
           });
@@ -102,15 +105,25 @@ export function useAudioOutput(enabled: boolean): AudioOutputState {
     };
   }, [enabled, refresh]);
 
-  const select = useCallback((id: AudioOutputId) => {
-    // Optimistic: the button should flip under the finger, not after the
-    // native round-trip. A failure falls back on the next poll.
-    setManual(id);
-    AudioSession.selectAudioOutput(id).catch((err) => {
-      console.warn('selectAudioOutput failed:', err);
-      setManual((prev) => (prev === id ? null : prev));
-    });
-  }, []);
+  const select = useCallback(
+    (id: AudioOutputId) => {
+      // Optimistic: the button should flip under the finger, not after the
+      // native round-trip. A failure falls back on the next poll.
+      setManual(id);
+      const nativeId = toNativeAudioOutputId(id, Platform.OS);
+      AudioSession.selectAudioOutput(nativeId)
+        .then(() => {
+          // Android may resolve without switching — re-read routes so the
+          // icon stays honest if the OS ignored the request.
+          void refresh();
+        })
+        .catch((err) => {
+          console.warn('selectAudioOutput failed:', err);
+          setManual((prev) => (prev === id ? null : prev));
+        });
+    },
+    [refresh],
+  );
 
   const openSystemPicker = useCallback(() => {
     AudioSession.showAudioRoutePicker().catch((err) => {

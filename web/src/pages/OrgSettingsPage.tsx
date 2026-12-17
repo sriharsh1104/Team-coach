@@ -210,8 +210,8 @@ export function OrgSettingsPage() {
           <form onSubmit={onSaveFf} className="card org-settings-card">
             <h2>Free Fire Guild ID</h2>
             <p className="muted">
-              In-game guild number teammates can search in Free Fire. Shown with
-              a copy button on the Guild page.
+              In-game guild number teammates can search in Free Fire. Shown
+              beside Org Code with a copy button in the app header.
             </p>
             <div className="field">
               <label htmlFor="ff-guild">Guild ID</label>

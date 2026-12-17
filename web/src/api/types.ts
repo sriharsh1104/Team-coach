@@ -218,6 +218,8 @@ export interface ChatMessage {
   deletedAt?: string | null;
   deleted?: boolean;
   poll?: ChatPoll | null;
+  /** Client-generated send id so retries reuse the same server row. */
+  clientId?: string;
 }
 
 export interface ChatChannel {

@@ -129,6 +129,34 @@ describe('AuthContext', () => {
     );
   });
 
+  it('restores the signed-in shell from the last session snapshot when /auth/me is unreachable', async () => {
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'still-good-token');
+    mockedAuthApi.me.mockResolvedValue({
+      ...fakeUser,
+      org: { id: 'org-1', name: 'Alpha Squad', role: 'PLAYER', isOwner: false },
+      guild: null,
+    });
+
+    const first = renderAuth();
+    await waitFor(() => expect(first.result.current.user).toEqual(fakeUser));
+    first.unmount();
+
+    mockedAuthApi.me.mockRejectedValue(new Error('Network Error'));
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.user).toEqual(fakeUser);
+    expect(result.current.org).toEqual({
+      id: 'org-1',
+      name: 'Alpha Squad',
+      role: 'PLAYER',
+      isOwner: false,
+    });
+    expect(await SecureStore.getItemAsync(TOKEN_STORAGE_KEY)).toBe(
+      'still-good-token',
+    );
+  });
+
   it('signup persists the token and populates user/org from the response', async () => {
     mockedAuthApi.signup.mockResolvedValue({
       accessToken: 'new-token',

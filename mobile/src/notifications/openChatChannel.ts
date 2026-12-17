@@ -37,6 +37,11 @@ export function clearPendingOpenChat() {
   pending = null;
 }
 
+/** First-paint helper so ChatHub can open the thread before subscribe fires. */
+export function peekPendingOpenChat(): OpenChatRequest | null {
+  return pending;
+}
+
 export function subscribeOpenChat(listener: Listener): () => void {
   listeners.add(listener);
   if (pending) {

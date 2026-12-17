@@ -110,11 +110,13 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
             accessibilityLabel="Copy Org Code"
           />
           {info.freeFireGuildId ? (
-            <HeaderCopyChip
-              label={`· UID ${info.freeFireGuildId}`}
-              value={info.freeFireGuildId}
-              accessibilityLabel="Copy Guild UID"
-            />
+            <View style={styles.uidChip}>
+              <HeaderCopyChip
+                label={`· UID ${info.freeFireGuildId}`}
+                value={info.freeFireGuildId}
+                accessibilityLabel="Copy Guild UID"
+              />
+            </View>
           ) : null}
         </View>
       ) : guild?.name ? (
@@ -148,10 +150,12 @@ const styles = StyleSheet.create({
     marginTop: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     minWidth: 0,
     gap: 6,
   },
+  /** Keep Guild UID visible beside Org Code — don't let the code chip squeeze it away. */
+  uidChip: { flexShrink: 0 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

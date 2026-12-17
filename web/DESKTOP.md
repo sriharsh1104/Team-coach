@@ -129,9 +129,9 @@ Bina iske desktop app se API calls CORS pe fail hongi (dev mein `*` hai to theek
   Screen + system audio `ffmpeg` → RTMPS. Multi-select YouTube / Twitch / Kick
   ek saath (ffmpeg tee muxer, max 3). Local MP4 record + Stream+Record controls
   (OBS-style panel). Virtual Camera / Studio Mode UI placeholders only — not
-  wired yet. Linux `.deb` pulls `ffmpeg` as a package dependency; Windows pe
-  alag install: `winget install --id Gyan.FFmpeg -e` (app common paths /
-  WinGet Links bhi dhoondhta hai). Linux capture: X11/`x11grab` + Pulse
+  wired yet. **`ffmpeg` installer ke saath bundle hota hai**
+  (`src-tauri/binaries/` via `npm run desktop:ffmpeg` + Tauri `externalBin`) —
+  user ko winget/apt nahi chahiye. Linux capture: X11/`x11grab` + Pulse
   (Wayland: XWayland). Face-cam / BRB Android-only.
 - External links (Discord, Instagram, APK) `target="_blank"` se system browser mein khulte hain (`tauri-plugin-opener`).
 - Icons `public/sacred-logo-transparent.png` se bane hain. Logo badle to: `npm run desktop:icons`.
@@ -143,11 +143,13 @@ Bina iske desktop app se API calls CORS pe fail hongi (dev mein `*` hai to theek
 web/
   src-tauri/
     Cargo.toml            Rust crate (tauri + opener plugin)
-    tauri.conf.json       window size, bundle targets, dev/build commands
+    tauri.conf.json       window size, bundle targets, externalBin ffmpeg
+    binaries/             ffmpeg sidecar (downloaded, gitignored)
     build.rs, src/main.rs, src/lib.rs
     capabilities/default.json   permissions for the main window
     icons/                generated from the Sacred logo
   src/lib/platform.ts     isDesktopApp() — true inside Tauri
+  scripts/fetch-ffmpeg-sidecar.mjs   download ffmpeg for the installer
   scripts/install-tauri-linux-deps.sh
   vite.config.ts          Tauri-aware (strictPort, build target per OS)
 .github/workflows/desktop-build.yml   Linux + Windows installers in CI

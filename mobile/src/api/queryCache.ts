@@ -18,7 +18,9 @@ const DISK_FILE = 'team-coach.query-cache.json';
 const MAX_DISK_ENTRIES = 48;
 /** Cap durable chat threads so disk stays light; older pages re-fetch on scroll. */
 export const MAX_CACHED_CHAT_MESSAGES = 200;
-let hydrateStarted = false;
+let hydratePromise: Promise<void> | null = null;
+/** Bumped on cacheClearAll so an in-flight disk read cannot restore the previous account. */
+let hydrateEpoch = 0;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 function shouldPersist(key: string): boolean {
@@ -85,19 +87,22 @@ function schedulePersist() {
 }
 
 /**
- * Pull durable cache into memory once on boot. Safe to call multiple times.
- * Screens that mount before this finishes still fall through to network.
+ * Pull durable cache into memory once on boot. Safe to call multiple times:
+ * later callers wait on the same in-flight disk read instead of racing past
+ * an empty RAM map and flashing a blank chat.
  */
 export function hydrateQueryCache(): Promise<void> {
-  if (hydrateStarted) return Promise.resolve();
-  hydrateStarted = true;
-  return diskRead().then((disk) => {
+  if (hydratePromise) return hydratePromise;
+  const epoch = hydrateEpoch;
+  hydratePromise = diskRead().then((disk) => {
+    if (epoch !== hydrateEpoch) return;
     for (const [key, entry] of Object.entries(disk)) {
       if (!entry || typeof entry.at !== 'number') continue;
       if (store.has(key)) continue; // live write wins
       store.set(key, entry);
     }
   });
+  return hydratePromise;
 }
 
 /** In-memory response cache keyed like a URL (`stats:board:BR`). */
@@ -131,12 +136,15 @@ export function cacheInvalidate(prefix?: string) {
  * switch so the next email never paints the previous user's chats/org.
  */
 export async function cacheClearAll(): Promise<void> {
+  hydrateEpoch += 1;
   store.clear();
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
   await diskWrite({});
+  // Disk is empty for this account; skip a second read of a stale in-flight payload.
+  hydratePromise = Promise.resolve();
 }
 
 /**
@@ -156,6 +164,7 @@ export async function revalidate<T>(
   apply: (value: T, source: 'cache' | 'network') => void,
   opts?: { force?: boolean },
 ): Promise<void> {
+  await hydrateQueryCache();
   let served: string | undefined;
   if (!opts?.force) {
     const cached = cacheGet<T>(key);

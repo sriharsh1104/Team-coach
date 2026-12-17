@@ -1,5 +1,4 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -31,6 +30,18 @@ import {
 } from '../../live/streamKeys';
 import { isDesktopApp } from '../../lib/platform';
 import { SesLoader } from '../../ui/SesLoader';
+
+const RELEASES_LATEST =
+  'https://github.com/sriharsh1104/Team-coach/releases/latest/download';
+const LINUX_URL =
+  import.meta.env.VITE_DESKTOP_LINUX_URL?.trim() ||
+  `${RELEASES_LATEST}/sacred-esports-linux-x64.deb`;
+const WINDOWS_URL =
+  import.meta.env.VITE_DESKTOP_WINDOWS_URL?.trim() ||
+  `${RELEASES_LATEST}/sacred-esports-windows-x64-setup.exe`;
+const APK_URL =
+  import.meta.env.VITE_APK_URL?.trim() ||
+  'https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk';
 
 function formatElapsed(sec: number) {
   const h = Math.floor(sec / 3600);
@@ -305,7 +316,35 @@ export function GoLivePage() {
   };
 
   if (!isDesktopApp()) {
-    return <Navigate to="/app" replace />;
+    return (
+      <div className="page go-live-page">
+        <header className="go-live-header">
+          <h1>Go Live</h1>
+          <p className="go-live-status-line" role="status">
+            Streaming runs in the Sacred Esports desktop app or Android app —
+            the browser build cannot start a stream.
+          </p>
+        </header>
+        <div className="go-live-browser-only" role="status">
+          <p>
+            Install the desktop app to get <strong>Start Streaming</strong>{' '}
+            (screen + system audio → YouTube / Twitch / Kick), or use the
+            Android APK for mobile Go Live.
+          </p>
+          <div className="go-live-download-row">
+            <a className="btn btn-primary" href={WINDOWS_URL} rel="noreferrer">
+              Download for Windows
+            </a>
+            <a className="btn btn-primary" href={LINUX_URL} rel="noreferrer">
+              Download for Linux
+            </a>
+            <a className="btn" href={APK_URL} rel="noreferrer">
+              Download Android APK
+            </a>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   async function recheckFfmpeg() {
@@ -324,12 +363,8 @@ export function GoLivePage() {
 
   if (loading) return <SesLoader label="Loading Go Live" />;
 
-  const isWindows =
-    typeof navigator !== 'undefined' &&
-    /Win/i.test(navigator.platform || navigator.userAgent);
-  const installHint = isWindows
-    ? 'PowerShell: winget install --id Gyan.FFmpeg -e   then restart Sacred Esports.'
-    : 'Terminal: sudo apt install ffmpeg   then restart Sacred Esports. Prefer an X11 session (or XWayland) for screen capture.';
+  const installHint =
+    'This desktop build is missing its bundled ffmpeg. Reinstall Sacred Esports from the latest release — ffmpeg ships inside the app (no winget/apt). On Linux, prefer an X11 session (or XWayland) for screen capture.';
 
   const streamDisabled =
     busy || !ffmpegOk || !canUseDesktopLive() || capturing;
@@ -445,44 +480,66 @@ export function GoLivePage() {
                 ))}
               </div>
 
-              <form className="profile-form-grid go-live-form" onSubmit={onSave}>
-                <label>
-                  Preset name
+              <form
+                className="profile-form-grid go-live-form"
+                onSubmit={onSave}
+                aria-labelledby="go-live-settings"
+              >
+                <div className="field">
+                  <label htmlFor="live-preset-name">Preset name</label>
                   <input
+                    id="live-preset-name"
+                    name="presetName"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     disabled={capturing}
+                    autoComplete="off"
+                    enterKeyHint="next"
                   />
-                </label>
-                <label>
-                  {meta.urlHint}
+                </div>
+                <div className="field">
+                  <label htmlFor="live-rtmp-url">{meta.urlHint}</label>
                   <input
+                    id="live-rtmp-url"
+                    name="rtmpUrl"
                     value={rtmpUrl}
                     onChange={(e) => setRtmpUrl(e.target.value)}
                     placeholder={meta.defaultUrl}
                     disabled={capturing}
                     autoComplete="off"
+                    spellCheck={false}
+                    enterKeyHint="next"
                   />
-                </label>
-                <label>
-                  {meta.keyHint}
+                </div>
+                <div className="field">
+                  <label htmlFor="live-stream-key">{meta.keyHint}</label>
                   <input
+                    id="live-stream-key"
+                    name="streamKey"
                     value={streamKey}
                     onChange={(e) => setStreamKey(e.target.value)}
                     type="password"
                     disabled={capturing}
                     autoComplete="off"
+                    spellCheck={false}
+                    enterKeyHint="next"
                   />
-                </label>
-                <label>
-                  Stream title (local note)
+                </div>
+                <div className="field">
+                  <label htmlFor="live-stream-title">
+                    Stream title (local note)
+                  </label>
                   <input
+                    id="live-stream-title"
+                    name="streamTitle"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     disabled={capturing}
+                    autoComplete="off"
+                    enterKeyHint="done"
                   />
-                </label>
-                <fieldset className="go-live-quality" disabled={capturing}>
+                </div>
+                <fieldset className="go-live-quality field" disabled={capturing}>
                   <legend>Quality</legend>
                   {(
                     [
@@ -490,9 +547,10 @@ export function GoLivePage() {
                       ['1080', '1080p'],
                       ['1440', '2K'],
                     ] as const
-                  ).map(([id, label]) => (
-                    <label key={id}>
+                  ).map(([id, qLabel]) => (
+                    <label key={id} htmlFor={`live-quality-${id}`}>
                       <input
+                        id={`live-quality-${id}`}
                         type="radio"
                         name="live-quality"
                         value={id}
@@ -503,13 +561,15 @@ export function GoLivePage() {
                           setBitrate(loadLiveBitrate(id));
                         }}
                       />
-                      {label}
+                      {qLabel}
                     </label>
                   ))}
                 </fieldset>
-                <label className="go-live-bitrate" htmlFor="live-bitrate">
-                  Bitrate
-                  <output htmlFor="live-bitrate">{bitrate} kbps</output>
+                <div className="field go-live-bitrate">
+                  <label htmlFor="live-bitrate">
+                    Bitrate{' '}
+                    <output htmlFor="live-bitrate">{bitrate} kbps</output>
+                  </label>
                   <input
                     id="live-bitrate"
                     name="bitrate"
@@ -520,15 +580,18 @@ export function GoLivePage() {
                     value={bitrate}
                     disabled={capturing}
                     onChange={(e) => {
-                      const next = saveLiveBitrate(quality, Number(e.target.value));
+                      const next = saveLiveBitrate(
+                        quality,
+                        Number(e.target.value),
+                      );
                       setBitrate(next);
                     }}
                   />
-                  <span className="muted">
+                  <span className="muted" id="live-bitrate-hint">
                     {liveOutputSize(quality)} · fills the frame, no black bars.
                     Default {defaultLiveBitrate(quality)} kbps.
                   </span>
-                </label>
+                </div>
                 <div className="profile-actions">
                   <button
                     className="btn btn-ghost"
@@ -580,14 +643,29 @@ export function GoLivePage() {
                 {busy ? 'Stopping…' : 'Stop Streaming'}
               </button>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary go-live-control-btn"
-                disabled={streamDisabled}
-                onClick={() => void startCapture({ stream: true, record: false })}
-              >
-                {busy ? 'Starting…' : 'Start Streaming'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary go-live-control-btn"
+                  disabled={streamDisabled}
+                  title={
+                    !ffmpegOk
+                      ? 'Install ffmpeg, then Recheck ffmpeg above'
+                      : undefined
+                  }
+                  onClick={() =>
+                    void startCapture({ stream: true, record: false })
+                  }
+                >
+                  {busy ? 'Starting…' : 'Start Streaming'}
+                </button>
+                {!ffmpegOk ? (
+                  <p className="muted go-live-controls-hint" role="status">
+                    Start Streaming stays off until ffmpeg is installed — use
+                    Recheck ffmpeg after installing.
+                  </p>
+                ) : null}
+              </>
             )}
 
             {recording ? (

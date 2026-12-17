@@ -7,6 +7,7 @@ import {
   preferredCallDefault,
   resolveActiveOutput,
   sortAudioOutputs,
+  toNativeAudioOutputId,
   type AudioOutputId,
 } from '../audioOutputs';
 
@@ -47,8 +48,8 @@ describe('audio output routing', () => {
   });
 
   describe('preferredCallDefault', () => {
-    it('defaults to the phone earpiece when nothing is plugged in', () => {
-      expect(preferredCallDefault(['speaker', 'earpiece'])).toBe('earpiece');
+    it('defaults to speaker when nothing is plugged in (matches Join)', () => {
+      expect(preferredCallDefault(['speaker', 'earpiece'])).toBe('speaker');
     });
 
     it('keeps an external device when one is connected', () => {
@@ -107,6 +108,13 @@ describe('audio output routing', () => {
       'headset',
       'bluetooth',
     ]);
+  });
+
+  it('maps iOS speaker/earpiece to force_speaker/default for native select', () => {
+    expect(toNativeAudioOutputId('speaker', 'ios')).toBe('force_speaker');
+    expect(toNativeAudioOutputId('earpiece', 'ios')).toBe('default');
+    expect(toNativeAudioOutputId('bluetooth', 'ios')).toBe('bluetooth');
+    expect(toNativeAudioOutputId('speaker', 'android')).toBe('speaker');
   });
 
   it('labels and icons every route it can report', () => {

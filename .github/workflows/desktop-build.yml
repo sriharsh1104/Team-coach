@@ -87,6 +87,12 @@ jobs:
           VITE_GOOGLE_CLIENT_ID=${{ secrets.VITE_GOOGLE_CLIENT_ID }}
           EOF
 
+      # Static ffmpeg sidecar for Go Live (bundled into the installer — no
+      # winget/apt required on the user's machine).
+      - name: Fetch bundled ffmpeg
+        shell: bash
+        run: npm run desktop:ffmpeg
+
       - name: Build installers
         run: npm run desktop:build -- --bundles ${{ matrix.bundles }}
 
@@ -135,6 +141,8 @@ jobs:
             - Linux (Ubuntu/Debian): `sacred-esports-linux-x64.deb` — `sudo apt install ./sacred-esports-linux-x64.deb`
             - Linux (any distro): `sacred-esports-linux-x64.AppImage` — `chmod +x` then run
             - Windows 10/11: `sacred-esports-windows-x64-setup.exe`
+
+            Go Live includes a bundled `ffmpeg` — no separate install needed.
           files: release-assets/*
           fail_on_unmatched_files: true
           make_latest: true

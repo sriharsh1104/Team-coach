@@ -1,4 +1,5 @@
 import { cacheClearAll } from '../api/queryCache';
+import { clearSessionSnapshot } from './sessionSnapshot';
 import { clearLinkPreviewCache } from '../api/chat';
 import { clearPendingOpenChat } from '../notifications/openChatChannel';
 import { clearPendingOpenVoice } from '../notifications/openVoiceChannel';
@@ -13,6 +14,7 @@ import { clearOrgHeaderCache } from '../ui/orgHeaderCache';
  */
 export async function clearAccountScopedLocalData(): Promise<void> {
   await cacheClearAll();
+  await clearSessionSnapshot();
   clearOrgHeaderCache();
   clearPendingOpenChat();
   clearPendingOpenVoice();

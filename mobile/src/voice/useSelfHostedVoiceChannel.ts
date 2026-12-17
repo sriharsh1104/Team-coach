@@ -1253,7 +1253,9 @@ export function useSelfHostedVoiceChannel(
           android: androidVoiceAudioConfig(),
         });
         await AudioSession.startAudioSession();
-        await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+        await AudioSession.selectAudioOutput(
+          Platform.OS === 'ios' ? 'force_speaker' : 'speaker',
+        ).catch(() => undefined);
       } catch (err) {
         console.warn('AudioSession setup failed, retrying once:', err);
         try {
@@ -1261,7 +1263,9 @@ export function useSelfHostedVoiceChannel(
             android: androidVoiceAudioConfig(),
           });
           await AudioSession.startAudioSession();
-          await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+          await AudioSession.selectAudioOutput(
+            Platform.OS === 'ios' ? 'force_speaker' : 'speaker',
+          ).catch(() => undefined);
         } catch (retryErr) {
           console.warn('AudioSession setup failed again (continuing):', retryErr);
           emitToast("Audio didn't start — try leaving and rejoining voice if you can't hear others");

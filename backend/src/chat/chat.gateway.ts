@@ -63,9 +63,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     channelKey: string,
     message: Record<string, unknown>,
   ) {
-    this.server
-      .to(this.roomFor(orgId, channelKey))
-      .emit('message:new', message);
+    const rooms = this.messageRooms(orgId, channelKey);
+    this.server.to(rooms).emit('message:new', message);
     this.server.to(this.roomFor(orgId, channelKey)).emit('chat:unread', {
       channelKey,
     });
@@ -466,6 +465,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
           mediaUrl: body.mediaUrl,
           mediaType: body.mediaType,
           replyToId: body.replyToId,
+          clientId,
         },
       ));
     } catch (err) {
@@ -484,12 +484,16 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       typing: false,
     });
 
-    // Ensure sender is in the room, then broadcast.
+    // Ensure sender is in the room, then broadcast. DMs also go to both
+    // personal rooms so an unopened DM still warms the recipient's cache.
     await client.join(this.roomFor(orgId, channelKey));
-    this.server.to(this.roomFor(orgId, channelKey)).emit('message:new', {
-      ...message,
-      ...(clientId ? { clientId } : {}),
-    });
+    this.server.to(this.messageRooms(orgId, channelKey, data.userId)).emit(
+      'message:new',
+      {
+        ...message,
+        ...(clientId ? { clientId } : {}),
+      },
+    );
 
     // Also nudge the channel's own room so inbox unread badges refresh for
     // group chats (team, guild/clan, organization); DMs additionally need
@@ -616,7 +620,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         if (!r.ok || !r.orgId || !r.message) continue;
         await client.join(this.roomFor(r.orgId, r.channelKey));
         this.server
-          .to(this.roomFor(r.orgId, r.channelKey))
+          .to(this.messageRooms(r.orgId, r.channelKey, data.userId))
           .emit('message:new', r.message);
         if (!r.channelKey.startsWith('dm:')) {
           this.server
@@ -652,6 +656,25 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   private roomFor(orgId: string, channelKey: string) {
     return `org:${orgId}:ch:${channelKey}`;
+  }
+
+  /**
+   * Channel room plus, for DMs, both participants' personal rooms. Recipients
+   * who have not opened the thread are not in the DM room yet; the personal
+   * room is what lets the shared app socket receive message:new and warm cache.
+   */
+  private messageRooms(orgId: string, channelKey: string, senderId?: string) {
+    const rooms = [this.roomFor(orgId, channelKey)];
+    if (!channelKey.startsWith('dm:')) return rooms;
+    const parts = channelKey.split(':');
+    if (parts.length === 3) {
+      rooms.push(this.userRoom(parts[1]), this.userRoom(parts[2]));
+    } else if (senderId) {
+      const peerId = this.chatService.parseDmPeer(channelKey, senderId);
+      rooms.push(this.userRoom(senderId));
+      if (peerId) rooms.push(this.userRoom(peerId));
+    }
+    return [...new Set(rooms)];
   }
 
   private userRoom(userId: string) {

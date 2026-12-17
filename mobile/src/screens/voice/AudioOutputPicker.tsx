@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../ui/AppIcon';
 import { haptic } from '../../ui/haptics';
@@ -12,6 +20,9 @@ import {
 } from '../../voice/audioOutputs';
 import { useAudioOutput } from '../../voice/useAudioOutput';
 
+const BT_BLUE = '#60a5fa';
+const ACTIVE_GREEN = '#22c55e';
+
 /**
  * Single in-call audio button (not three separate route icons).
  *
@@ -19,6 +30,8 @@ import { useAudioOutput } from '../../voice/useAudioOutput';
  * - Tap flips earpiece ↔ speaker when those are the only options.
  * - When bluetooth / wired headphones are connected, tap opens a sheet so
  *   the user can pick among Phone / Speaker / Headphones / Bluetooth.
+ * - Bluetooth stays visually highlighted while connected/active so the
+ *   video-call path is obvious (BT often auto-routes on join).
  */
 export function AudioOutputPicker({
   enabled,
@@ -26,7 +39,7 @@ export function AudioOutputPicker({
 }: {
   /** Only true while an AudioSession is running (i.e. in a call). */
   enabled: boolean;
-  style?: object;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { outputs, active, select, openSystemPicker } = useAudioOutput(enabled);
   const [open, setOpen] = useState(false);
@@ -39,6 +52,9 @@ export function AudioOutputPicker({
     outputs.some(isExternalOutput) ||
     outputs.length > 2 ||
     !!openSystemPicker;
+
+  const bluetoothConnected = outputs.includes('bluetooth');
+  const bluetoothActive = active === 'bluetooth';
 
   const onPress = () => {
     haptic('light');
@@ -56,10 +72,20 @@ export function AudioOutputPicker({
     setOpen(false);
   };
 
+  const toolbarIconColor = bluetoothActive
+    ? BT_BLUE
+    : active === 'headset'
+      ? ACTIVE_GREEN
+      : '#fff';
+
   return (
     <>
       <Pressable
-        style={style}
+        style={[
+          style,
+          bluetoothActive && styles.toolbarBluetooth,
+          bluetoothConnected && !bluetoothActive && styles.toolbarBluetoothHint,
+        ]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={
@@ -68,7 +94,11 @@ export function AudioOutputPicker({
             : 'Audio output'
         }
       >
-        <AppIcon name={audioOutputIcon(active)} size={22} color="#fff" />
+        <AppIcon
+          name={audioOutputIcon(active)}
+          size={22}
+          color={toolbarIconColor}
+        />
       </Pressable>
 
       <Modal
@@ -91,10 +121,16 @@ export function AudioOutputPicker({
 
             {outputs.map((id) => {
               const isActive = id === active;
+              const isBt = id === 'bluetooth';
               return (
                 <Pressable
                   key={id}
-                  style={[styles.row, isActive && styles.rowActive]}
+                  style={[
+                    styles.row,
+                    isActive && styles.rowActive,
+                    isBt && styles.rowBluetooth,
+                    isBt && isActive && styles.rowBluetoothActive,
+                  ]}
                   onPress={() => choose(id)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
@@ -102,15 +138,30 @@ export function AudioOutputPicker({
                   <AppIcon
                     name={audioOutputIcon(id)}
                     size={20}
-                    color={isActive ? '#22c55e' : 'rgba(255,255,255,0.8)'}
+                    color={
+                      isBt
+                        ? BT_BLUE
+                        : isActive
+                          ? ACTIVE_GREEN
+                          : 'rgba(255,255,255,0.8)'
+                    }
                   />
                   <Text
-                    style={[styles.rowText, isActive && styles.rowTextActive]}
+                    style={[
+                      styles.rowText,
+                      isActive && styles.rowTextActive,
+                      isBt && styles.rowTextBluetooth,
+                    ]}
                   >
                     {audioOutputLabel(id)}
+                    {isBt ? ' · Connected' : ''}
                   </Text>
                   {isActive ? (
-                    <AppIcon name="checkmark" size={18} color="#22c55e" />
+                    <AppIcon
+                      name="checkmark"
+                      size={18}
+                      color={isBt ? BT_BLUE : ACTIVE_GREEN}
+                    />
                   ) : null}
                 </Pressable>
               );
@@ -118,19 +169,17 @@ export function AudioOutputPicker({
 
             {openSystemPicker ? (
               <Pressable
-                style={styles.row}
+                style={[styles.row, styles.rowBluetooth]}
                 onPress={() => {
                   setOpen(false);
                   openSystemPicker();
                 }}
                 accessibilityRole="button"
               >
-                <AppIcon
-                  name="bluetooth"
-                  size={20}
-                  color="rgba(255,255,255,0.8)"
-                />
-                <Text style={styles.rowText}>Other Devices…</Text>
+                <AppIcon name="bluetooth" size={20} color={BT_BLUE} />
+                <Text style={[styles.rowText, styles.rowTextBluetooth]}>
+                  Other Devices…
+                </Text>
               </Pressable>
             ) : null}
           </Pressable>
@@ -170,6 +219,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginLeft: 4,
   },
+  toolbarBluetooth: {
+    backgroundColor: 'rgba(96,165,250,0.28)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(96,165,250,0.85)',
+  },
+  toolbarBluetoothHint: {
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.45)',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -181,6 +239,15 @@ const styles = StyleSheet.create({
   rowActive: {
     backgroundColor: 'rgba(34,197,94,0.12)',
   },
+  rowBluetooth: {
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.35)',
+    backgroundColor: 'rgba(96,165,250,0.08)',
+  },
+  rowBluetoothActive: {
+    backgroundColor: 'rgba(96,165,250,0.2)',
+    borderColor: 'rgba(96,165,250,0.75)',
+  },
   rowText: {
     flex: 1,
     color: '#fff',
@@ -188,6 +255,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   rowTextActive: {
-    color: '#22c55e',
+    color: ACTIVE_GREEN,
+  },
+  rowTextBluetooth: {
+    color: BT_BLUE,
   },
 });

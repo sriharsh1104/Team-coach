@@ -186,7 +186,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     minWidth: 0,
     gap: 6,
   },

@@ -654,6 +654,8 @@ model ChatMessage {
   // it came from (WhatsApp doesn't show that either, and it would leak
   // whether the forwarder has access to the source channel).
   forwarded  Boolean       @default(false)
+  // Sender-generated id so retries / ack timeouts reuse the same row.
+  clientId   String?       @db.VarChar(80)
 
   org       Org            @relation(fields: [orgId], references: [id], onDelete: Cascade)
   sender    User           @relation(fields: [senderId], references: [id], onDelete: Cascade)
@@ -662,7 +664,9 @@ model ChatMessage {
   reactions ChatReaction[]
   poll      ChatPoll?
 
+  @@unique([senderId, clientId])
   @@index([orgId, channelKey, createdAt])
+  @@index([orgId, channelKey, createdAt, id])
   @@index([replyToId])
 }
 

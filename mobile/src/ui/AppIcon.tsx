@@ -12,6 +12,7 @@ export type AppIconName =
   | 'checkmark'
   | 'checkmark-circle'
   | 'chevron-back'
+  | 'chevron-down'
   | 'close'
   | 'cloud-upload-outline'
   | 'copy-outline'
@@ -101,6 +102,11 @@ const ICONS: Record<AppIconName, Renderer> = {
   'chevron-back': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Path d="M15 18L9 12l6-6" stroke={c} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  ),
+  'chevron-down': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 9l6 6 6-6" stroke={c} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
   'close': (c, s) => (

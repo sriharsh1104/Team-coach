@@ -32,6 +32,13 @@ jest.mock('../../api/chat', () => ({
   sendChatMessage: jest.fn().mockResolvedValue(undefined),
   setChannelMuted: jest.fn().mockResolvedValue(undefined),
   getUnreadSummary: jest.fn().mockResolvedValue({ totalUnread: 0 }),
+  getChatHistory: jest.fn().mockResolvedValue([]),
+  getChatChannels: jest.fn().mockResolvedValue({ channels: [] }),
+  CHAT_HISTORY_PAGE_SIZE: 50,
+}));
+
+jest.mock('../../chat/prefetchChatHistories', () => ({
+  prefetchChannelHistory: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../backgroundChatDelivery', () => ({

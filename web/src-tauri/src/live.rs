@@ -39,9 +39,30 @@ pub struct LiveStatus {
     pub record_path: Option<String>,
 }
 
-/// Prefer PATH, then common install locations (WinGet Links, /usr/bin, …).
+/// Prefer the ffmpeg sidecar shipped next to the Sacred Esports binary
+/// (`bundle.externalBin`), then PATH / common system installs as fallback.
 fn resolve_ffmpeg() -> Option<String> {
-    let mut candidates: Vec<String> = vec!["ffmpeg".into()];
+    let mut candidates: Vec<String> = Vec::new();
+
+    // Tauri copies externalBin next to the app executable (and into
+    // target/{debug,release}/ during `tauri dev` / `tauri build`).
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            #[cfg(target_os = "windows")]
+            {
+                candidates.push(dir.join("ffmpeg.exe").display().to_string());
+                candidates.push(dir.join("ffmpeg").display().to_string());
+            }
+            #[cfg(target_os = "linux")]
+            {
+                candidates.push(dir.join("ffmpeg").display().to_string());
+                // Some Linux layouts nest helpers under the same prefix.
+                candidates.push(dir.join("bin").join("ffmpeg").display().to_string());
+            }
+        }
+    }
+
+    candidates.push("ffmpeg".into());
 
     #[cfg(target_os = "windows")]
     {
@@ -84,13 +105,9 @@ fn resolve_ffmpeg() -> Option<String> {
 }
 
 fn ffmpeg_install_hint() -> &'static str {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        "ffmpeg not found. In PowerShell: winget install --id Gyan.FFmpeg -e  then restart Sacred Esports."
-    }
-    #[cfg(target_os = "linux")]
-    {
-        "ffmpeg not found. Install with: sudo apt install ffmpeg  then restart Sacred Esports. (Wayland: XWayland or use X11 session for screen grab.)"
+        "Bundled ffmpeg missing from this install. Reinstall Sacred Esports from the latest desktop release (ffmpeg ships inside the app)."
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {

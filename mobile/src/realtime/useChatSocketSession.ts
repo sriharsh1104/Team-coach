@@ -5,9 +5,11 @@ import { getToken } from '../storage/tokenStorage';
 import {
   connectChatSocket,
   disconnectChatSocket,
+  subscribeChatInbox,
   subscribeChatMessages,
 } from '../api/chat';
 import {
+  prefetchChannelHistory,
   prefetchChatHistories,
   warmChatCacheFromLiveMessage,
 } from '../chat/prefetchChatHistories';
@@ -22,10 +24,11 @@ import {
  * come from Expo push banners only.
  */
 export function useChatSocketSession() {
-  const { user, org } = useAuth();
-  const ready = !!user && !!org;
+  const { user, org, guild } = useAuth();
+  // Guild-only seats have no roster org — they still chat (guild/org/DMs).
+  const ready = !!user && !!(org || guild);
   const userId = user?.id ?? null;
-  const orgId = org?.id ?? null;
+  const orgId = org?.id ?? guild?.id ?? null;
 
   useEffect(() => {
     if (!ready) {
@@ -48,6 +51,15 @@ export function useChatSocketSession() {
     if (!ready) return;
     return subscribeChatMessages((message) => {
       warmChatCacheFromLiveMessage(message);
+    });
+  }, [ready]);
+
+  // Unread nudges (including unopened DMs) should warm that thread immediately.
+  useEffect(() => {
+    if (!ready) return;
+    return subscribeChatInbox((channelKey) => {
+      if (!channelKey) return;
+      void prefetchChannelHistory(channelKey).catch(() => undefined);
     });
   }, [ready]);
 

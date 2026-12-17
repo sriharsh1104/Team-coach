@@ -1,3 +1,5 @@
+import { clearWebChatHistory } from '../chat/historyCache';
+
 type CacheEntry<T> = { value: T; at: number };
 
 const store = new Map<string, CacheEntry<unknown>>();
@@ -71,4 +73,5 @@ export function cacheFetch<T>(
 export function cacheClear() {
   store.clear();
   inflight.clear();
+  clearWebChatHistory();
 }

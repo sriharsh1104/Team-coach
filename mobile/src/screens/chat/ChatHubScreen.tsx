@@ -17,6 +17,7 @@ import {
   CacheKeys,
   cacheInvalidate,
   hasFreshEnough,
+  hydrateQueryCache,
   revalidate,
 } from '../../api/queryCache';
 import {
@@ -30,7 +31,6 @@ import { getToken } from '../../storage/tokenStorage';
 import { useTheme } from '../../theme/ThemeContext';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { SkeletonList } from '../../ui/Skeleton';
-import { FadeIn } from '../../ui/FadeIn';
 import { ListSearchField } from '../../ui/ListSearchField';
 import {
   matchesPersonQuery,
@@ -46,7 +46,11 @@ import {
   isGuildChannelKey,
   isTeamChannelKey,
 } from '../../api/channelKeys';
-import { subscribeOpenChat } from '../../notifications/openChatChannel';
+import {
+  peekPendingOpenChat,
+  subscribeOpenChat,
+} from '../../notifications/openChatChannel';
+import { prefetchChannelHistory } from '../../chat/prefetchChatHistories';
 import { setPrivateReplyDraft } from '../../chat/privateReplyDraft';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
@@ -74,7 +78,34 @@ type ActiveChat = {
   peerUserId: string | null;
   muted: boolean;
   avatarUrl: string | null;
+  unreadCount: number;
 };
+
+function activeFromOpenRequest(req: {
+  channelKey: string;
+  title?: string;
+  senderId?: string;
+}): ActiveChat {
+  const isDm = req.channelKey.startsWith('dm:');
+  return {
+    channelKey: req.channelKey,
+    title:
+      req.title ||
+      (req.channelKey === ORGANIZATION_CHANNEL
+        ? 'Organization Chat'
+        : isGuildChannelKey(req.channelKey)
+          ? 'Guild Chat'
+          : isTeamChannelKey(req.channelKey)
+            ? 'Team Chat'
+            : 'Chat'),
+    type: isDm ? 'DM' : 'ORG',
+    memberCount: null,
+    peerUserId: req.senderId ?? null,
+    muted: false,
+    avatarUrl: null,
+    unreadCount: 0,
+  };
+}
 
 type PersonRow = { key: string; kind: 'dm'; channel: ChatChannel };
 
@@ -118,7 +149,10 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [creatorUserIds, setCreatorUserIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [active, setActive] = useState<ActiveChat | null>(null);
+  const [active, setActive] = useState<ActiveChat | null>(() => {
+    const pending = peekPendingOpenChat();
+    return pending ? activeFromOpenRequest(pending) : null;
+  });
   const [overlayStack, setOverlayStack] = useState<ChatOverlay[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -177,10 +211,22 @@ export function ChatHubScreen({ onLoadError }: Props) {
   useEffect(() => {
     // Returning to the inbox from a conversation shouldn't blank it out —
     // a cached list paints first and the refetch swaps in behind it.
-    setIsLoadingInbox(!hasFreshEnough(CacheKeys.chatInbox()));
-    load()
-      .catch((err) => onLoadError?.(err))
-      .finally(() => setIsLoadingInbox(false));
+    let cancelled = false;
+    void (async () => {
+      await hydrateQueryCache();
+      if (cancelled) return;
+      setIsLoadingInbox(!hasFreshEnough(CacheKeys.chatInbox()));
+      try {
+        await load();
+      } catch (err) {
+        onLoadError?.(err);
+      } finally {
+        if (!cancelled) setIsLoadingInbox(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [load, onLoadError]);
 
   // Live unread badges / previews: refetch the inbox when the shared chat
@@ -431,6 +477,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
     muted?: boolean;
     peerAvatarUrl?: string | null;
     avatarUrl?: string | null;
+    unreadCount?: number;
   }) => {
     if (channel.type === 'DM') {
       setStartedDmKeys((prev) => {
@@ -450,6 +497,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
       peerUserId: channel.peerUserId ?? null,
       muted: !!channel.muted,
       avatarUrl: channel.peerAvatarUrl ?? channel.avatarUrl ?? null,
+      unreadCount: channel.unreadCount ?? 0,
     });
   }, []);
 
@@ -498,6 +546,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
   // (that was the lag between tap and the thread appearing).
   useEffect(() => {
     return subscribeOpenChat((req) => {
+      void prefetchChannelHistory(req.channelKey).catch(() => undefined);
       const apply = (channelRows: ChatChannel[], mateRows: ChatTeammate[]) => {
         const existing = channelRows.find((c) => c.channelKey === req.channelKey);
         if (existing) {
@@ -903,11 +952,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
           : 'Direct message · Tap for profile';
 
     return (
-      <FadeIn
-        animKey={active.channelKey}
-        duration={120}
-        style={styles.flex}
-      >
+      <View style={styles.flex}>
         <ChatFlowHeader
           title={active.title}
           subtitle={subtitle}
@@ -1007,6 +1052,8 @@ export function ChatHubScreen({ onLoadError }: Props) {
           searchActive={searchOpen}
           onCloseSearch={() => setSearchOpen(false)}
           starredOnly={starredOnly}
+          memberCount={active.memberCount}
+          initialUnreadCount={active.unreadCount}
           onPeerPresenceChange={(p: UserPresence | null) =>
             setPeerOnline(!!p?.online)
           }
@@ -1056,7 +1103,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
             );
           }}
         />
-      </FadeIn>
+      </View>
     );
   }
 

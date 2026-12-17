@@ -51,6 +51,7 @@ import com.pedro.library.multiple.MultiStream
 import com.pedro.library.multiple.MultiType
 import com.pedro.library.util.streamclient.GenericStreamClient
 import com.pedro.library.util.streamclient.RtmpStreamClient
+import com.pedro.library.util.streamclient.StreamBaseClient
 import com.pedro.library.view.GlStreamInterface
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -86,12 +87,30 @@ class LiveStreamService : Service() {
   /** Parallel display names for [endpoints] (YouTube / Kick / …). */
   private var endpointLabels: List<String> = emptyList()
   private var liveEndpoints: List<LiveEndpoint> = emptyList()
+  /** Destinations that have ever reported [ConnectChecker.onConnectionSuccess]. */
   private val successCount = AtomicInteger(0)
+  /** Terminal failures after retries (or fatal auth) — used before any success. */
   private val failCount = AtomicInteger(0)
+  /** Currently connected destinations (success minus later death). */
+  private val aliveCount = AtomicInteger(0)
+  private var destAlive: BooleanArray = BooleanArray(0)
   private var totalTargets = 1
   private var controlsBubble: LiveControlsBubble? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onDestroy() {
+    // Service kill under memory pressure must clear the JS LIVE timer —
+    // otherwise the chip keeps ticking with nothing on YouTube/Kick.
+    try {
+      if (LiveBridge.live.get() || LiveBridge.starting.get()) {
+        stopLive("Service destroyed")
+      }
+    } catch (err: Exception) {
+      Log.w(TAG, "onDestroy stopLive", err)
+    }
+    super.onDestroy()
+  }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
@@ -520,8 +539,9 @@ class LiveStreamService : Service() {
       }
 
       override fun onConnectionSuccess() {
+        markAlive(index)
         val first = successCount.getAndIncrement() == 0
-        Log.i(TAG, "connected[$index] ${labelAt(index)} (first=$first)")
+        Log.i(TAG, "connected[$index] ${labelAt(index)} (first=$first alive=${aliveCount.get()})")
         // YouTube needs an early IDR or Studio sits on “Starting…” with no preview.
         bumpKeyframes()
         if (first) {
@@ -533,38 +553,133 @@ class LiveStreamService : Service() {
       }
 
       override fun onConnectionFailed(reason: String) {
-        val fails = failCount.incrementAndGet()
-        val label = labelAt(index)
-        Log.e(TAG, "connection failed[$index] $label: $reason")
-        val nice = friendlyIngestError(reason)
-        // Keep going if at least one destination is up; only hard-fail when none connected.
-        if (successCount.get() == 0 && fails >= totalTargets) {
-          fail("$label: $nice")
-        } else if (successCount.get() > 0) {
-          LiveBridge.emitSoftError(
-            "$label failed ($nice). Other platforms keep streaming — check that key in Studio/dashboard.",
-          )
-          val manager = getSystemService(NotificationManager::class.java)
-          manager.notify(NOTIF_ID, buildNotification("LIVE", liveNotifText()))
-        }
+        handleConnectionFailed(index, reason)
       }
 
       override fun onDisconnect() {
-        if (!stopping.get() && successCount.get() <= 1 && totalTargets == 1) {
-          stopLive("Disconnected")
-        }
+        if (stopping.get()) return
+        // Multi-dest used to ignore disconnect entirely — LIVE timer kept
+        // running with zero platforms. Mark dead and stop when none remain.
+        handleDestinationLost(index, "Disconnected")
       }
 
       override fun onAuthError() {
-        onConnectionFailed("Stream key rejected by the platform")
+        // Auth/key errors are fatal — do not burn reTries.
+        handleConnectionFailed(index, "Stream key rejected by the platform", fatal = true)
       }
 
       override fun onAuthSuccess() {}
     }
   }
 
+  private fun streamClientFor(index: Int): StreamBaseClient? {
+    return when (val s = stream) {
+      is GenericStream -> s.getStreamClient()
+      is MultiStream -> {
+        val url = endpoints.getOrNull(index) ?: return null
+        val ep = liveEndpoints.find { it.url == url } ?: return null
+        try {
+          s.getStreamClient(ep.type, ep.typeIndex)
+        } catch (err: Exception) {
+          Log.w(TAG, "getStreamClient[$index]", err)
+          null
+        }
+      }
+      else -> null
+    }
+  }
+
+  private fun markAlive(index: Int) {
+    synchronized(this) {
+      if (index !in destAlive.indices) return
+      if (!destAlive[index]) {
+        destAlive[index] = true
+        aliveCount.incrementAndGet()
+      }
+    }
+  }
+
+  /** @return true if this index was previously alive. */
+  private fun markDead(index: Int): Boolean {
+    synchronized(this) {
+      if (index !in destAlive.indices) return false
+      if (!destAlive[index]) return false
+      destAlive[index] = false
+      aliveCount.updateAndGet { maxOf(0, it - 1) }
+      return true
+    }
+  }
+
+  private fun isFatalIngestError(reason: String): Boolean {
+    val r = reason.lowercase()
+    return r.contains("auth") ||
+      r.contains("rejected") ||
+      r.contains("badname") ||
+      r.contains("forbidden") ||
+      r.contains("401") ||
+      r.contains("403") ||
+      r.contains("stream key")
+  }
+
+  private fun handleConnectionFailed(
+    index: Int,
+    reason: String,
+    fatal: Boolean = false,
+  ) {
+    if (stopping.get()) return
+    val label = labelAt(index)
+    Log.e(TAG, "connection failed[$index] $label: $reason (fatal=$fatal)")
+    val nice = friendlyIngestError(reason)
+    val hard = fatal || isFatalIngestError(reason)
+    if (!hard) {
+      val client = streamClientFor(index)
+      // RootEncoder setReTries alone is a no-op — the app must call reTry().
+      val retrying =
+        try {
+          client?.reTry(5_000L, reason) == true
+        } catch (err: Exception) {
+          Log.w(TAG, "reTry[$index] threw", err)
+          false
+        }
+      if (retrying) {
+        Log.w(TAG, "retrying[$index] $label in 5s: $reason")
+        return
+      }
+    }
+    handleDestinationLost(index, nice)
+  }
+
+  private fun handleDestinationLost(index: Int, reason: String) {
+    if (stopping.get()) return
+    val label = labelAt(index)
+    markDead(index)
+    val fails = failCount.incrementAndGet()
+    val alive = aliveCount.get()
+    Log.w(TAG, "destination lost[$index] $label alive=$alive fails=$fails/$totalTargets: $reason")
+
+    if (alive > 0) {
+      LiveBridge.emitSoftError(
+        "$label failed ($reason). Other platforms keep streaming — check that key in Studio/dashboard.",
+      )
+      val manager = getSystemService(NotificationManager::class.java)
+      manager.notify(NOTIF_ID, buildNotification("LIVE", liveNotifText()))
+      return
+    }
+
+    // Zero destinations left.
+    if (successCount.get() == 0) {
+      // Never got a successful connect — wait until every target has failed.
+      if (fails >= totalTargets) {
+        fail("$label: $reason")
+      }
+      return
+    }
+    // Had at least one live destination; all are gone — clear the JS timer.
+    stopLive("$label lost — nothing left streaming ($reason)")
+  }
+
   private fun liveNotifText(): String {
-    val ok = successCount.get().coerceAtLeast(0)
+    val ok = aliveCount.get().coerceAtLeast(0)
     val n = totalTargets.coerceAtLeast(1)
     val where =
       when {
@@ -627,11 +742,21 @@ class LiveStreamService : Service() {
     }
     bannerUri = intent.getStringExtra(EXTRA_BANNER)?.takeIf { it.isNotBlank() }
     applyQuality(intent.getStringExtra(EXTRA_QUALITY))
+    // Dual/triple RTMP upload doubles the wire bitrate — keep multi under
+    // ~2.5 Mbps so YouTube doesn't starve while Kick stays up.
+    if (urls.size > 1 && encodeBitrate > MULTI_DEST_MAX_BITRATE) {
+      encodeBitrate = MULTI_DEST_MAX_BITRATE
+      videoBitrateBeforePause.set(encodeBitrate)
+      Log.i(TAG, "multi-dest bitrate cap → ${encodeBitrate / 1000}kbps")
+    }
     brbFilter = null
     liveEndpoints = emptyList()
     totalTargets = urls.size
+    destAlive = BooleanArray(totalTargets)
     successCount.set(0)
     failCount.set(0)
+    aliveCount.set(0)
+    stopping.set(false)
 
     val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     val proj = try {
@@ -725,19 +850,50 @@ class LiveStreamService : Service() {
   /**
    * forceIncrementalTs helps YouTube; Kick/IVS often closes with
    * "EOF while 1 bytes expected" if it is forced on every RTMP destination.
+   * Larger write chunks + send cache harden YouTube under mobile congestion.
    */
   private fun configureRtmpClient(client: Any?, endpointUrl: String) {
+    if (client == null) return
     val youtube =
       endpointUrl.contains("youtube", ignoreCase = true) ||
         endpointUrl.contains("rtmp.youtube", ignoreCase = true)
     when (client) {
       is GenericStreamClient -> {
         client.setReTries(15)
-        if (youtube) client.forceIncrementalTs(true)
+        if (youtube) {
+          client.forceIncrementalTs(true)
+          client.setWriteChunkSize(4096)
+          try {
+            client.resizeCache(300)
+          } catch (err: Exception) {
+            Log.w(TAG, "resizeCache", err)
+          }
+          client.setCheckServerAlive(true)
+        }
       }
       is RtmpStreamClient -> {
         client.setReTries(15)
-        if (youtube) client.forceIncrementalTs(true)
+        if (youtube) {
+          client.forceIncrementalTs(true)
+          client.setWriteChunkSize(4096)
+          try {
+            client.resizeCache(300)
+          } catch (err: Exception) {
+            Log.w(TAG, "resizeCache", err)
+          }
+          client.setCheckServerAlive(true)
+        }
+      }
+      is StreamBaseClient -> {
+        client.setReTries(15)
+        if (youtube) {
+          try {
+            client.resizeCache(300)
+          } catch (err: Exception) {
+            Log.w(TAG, "resizeCache", err)
+          }
+          client.setCheckServerAlive(true)
+        }
       }
     }
   }
@@ -882,7 +1038,7 @@ class LiveStreamService : Service() {
           bumpKeyframes()
         } catch (err: Exception) {
           Log.e(TAG, "startStream ${ep.type}[${ep.typeIndex}] failed", err)
-          makeChecker(globalIndex).onConnectionFailed(err.message ?: "Could not connect")
+          handleConnectionFailed(globalIndex, err.message ?: "Could not connect")
         }
       }, order * 450L)
     }
@@ -932,6 +1088,8 @@ class LiveStreamService : Service() {
     endpoints = emptyList()
     endpointLabels = emptyList()
     liveEndpoints = emptyList()
+    destAlive = BooleanArray(0)
+    aliveCount.set(0)
     bannerUri = null
     brbFilter = null
     LiveBridge.deliverStopped()
@@ -975,6 +1133,8 @@ class LiveStreamService : Service() {
     endpoints = emptyList()
     endpointLabels = emptyList()
     liveEndpoints = emptyList()
+    destAlive = BooleanArray(0)
+    aliveCount.set(0)
     bannerUri = null
     brbFilter = null
     LiveBridge.deliverFailed(message)
@@ -1100,6 +1260,8 @@ class LiveStreamService : Service() {
     private const val DEFAULT_OUTPUT_HEIGHT_1080 = 1080
     /** ~5.5 Mbps @ 1080p30 — needs a strong upload. */
     private const val DEFAULT_VIDEO_BITRATE_1080 = 5_500_000
+    /** Cap when teeing to 2+ destinations (upload ≈ N × encode). */
+    private const val MULTI_DEST_MAX_BITRATE = 2_500_000
     private const val VIDEO_FPS = 30
     private const val KEYFRAME_INTERVAL_SEC = 2
     private const val AUDIO_SAMPLE_RATE = 44_100

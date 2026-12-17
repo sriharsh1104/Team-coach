@@ -9,6 +9,7 @@ import {
   MAX_CACHED_CHAT_MESSAGES,
   cacheGet,
   cacheSet,
+  hydrateQueryCache,
 } from '../api/queryCache';
 
 /** Cap background prefetch so boot stays light on data + battery. */
@@ -99,6 +100,51 @@ export function pickChannelsToPrefetch(
   return picked;
 }
 
+/** Patch the inbox tip so a push preview is visible before HTTP returns. */
+export function warmInboxPreviewFromPush(opts: {
+  channelKey: string;
+  preview?: string | null;
+  unreadCount?: number | null;
+}): void {
+  const channelKey = opts.channelKey.trim();
+  if (!channelKey) return;
+  const inbox = cacheGet<{
+    channels?: Array<{
+      channelKey: string;
+      lastPreview: string | null;
+      unreadCount: number;
+      lastMessageAt: string | null;
+    }>;
+  }>(CacheKeys.chatInbox());
+  if (!inbox?.channels?.length) return;
+  const preview = opts.preview?.trim() || null;
+  const next = {
+    ...inbox,
+    channels: inbox.channels.map((row) =>
+      row.channelKey === channelKey
+        ? {
+            ...row,
+            lastPreview: preview ?? row.lastPreview,
+            unreadCount:
+              opts.unreadCount != null
+                ? Math.max(row.unreadCount, opts.unreadCount)
+                : Math.max(row.unreadCount, 1),
+            lastMessageAt: new Date().toISOString(),
+          }
+        : row,
+    ),
+  };
+  cacheSet(CacheKeys.chatInbox(), next);
+}
+
+/** Pull the latest page (or delta) for one channel into the durable cache. */
+export async function prefetchChannelHistory(channelKey: string): Promise<void> {
+  const key = channelKey.trim();
+  if (!key) return;
+  await hydrateQueryCache();
+  await syncOneChannel(key);
+}
+
 async function syncOneChannel(channelKey: string): Promise<void> {
   const cacheKey = CacheKeys.chatHistory(channelKey, false);
   const cached = cacheGet<ChatMessage[]>(cacheKey) ?? [];
@@ -180,6 +226,7 @@ export function prefetchChatHistories(opts?: {
   inFlight = (async () => {
     lastRunAt = Date.now();
     try {
+      await hydrateQueryCache();
       const summary = await getChatChannels();
       cacheSet(CacheKeys.chatInbox(), summary);
       const keys = pickChannelsToPrefetch(summary.channels ?? []);

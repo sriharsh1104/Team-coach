@@ -1,5 +1,6 @@
 import {
   FormEvent,
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -30,8 +31,26 @@ import { ListSkeleton } from '../ui/ListSkeleton';
 import { AppDialog } from '../ui/AppDialog';
 import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../ui/GameBadge';
 import { visibleMessageBadges } from '../ui/nameBadges';
+import { useDateTimeFormat } from '../datetime/DateTimeFormatContext';
+import { chatDayLabel } from '../chat/chatThread';
+import {
+  loadWebChatHistory,
+  persistWebChatHistory,
+} from '../chat/historyCache';
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+function nextClientId() {
+  return `pending:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function newestDurableId(rows: ChatMessage[]): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const id = rows[i]?.id;
+    if (id && !id.startsWith('pending:')) return id;
+  }
+  return undefined;
+}
 
 function mergeTeammates(
   ...lists: Array<ChatTeammate[] | undefined | null>
@@ -350,6 +369,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   }, []);
 
   const { user, org, guild } = useAuth();
+  const { formatDate } = useDateTimeFormat();
   const canDirectVoice = !!user?.canDirectVoice;
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [inboxReady, setInboxReady] = useState(false);
@@ -386,6 +406,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [newDmQuery, setNewDmQuery] = useState('');
   const newDmSearchRef = useRef<HTMLInputElement | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -410,7 +431,12 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const socketRef = useRef<Socket | null>(null);
   // Per-page (not module-level) so one account's messages can never leak into
   // another session's chat after a logout/login.
-  const historyCacheRef = useRef(new Map<string, ChatMessage[]>());
+  const historyCacheRef = useRef(loadWebChatHistory());
+  const stickToBottomRef = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [newWhileAway, setNewWhileAway] = useState(0);
+  const openUnreadRef = useRef(0);
+  const unreadLandedRef = useRef(false);
   const onVotePoll = useCallback((optionId: string) => {
     void chatApi.voteChatPoll(optionId).then((res) => {
       setMessages((prev) =>
@@ -708,7 +734,16 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
     // Show what we already have for this channel straight away, then refresh.
     // (Avoids both a blank list and the previous channel's messages lingering.)
-    setMessages(historyCacheRef.current.get(activeKey) ?? []);
+    const cached = historyCacheRef.current.get(activeKey) ?? [];
+    setMessages(cached);
+    setHistoryLoading(cached.length === 0);
+    unreadLandedRef.current = false;
+    const opened = channels.find((c) => c.channelKey === activeKey);
+    openUnreadRef.current = opened?.unreadCount ?? 0;
+    const landOnUnread = openUnreadRef.current > 0;
+    stickToBottomRef.current = !landOnUnread;
+    setAwayFromLatest(landOnUnread);
+    setNewWhileAway(0);
 
     const markSeen = () => {
       socket?.emit('channel:join', { channelKey: activeKey });
@@ -722,8 +757,22 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       if (!historyLoaded) liveDuringFetch.push(message);
       setMessages((prev) => {
         if (prev.some((m) => m.id === message.id)) return prev;
+        if (message.clientId) {
+          const idx = prev.findIndex(
+            (m) => m.id === message.clientId || m.clientId === message.clientId,
+          );
+          if (idx >= 0) {
+            const next = prev.slice();
+            next[idx] = message;
+            historyCacheRef.current.set(activeKey, next);
+            persistWebChatHistory(historyCacheRef.current);
+            return next;
+          }
+        }
         const next = [...prev, message];
         historyCacheRef.current.set(activeKey, next);
+        persistWebChatHistory(historyCacheRef.current);
+        if (!stickToBottomRef.current) setNewWhileAway((n) => n + 1);
         return next;
       });
       void chatApi.markChatRead(activeKey).catch(() => undefined);
@@ -756,19 +805,41 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
     // History and mark-read run in parallel with the socket join; mark-read
     // is fire-and-forget so it never delays the messages appearing.
-    void chatApi
-      .getChatHistory(activeKey)
-      .catch(() => [] as ChatMessage[])
+    const afterId = newestDurableId(cached);
+    const historyRequest = afterId
+      ? chatApi.getChatHistory(activeKey, undefined, afterId).then((delta) => {
+          const extra = Array.isArray(delta) ? delta : [];
+          if (extra.length >= chatApi.CHAT_HISTORY_PAGE_SIZE) {
+            return chatApi.getChatHistory(activeKey);
+          }
+          const seen = new Set(cached.map((row) => row.id));
+          return [...cached, ...extra.filter((row) => !seen.has(row.id))];
+        })
+      : chatApi.getChatHistory(activeKey);
+    void historyRequest
+      .catch(() => cached)
       .then((history) => {
         if (cancelled) return;
         historyLoaded = true;
+        setHistoryLoading(false);
         const base = Array.isArray(history) ? history : [];
-        // Keep any live message that arrived while history was in flight.
+        const pending = messagesRef.current.filter((m) =>
+          m.id.startsWith('pending:'),
+        );
+        // Keep live rows and in-flight optimistic sends while history lands.
         const list = [
           ...base,
           ...liveDuringFetch.filter((m) => !base.some((h) => h.id === m.id)),
+          ...pending.filter(
+            (m) =>
+              !base.some((h) => h.clientId === m.clientId || h.id === m.id) &&
+              !liveDuringFetch.some(
+                (h) => h.clientId === m.clientId || h.id === m.id,
+              ),
+          ),
         ];
         historyCacheRef.current.set(activeKey, list);
+        persistWebChatHistory(historyCacheRef.current);
         setMessages(list);
       });
     void chatApi.markChatRead(activeKey).catch(() => undefined);
@@ -783,6 +854,13 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       }
     };
   }, [activeKey]);
+
+  useEffect(() => {
+    if (!activeKey) return;
+    if (openUnreadRef.current > 0) return;
+    const opened = channels.find((c) => c.channelKey === activeKey);
+    if (opened?.unreadCount) openUnreadRef.current = opened.unreadCount;
+  }, [activeKey, channels]);
 
   useEffect(() => {
     if (!searchOpen) {
@@ -825,10 +903,27 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
   useEffect(() => {
     if (searchQuery) return;
+    const unreadCount = openUnreadRef.current;
+    if (unreadCount > 0 && !unreadLandedRef.current && messages.length > 0) {
+      unreadLandedRef.current = true;
+      stickToBottomRef.current = false;
+      setAwayFromLatest(true);
+      const firstUnread =
+        messages[Math.max(0, messages.length - unreadCount)] ?? messages[0];
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`msg-${firstUnread.id}`)
+          ?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      });
+      return;
+    }
+    if (!stickToBottomRef.current) return;
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages?.length ?? 0, searchQuery]);
+  }, [messages?.length ?? 0, searchQuery, activeKey]);
 
   function openChannel(channelKey: string) {
+    const opened = channels.find((c) => c.channelKey === channelKey);
+    openUnreadRef.current = opened?.unreadCount ?? 0;
     setActiveKey(channelKey);
   }
 
@@ -891,7 +986,34 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     e.preventDefault();
     const text = draft.trim();
     if (!text || !socketRef.current || !activeKey || uploadPct != null) return;
-    socketRef.current.emit('message:send', { channelKey: activeKey, text });
+    const clientId = nextClientId();
+    const optimistic: ChatMessage = {
+      id: clientId,
+      clientId,
+      channelKey: activeKey,
+      senderId: user?.id ?? '',
+      senderName: user?.name ?? 'You',
+      senderRole: null,
+      senderIsOwner: false,
+      text,
+      mediaUrl: null,
+      mediaType: null,
+      createdAt: new Date().toISOString(),
+    };
+    setMessages((prev) => {
+      const next = prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic];
+      historyCacheRef.current.set(activeKey, next);
+      persistWebChatHistory(historyCacheRef.current);
+      return next;
+    });
+    stickToBottomRef.current = true;
+    setAwayFromLatest(false);
+    setNewWhileAway(0);
+    socketRef.current.emit('message:send', {
+      channelKey: activeKey,
+      text,
+      clientId,
+    });
     setDraft('');
     setCaret(0);
     setShowEmoji(false);
@@ -914,6 +1036,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         text: caption || undefined,
         mediaUrl: uploaded.mediaUrl,
         mediaType: uploaded.mediaType,
+        clientId: nextClientId(),
       });
       if (caption) {
         setDraft('');
@@ -1022,6 +1145,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
       return;
     }
     if (e.key === 'Enter' || e.key === 'Tab') {
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
       const pick = mentionSuggestions[mentionIndex];
       if (pick) {
         e.preventDefault();
@@ -1269,20 +1393,94 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   </div>
                 ) : null}
 
-                <div className="messages" ref={listRef}>
+                <div className="messages-wrap">
+                <div
+                  className="messages"
+                  ref={listRef}
+                  tabIndex={-1}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const away =
+                      el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+                    stickToBottomRef.current = !away;
+                    setAwayFromLatest(away);
+                    if (!away) setNewWhileAway(0);
+                  }}
+                >
                   <div className="chat-thread-watermark" aria-hidden="true">
                     <img src="/sacred-logo-512.png" alt="" />
                   </div>
-                  {messages.map((m) => (
-                    <MessageBubble
-                      key={m.id}
-                      m={m}
-                      mine={m.senderId === user?.id}
-                      highlighted={highlightId === m.id}
-                      knownIgns={knownIgns}
-                      onVotePoll={onVotePoll}
-                    />
-                  ))}
+                  {historyLoading && messages.length === 0 ? (
+                    <ListSkeleton rows={7} />
+                  ) : null}
+                  {messages.map((m, index) => {
+                    const prev = index > 0 ? messages[index - 1] : null;
+                    const day = chatDayLabel(m.createdAt, formatDate);
+                    const prevDay = prev
+                      ? chatDayLabel(prev.createdAt, formatDate)
+                      : '';
+                    const unreadCount = openUnreadRef.current;
+                    const firstUnread =
+                      unreadCount > 0
+                        ? messages[Math.max(0, messages.length - unreadCount)]
+                        : null;
+                    return (
+                      <Fragment key={m.id}>
+                        {day && day !== prevDay ? (
+                          <div className="chat-date-sep">
+                            <span>{day}</span>
+                          </div>
+                        ) : null}
+                        {firstUnread?.id === m.id ? (
+                          <div className="chat-unread-sep">
+                            <span>
+                              {unreadCount === 1
+                                ? '1 unread message'
+                                : `${unreadCount} unread messages`}
+                            </span>
+                          </div>
+                        ) : null}
+                        <MessageBubble
+                          m={m}
+                          mine={m.senderId === user?.id}
+                          highlighted={highlightId === m.id}
+                          knownIgns={knownIgns}
+                          onVotePoll={onVotePoll}
+                        />
+                      </Fragment>
+                    );
+                  })}
+                </div>
+                {awayFromLatest ? (
+                  <button
+                    type="button"
+                    className="chat-jump-latest"
+                    aria-label="Jump to latest messages"
+                    onClick={() => {
+                      stickToBottomRef.current = true;
+                      setAwayFromLatest(false);
+                      setNewWhileAway(0);
+                      listRef.current?.scrollTo({
+                        top: listRef.current.scrollHeight,
+                        behavior: 'auto',
+                      });
+                    }}
+                    onBlur={(e) => {
+                      if (!awayFromLatest) return;
+                      if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        return;
+                      }
+                      if (!e.relatedTarget) listRef.current?.focus();
+                    }}
+                  >
+                    <span aria-hidden="true">↓</span>
+                    {newWhileAway > 0 ? (
+                      <span className="chat-jump-latest-badge">
+                        {newWhileAway > 99 ? '99+' : newWhileAway}
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
                 </div>
 
                 {showAttach ? (

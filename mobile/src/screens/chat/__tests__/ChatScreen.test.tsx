@@ -14,6 +14,7 @@ import * as chatApi from '../../../api/chat';
 import * as voiceApi from '../../../api/voice';
 import { useAuth } from '../../../auth/AuthContext';
 import { TOKEN_STORAGE_KEY } from '../../../api/client';
+import { cacheClearAll } from '../../../api/queryCache';
 
 jest.mock('../../../api/chat');
 jest.mock('../../../api/voice');
@@ -100,6 +101,7 @@ async function connectAndSettle() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  void cacheClearAll();
   mockedUseAuth.mockReturnValue({
     user: { id: 'user-1', email: 'me@example.com', name: 'Me', avatarUrl: null },
   });
@@ -118,6 +120,7 @@ beforeEach(() => {
     guildMentionables: [],
     totalUnread: 0,
   });
+  mockedChatApi.listPinnedMessages = jest.fn().mockResolvedValue([]);
   mockedChatApi.markChatRead = jest.fn().mockResolvedValue({ unreadCount: 0 });
   mockedChatApi.getReadReceipts = jest.fn().mockResolvedValue([]);
   mockedChatApi.getDeliveryReceipts = jest.fn().mockResolvedValue([]);
@@ -1025,9 +1028,15 @@ describe('ChatScreen', () => {
       expect(mockedChatApi.getChatHistory).toHaveBeenLastCalledWith('org', 'm50');
       // Newest stays mounted; older rows may be virtualized off-screen.
       expect(screen.getByText('msg-99')).toBeTruthy();
-      const data = list.props.data as Array<{ text: string }>;
-      expect(data.some((m) => m.text === 'msg-0')).toBe(true);
-      expect(data).toHaveLength(53);
+      const data = list.props.data as Array<{
+        kind?: string;
+        message?: { text: string };
+        text?: string;
+      }>;
+      expect(
+        data.some((row) => row.message?.text === 'msg-0' || row.text === 'msg-0'),
+      ).toBe(true);
+      expect(data.filter((row) => row.kind === 'msg' || row.text).length).toBe(53);
     });
 
     it('does not request another page once a short page signals there is no more history', async () => {
@@ -1106,5 +1115,94 @@ describe('ChatScreen', () => {
       expect(onCloseSearch).toHaveBeenCalled();
       jest.useRealTimers();
     });
+  });
+
+  it('paints cached history before the network history request resolves', async () => {
+    const { cacheSet, CacheKeys } = require('../../../api/queryCache') as typeof import('../../../api/queryCache');
+    cacheSet(CacheKeys.chatHistory('org'), [
+      {
+        id: 'cached-1',
+        channelKey: 'org',
+        senderId: 'user-2',
+        senderName: 'Rhea',
+        senderRole: 'PLAYER',
+        senderIsOwner: false,
+        text: 'from cache',
+        mediaUrl: null,
+        mediaType: null,
+        createdAt: '2026-01-01T10:00:00.000Z',
+      },
+    ]);
+    let resolveHistory: (rows: unknown[]) => void = () => undefined;
+    mockedChatApi.getChatHistory.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveHistory = resolve as (rows: unknown[]) => void;
+        }),
+    );
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    const fakeSocket = createFakeSocket();
+    mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
+    render(
+      <RecordingProvider>
+        <ChatScreen />
+      </RecordingProvider>,
+    );
+    await waitFor(() => expect(screen.getByText('from cache')).toBeTruthy());
+    resolveHistory([]);
+  });
+
+  it('keeps a failed text send on screen so the user can tap to retry', async () => {
+    const fakeSocket = await connectAndSettle();
+    fakeSocket.trigger('connect');
+    fakeSocket.timeout = jest.fn(() => ({
+      emit: (
+        event: string,
+        payload: unknown,
+        ack?: (err: unknown, res?: unknown) => void,
+      ) => {
+        fakeSocket.emit(event, payload);
+        ack?.(null, { ok: false, error: 'nope' });
+      },
+    }));
+
+    fireEvent.changeText(screen.getByPlaceholderText('Message'), 'retry me');
+    await pressAndSettle('Send');
+
+    await waitFor(() => expect(screen.getByText('retry me')).toBeTruthy());
+    expect(screen.getByText('Not sent · tap to retry')).toBeTruthy();
+  });
+
+  it('loads pinned messages independently of the visible history page', async () => {
+    mockedChatApi.listPinnedMessages.mockResolvedValue([
+      {
+        id: 'pin-old',
+        channelKey: 'org',
+        senderId: 'user-2',
+        senderName: 'Rhea',
+        senderRole: 'PLAYER',
+        senderIsOwner: false,
+        text: 'old pinned note',
+        mediaUrl: null,
+        mediaType: null,
+        createdAt: '2025-01-01T10:00:00.000Z',
+        pinned: true,
+      },
+    ] as any);
+    mockedChatApi.getChatHistory.mockResolvedValue([
+      {
+        id: 'm-new',
+        channelKey: 'org',
+        senderId: 'user-2',
+        senderName: 'Rhea',
+        text: 'latest',
+        createdAt: '2026-01-01T10:00:00.000Z',
+      },
+    ] as any);
+    await connectAndSettle();
+    await waitFor(() =>
+      expect(screen.getByText('old pinned note')).toBeTruthy(),
+    );
+    expect(mockedChatApi.listPinnedMessages).toHaveBeenCalledWith('org');
   });
 });

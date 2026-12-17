@@ -772,7 +772,9 @@ export function useHostedVoiceChannel(
             android: androidVoiceAudioConfig(),
           });
           await AudioSession.startAudioSession();
-          await AudioSession.selectAudioOutput('speaker').catch(() => undefined);
+          await AudioSession.selectAudioOutput(
+            Platform.OS === 'ios' ? 'force_speaker' : 'speaker',
+          ).catch(() => undefined);
         } catch (err) {
           console.warn('AudioSession setup failed (continuing):', err);
         }

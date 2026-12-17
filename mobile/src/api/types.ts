@@ -157,6 +157,8 @@ export interface ChatMessage {
   poll?: ChatPoll | null;
   /** Echoed from message:send so the sender can swap out an optimistic row. */
   clientId?: string;
+  /** Local-only: optimistic send did not confirm. Tap retries. */
+  sendFailed?: boolean;
 }
 
 export interface LinkPreview {

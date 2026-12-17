@@ -37,9 +37,19 @@ export function getChatChannels() {
     .then((res) => res.data);
 }
 
-export function getChatHistory(channelKey = 'org', before?: string) {
+export function getChatHistory(
+  channelKey = 'org',
+  before?: string,
+  after?: string,
+) {
   return apiClient
-    .get<ChatMessage[]>('/chat/messages', { params: { channelKey, before } })
+    .get<ChatMessage[]>('/chat/messages', {
+      params: {
+        channelKey,
+        before,
+        ...(after ? { after } : {}),
+      },
+    })
     .then((res) => res.data);
 }
 

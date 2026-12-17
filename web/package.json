@@ -8,10 +8,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "desktop": "tauri dev",
-    "desktop:build": "tauri build",
-    "desktop:build:deb": "tauri build --bundles deb",
-    "desktop:build:appimage": "tauri build --bundles appimage",
+    "desktop:ffmpeg": "node scripts/fetch-ffmpeg-sidecar.mjs",
+    "desktop": "npm run desktop:ffmpeg && tauri dev",
+    "desktop:build": "npm run desktop:ffmpeg && tauri build",
+    "desktop:build:deb": "npm run desktop:ffmpeg && tauri build --bundles deb",
+    "desktop:build:appimage": "npm run desktop:ffmpeg && tauri build --bundles appimage",
     "desktop:icons": "tauri icon public/sacred-logo-transparent.png --output src-tauri/icons --fit contain"
   },
   "dependencies": {

@@ -428,6 +428,14 @@ function MessageBubbleInner({
                   }
                 />
               ) : null}
+              {message.sendFailed ? (
+                <Text
+                  style={styles.sendFailedLabel}
+                  accessibilityLabel="Not sent, tap to retry"
+                >
+                  Not sent · tap to retry
+                </Text>
+              ) : null}
               {message.editedAt ? (
                 <Text
                   style={[

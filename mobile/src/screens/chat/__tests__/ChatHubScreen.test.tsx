@@ -317,7 +317,9 @@ describe('ChatHubScreen', () => {
     await screen.findByLabelText('Back');
     fireEvent.press(screen.getByLabelText('Back'));
 
-    expect(mockedChatApi.getChatChannels).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(mockedChatApi.getChatChannels).toHaveBeenCalledTimes(2),
+    );
     await screen.findByText(/gg just now/);
   });
 

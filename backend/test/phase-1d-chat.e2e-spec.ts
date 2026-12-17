@@ -525,8 +525,10 @@ describe('Phase 1D — Chat (e2e)', () => {
         .set('Authorization', `Bearer ${coach.accessToken}`)
         .expect(200);
 
-      expect(res.body.channels).toHaveLength(1);
-      expect(res.body.channels[0]).toMatchObject({
+      expect(res.body.channels.map((c: { channelKey: string }) => c.channelKey)).toEqual(
+        expect.arrayContaining(['org', 'guild', 'organization']),
+      );
+      expect(res.body.channels.find((c: { channelKey: string }) => c.channelKey === 'org')).toMatchObject({
         channelKey: 'org',
         type: 'ORG',
       });
@@ -575,6 +577,21 @@ describe('Phase 1D — Chat (e2e)', () => {
       expect(dmEntry.unreadCount).toBe(1);
       expect(dmEntry.lastPreview).toBe('hey, got a sec?');
       expect(res.body.totalUnread).toBe(1);
+
+      // Recipient never joined the DM room — live payload still arrives on
+      // the personal room so the shared app socket can warm local cache.
+      const lurker = await connectSocket(baseUrl, player.accessToken);
+      openSockets.push(lurker);
+      const lurkerSaw = waitForEvent(lurker, 'message:new');
+      coachSocket.emit('message:send', {
+        channelKey: dmChannelKey,
+        text: 'still here even if you never opened the DM',
+      });
+      const live = await lurkerSaw;
+      expect(live).toMatchObject({
+        channelKey: dmChannelKey,
+        text: 'still here even if you never opened the DM',
+      });
     });
   });
 

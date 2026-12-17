@@ -5,6 +5,10 @@ import * as chatApi from '../api/chat';
 import { getActiveChatChannel } from './activeChatChannel';
 import { getToken } from '../storage/tokenStorage';
 import { registerBackgroundChatDeliveryTask } from './backgroundChatDelivery';
+import {
+  prefetchChannelHistory,
+  warmInboxPreviewFromPush,
+} from '../chat/prefetchChatHistories';
 
 const CHAT_REPLY_CATEGORY = 'chat_reply';
 const CHAT_REPLY_ACTION = 'REPLY';
@@ -216,10 +220,26 @@ function attachDeliveryListener(
     if (!isChatPush) return;
     const channelKey =
       typeof data?.channelKey === 'string' ? data.channelKey : 'org';
+    const content = notification.request.content;
+    warmInboxPreviewFromPush({
+      channelKey,
+      preview:
+        typeof content.body === 'string'
+          ? content.body
+          : typeof (data as { preview?: unknown })?.preview === 'string'
+            ? String((data as { preview?: string }).preview)
+            : null,
+      unreadCount:
+        typeof (data as { unreadCount?: unknown })?.unreadCount === 'number'
+          ? (data as { unreadCount: number }).unreadCount
+          : null,
+    });
     // Fire-and-forget — delivery tick is best-effort, never block anything.
     void chatApi
       .markChatDelivered(channelKey)
       .catch(() => undefined);
+    // Warm this thread so a subsequent tap paints the new message from cache.
+    void prefetchChannelHistory(channelKey).catch(() => undefined);
   });
 }
 

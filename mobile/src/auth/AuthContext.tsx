@@ -31,6 +31,10 @@ import {
 import { setLiveCredentialsOwner } from '../live/streamKeys';
 import { emitToast } from '../ui/toastBus';
 import { clearAccountScopedLocalData } from './clearAccountScopedLocalData';
+import {
+  loadSessionSnapshot,
+  saveSessionSnapshot,
+} from './sessionSnapshot';
 
 // Narrow check for "the server rejected this token" vs. any other failure
 // (network error, timeout, 5xx, 429) — only the former means the saved
@@ -122,6 +126,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Restores a saved session on app open. Pulled out of the effect so
   // retryBiometricUnlock can re-run the exact same sequence after a failed
   // or cancelled prompt, without duplicating the token/me() logic.
+  const persistSnapshot = useCallback(
+    (next: {
+      user: AuthUser;
+      org: OrgSummary | null;
+      guild: GuildSummary | null;
+      pendingOrgCreation: PendingOrgCreation | null;
+    }) => {
+      void saveSessionSnapshot(next);
+    },
+    [],
+  );
+
   const bootstrap = useCallback(async () => {
     try {
       const token = await getToken();
@@ -143,12 +159,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // than locking the user out permanently.
       }
 
+      // Paint the signed-in shell from the last good session immediately so a
+      // notification tap can open ChatHub without waiting on /auth/me.
+      const cached = await loadSessionSnapshot();
+      if (cached) {
+        setUser(toAuthUser(cached.user));
+        setOrgState(cached.org);
+        setGuildState(cached.guild);
+        setPendingOrgCreationState(cached.pendingOrgCreation);
+        setIsLoading(false);
+      }
+
       try {
         const me = await authApi.me();
-        setUser(toAuthUser(me));
+        const user = toAuthUser(me);
+        setUser(user);
         setOrgState(me.org);
         setGuildState(me.guild);
         setPendingOrgCreationState(me.pendingOrgCreation ?? null);
+        persistSnapshot({
+          user,
+          org: me.org,
+          guild: me.guild,
+          pendingOrgCreation: me.pendingOrgCreation ?? null,
+        });
         registerPushTokenWithBackend();
       } catch (err) {
         // Only a real "this token is no longer valid" response (401 — expired,
@@ -161,6 +195,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (isUnauthorized(err)) {
           await deleteToken();
           await clearAccountScopedLocalData();
+          setUser(null);
+          setOrgState(null);
+          setGuildState(null);
+          setPendingOrgCreationState(null);
         } else {
           console.warn('Auth bootstrap: /auth/me failed, keeping session:', err);
         }
@@ -170,7 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [persistSnapshot]);
 
   useEffect(() => {
     bootstrap();
@@ -200,17 +238,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await setToken(response.accessToken);
         // Through the same normaliser as the /auth/me paths so isPlatformAdmin
         // is always a real boolean, whichever way the session started.
-        setUser(toAuthUser(response.user));
+        const nextUser = toAuthUser(response.user);
+        setUser(nextUser);
         setOrgState(response.org);
         setGuildState(response.guild ?? null);
         // Login/signup payloads don't include pending create — clear stale local.
         setPendingOrgCreationState(null);
+        persistSnapshot({
+          user: nextUser,
+          org: response.org,
+          guild: response.guild ?? null,
+          pendingOrgCreation: null,
+        });
         registerPushTokenWithBackend();
       } finally {
         setIsLoading(false);
       }
     },
-    [user],
+    [user, persistSnapshot],
   );
 
   const signup = useCallback(
@@ -335,10 +380,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshOrg = useCallback(async () => {
     const me = await authApi.me();
+    const nextUser = toAuthUser(me);
+    setUser(nextUser);
     setOrgState(me.org);
     setGuildState(me.guild);
     setPendingOrgCreationState(me.pendingOrgCreation ?? null);
-  }, []);
+    persistSnapshot({
+      user: nextUser,
+      org: me.org,
+      guild: me.guild,
+      pendingOrgCreation: me.pendingOrgCreation ?? null,
+    });
+  }, [persistSnapshot]);
 
   // Re-fetches the user object itself — used after completing the forced
   // post-login profile gate, so `user.profileComplete` flips without
@@ -346,11 +399,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Security settings (password, 2FA) to refresh the displayed status.
   const refreshUser = useCallback(async () => {
     const me = await authApi.me();
-    setUser(toAuthUser(me));
+    const nextUser = toAuthUser(me);
+    setUser(nextUser);
     setOrgState(me.org);
     setGuildState(me.guild);
     setPendingOrgCreationState(me.pendingOrgCreation ?? null);
-  }, []);
+    persistSnapshot({
+      user: nextUser,
+      org: me.org,
+      guild: me.guild,
+      pendingOrgCreation: me.pendingOrgCreation ?? null,
+    });
+  }, [persistSnapshot]);
 
   // Go Live URL/keys stay on-device per account: logout → next email sees
   // empty; same user back → their saved presets return.
@@ -370,14 +430,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [signedInUserId, refreshUser]);
 
-  const setOrg = useCallback((nextOrg: OrgSummary) => {
-    setOrgState(nextOrg);
-    setPendingOrgCreationState(null);
-  }, []);
+  const setOrg = useCallback(
+    (nextOrg: OrgSummary) => {
+      setOrgState(nextOrg);
+      setPendingOrgCreationState(null);
+      if (user) {
+        persistSnapshot({
+          user,
+          org: nextOrg,
+          guild,
+          pendingOrgCreation: null,
+        });
+      }
+    },
+    [guild, persistSnapshot, user],
+  );
 
-  const setGuild = useCallback((nextGuild: GuildSummary) => {
-    setGuildState(nextGuild);
-  }, []);
+  const setGuild = useCallback(
+    (nextGuild: GuildSummary) => {
+      setGuildState(nextGuild);
+      if (user) {
+        persistSnapshot({
+          user,
+          org,
+          guild: nextGuild,
+          pendingOrgCreation,
+        });
+      }
+    },
+    [org, pendingOrgCreation, persistSnapshot, user],
+  );
 
   const setPendingOrgCreation = useCallback(
     (pending: PendingOrgCreation | null) => {

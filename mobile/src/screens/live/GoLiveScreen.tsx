@@ -318,8 +318,9 @@ export function GoLiveScreen(_props: Props) {
         <View style={styles.body}>
           <Text style={[shared.title, { textAlign: 'left' }]}>Go Live</Text>
           <Text style={styles.help}>
-            Go Live is available on Android. Rebuild and install the Android app
-            to stream to YouTube, Twitch, or Kick.
+            Start Streaming is only on the Android app (or the Sacred Esports
+            desktop app). This web build cannot capture screen audio for a live
+            stream — install the APK or desktop app, then open Go Live there.
           </Text>
         </View>
       </Screen>

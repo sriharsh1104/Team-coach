@@ -103,7 +103,12 @@ export function nextToggleOutput(
   return null;
 }
 
-/** Preferred call default when no external device is connected. */
+/**
+ * Preferred call default when no external device is connected.
+ * Matches Join's post-start `selectAudioOutput(speaker)` under media mode —
+ * flipping back to earpiece here used to undo speaker and make the picker
+ * look broken.
+ */
 export function preferredCallDefault(
   outputs: AudioOutputId[],
 ): AudioOutputId | null {
@@ -111,11 +116,26 @@ export function preferredCallDefault(
     return resolveActiveOutput(outputs, null);
   }
   return (
-    outputs.find(isEarpieceOutput) ??
     outputs.find(isSpeakerOutput) ??
+    outputs.find(isEarpieceOutput) ??
     outputs[0] ??
     null
   );
+}
+
+/**
+ * Map UI route ids to what LiveKit's native selectAudioOutput accepts.
+ * iOS only honors `default` / `force_speaker` — plain `speaker` is a no-op.
+ */
+export function toNativeAudioOutputId(
+  id: AudioOutputId,
+  platform: 'ios' | 'android' | string,
+): string {
+  if (platform === 'ios') {
+    if (id === 'speaker') return 'force_speaker';
+    if (id === 'earpiece') return 'default';
+  }
+  return id;
 }
 
 export function audioOutputLabel(id: AudioOutputId): string {

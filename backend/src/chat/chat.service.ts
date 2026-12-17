@@ -698,26 +698,36 @@ export class ChatService {
     if (starredIds) lowerBound = undefined;
 
     // Delta sync wins over tip-page when `after` is set and `before` is not
-    // (pagination still uses `before` exclusively).
+    // (pagination still uses `before` exclusively). Cursor is (createdAt, id)
+    // so two messages in the same millisecond are not dropped.
     let afterCreatedAt: Date | undefined;
+    let afterId: string | undefined;
     if (opts?.after && !before) {
       const afterRow = await this.prisma.chatMessage.findFirst({
         where: { id: opts.after, orgId, channelKey },
-        select: { createdAt: true },
+        select: { createdAt: true, id: true },
       });
-      if (afterRow) afterCreatedAt = afterRow.createdAt;
+      if (afterRow) {
+        afterCreatedAt = afterRow.createdAt;
+        afterId = afterRow.id;
+      }
     }
 
     const messages = await this.prisma.chatMessage.findMany({
       where: {
         orgId,
         channelKey,
-        ...(afterCreatedAt
+        ...(afterCreatedAt && afterId
           ? {
-              createdAt: {
-                gt: afterCreatedAt,
-                ...(lowerBound ? { gte: lowerBound } : {}),
-              },
+              AND: [
+                {
+                  OR: [
+                    { createdAt: { gt: afterCreatedAt } },
+                    { createdAt: afterCreatedAt, id: { gt: afterId } },
+                  ],
+                },
+                ...(lowerBound ? [{ createdAt: { gte: lowerBound } }] : []),
+              ],
             }
           : lowerBound
             ? { createdAt: { gte: lowerBound } }
@@ -729,7 +739,9 @@ export class ChatService {
       include: { sender: { select: { name: true } } },
       // Delta (`after`): oldest→newest so the client can append in order.
       // Tip / `before`: newest first, reversed below to chronological.
-      orderBy: { createdAt: afterCreatedAt ? 'asc' : 'desc' },
+      orderBy: afterCreatedAt
+        ? [{ createdAt: 'asc' }, { id: 'asc' }]
+        : { createdAt: 'desc' },
       take: HISTORY_LIMIT,
       ...(before && !afterCreatedAt
         ? { cursor: { id: before }, skip: 1 }
@@ -974,6 +986,7 @@ export class ChatService {
       mediaUrl?: string;
       mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO';
       replyToId?: string;
+      clientId?: string;
       /** Skip Expo push (e.g. scrim auto-post that already sent its own push). */
       skipPush?: boolean;
       /** Set by forwardMessage() — client renders a "Forwarded" label. */
@@ -984,8 +997,18 @@ export class ChatService {
     const { orgId } = await this.resolveChannel(userId, channelKey);
 
     const text = input.text?.trim() || null;
+    const clientId = input.clientId?.trim() || null;
     if (!text && !input.mediaUrl) {
       throw new BadRequestException('Message text or media is required');
+    }
+
+    if (clientId) {
+      const existing = await this.prisma.chatMessage.findFirst({
+        where: { senderId: userId, clientId },
+      });
+      if (existing) {
+        return this.mapCreatedMessage(userId, senderName, existing);
+      }
     }
 
     let replyToId: string | null = null;
@@ -1020,18 +1043,33 @@ export class ChatService {
       }
     }
 
-    const message = await this.prisma.chatMessage.create({
-      data: {
-        orgId,
-        channelKey,
-        senderId: userId,
-        text,
-        mediaUrl: input.mediaUrl ?? null,
-        mediaType: input.mediaType ?? null,
-        replyToId,
-        forwarded: input.forwarded ?? false,
-      },
-    });
+    let message;
+    try {
+      message = await this.prisma.chatMessage.create({
+        data: {
+          orgId,
+          channelKey,
+          senderId: userId,
+          text,
+          mediaUrl: input.mediaUrl ?? null,
+          mediaType: input.mediaType ?? null,
+          replyToId,
+          forwarded: input.forwarded ?? false,
+          clientId,
+        },
+      });
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (clientId && code === 'P2002') {
+        const existing = await this.prisma.chatMessage.findFirst({
+          where: { senderId: userId, clientId },
+        });
+        if (existing) {
+          return this.mapCreatedMessage(userId, senderName, existing);
+        }
+      }
+      throw err;
+    }
 
     if (input.mediaUrl) {
       this.logger.log(
@@ -1069,11 +1107,37 @@ export class ChatService {
         mentionedIds,
         text,
         input.mediaType,
+        message.id,
       ).catch((err) =>
         this.logger.warn(`Chat push failed: ${(err as Error).message}`),
       );
     }
 
+    return this.mapCreatedMessage(userId, senderName, message);
+  }
+
+  private async mapCreatedMessage(
+    userId: string,
+    senderName: string,
+    message: {
+      id: string;
+      orgId: string;
+      channelKey: string;
+      senderId: string;
+      text: string | null;
+      mediaUrl: string | null;
+      mediaType: string | null;
+      createdAt: Date;
+      editedAt?: Date | null;
+      deletedAt?: Date | null;
+      replyToId?: string | null;
+      forwarded?: boolean;
+      clientId?: string | null;
+    },
+  ) {
+    const orgId = message.orgId;
+    const channelKey = message.channelKey;
+    const replyToId = message.replyToId ?? null;
     const senderMembership = await this.prisma.membership.findFirst({
       where: { userId, orgId },
       include: {
@@ -1085,11 +1149,8 @@ export class ChatService {
         ? ((await this.loadSenderGames(orgId, [userId])).get(userId) ?? null)
         : null;
 
-    // Socket broadcast is one payload for every viewer — mint a fresh CDN
-    // URL (or viewer-scoped proxy) so the image paints immediately instead
-    // of shipping the raw upload-time proxy token.
     const replyPreview = replyToId
-      ? await this.loadReplyPreviews([replyToId]).then((m) => m.get(replyToId!))
+      ? await this.loadReplyPreviews([replyToId]).then((m) => m.get(replyToId))
       : undefined;
     const [creatorIds, staffRoles] = await Promise.all([
       this.loadCreatorIds(orgId, [userId]),
@@ -2092,6 +2153,7 @@ export class ChatService {
             mentionedBy: senderId,
             senderId,
             senderName,
+            preview: preview || null,
           },
           collapseId: `chat-mention:${orgId}:${channelKey}:${u.id}`,
           channelId: 'chat',
@@ -2109,6 +2171,7 @@ export class ChatService {
     skipUserIds: string[] = [],
     latestText: string | null = null,
     mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | null,
+    messageId?: string | null,
   ) {
     const skip = new Set(skipUserIds);
     const sender = await this.prisma.user.findUnique({
@@ -2281,6 +2344,8 @@ export class ChatService {
             type: 'chat_unread',
             senderId,
             senderName: senderLabel,
+            messageId: messageId ?? null,
+            preview: body,
           },
           collapseId: `chat:${orgId}:${channelKey}:${senderId}`,
           channelId: 'chat',
@@ -2550,6 +2615,7 @@ export class ChatService {
       deletedAt?: Date | null;
       replyToId?: string | null;
       forwarded?: boolean;
+      clientId?: string | null;
     },
     senderName: string,
     senderMembership?: {
@@ -2597,6 +2663,7 @@ export class ChatService {
       forwarded: deleted ? false : (message.forwarded ?? false),
       reactions: deleted ? [] : (reactions ?? []),
       replyToId: message.replyToId ?? null,
+      clientId: message.clientId ?? undefined,
       replyTo: replyTo
         ? {
             id: replyTo.id,

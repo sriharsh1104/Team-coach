@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
+import { CacheKeys, cacheSet } from '../api/queryCache';
 import { useAuth } from '../auth/AuthContext';
 import { OrgDetail, OrgMember } from '../api/types';
 import { MainStackParamList } from '../navigation/types';
@@ -27,6 +28,7 @@ import { SkeletonList } from '../ui/Skeleton';
 import { ListSearchField } from '../ui/ListSearchField';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { matchesPersonQuery } from '../ui/usePagedSearch';
+import { updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
 import { useSharedStyles } from './shared';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'OrgSettings'>;
@@ -153,8 +155,8 @@ export function OrgSettingsScreen({ navigation }: Props) {
         <View style={staticStyles.card}>
           <Text style={styles.settingLabel}>Free Fire Guild ID</Text>
           <Text style={styles.settingHint}>
-            In-game guild number teammates can search in Free Fire. Shown with
-            a copy button on the Guild screen.
+            In-game guild number teammates can search in Free Fire. Shown beside
+            Org Code with a copy button in the app header.
           </Text>
           <TextInput
             style={[
@@ -186,11 +188,16 @@ export function OrgSettingsScreen({ navigation }: Props) {
                   const res = await orgApi.setFreeFireGuildId(
                     ffDraft.trim() || null,
                   );
-                  setDetail((prev) =>
-                    prev
-                      ? { ...prev, freeFireGuildId: res.freeFireGuildId }
-                      : prev,
-                  );
+                  setDetail((prev) => {
+                    if (!prev) return prev;
+                    const next = {
+                      ...prev,
+                      freeFireGuildId: res.freeFireGuildId,
+                    };
+                    updateOrgHeaderCache(next);
+                    cacheSet(CacheKeys.orgDetail(), next);
+                    return next;
+                  });
                   setFfDraft(res.freeFireGuildId ?? '');
                   showToast(
                     res.freeFireGuildId

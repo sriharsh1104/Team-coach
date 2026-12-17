@@ -311,7 +311,7 @@ export function OrgHomeScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   subtitleRow: {
     flexDirection: 'row',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     alignItems: 'center',
     marginTop: 2,
     gap: 6,

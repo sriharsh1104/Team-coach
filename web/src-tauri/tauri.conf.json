@@ -41,10 +41,8 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "externalBin": ["binaries/ffmpeg"],
     "linux": {
-      "deb": {
-        "depends": ["ffmpeg"]
-      },
       "appimage": {
         "bundleMediaFramework": false
       }

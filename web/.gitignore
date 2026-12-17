@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Downloaded by `npm run desktop:ffmpeg` — ship inside the installer, not git.
+src-tauri/binaries/ffmpeg-*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

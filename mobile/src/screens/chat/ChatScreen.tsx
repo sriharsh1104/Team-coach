@@ -32,11 +32,19 @@ import {
   MAX_CACHED_CHAT_MESSAGES,
   cacheGet,
   cacheSet,
+  hydrateQueryCache,
 } from '../../api/queryCache';
 import { ChatMessage, ChatReaction, ChatTeammate, GifResult, UserPresence } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
 import { useSharedStyles } from '../shared';
+import { useDateTimeFormat } from '../../datetime/DateTimeFormatContext';
+import {
+  buildThreadRows,
+  invertedThreadRows,
+  threadIndexForMessage,
+  type ThreadRow,
+} from '../../chat/chatThread';
 import { AttachMenu, AttachOption } from './AttachMenu';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageSelectMoreSheet } from './MessageSelectMoreSheet';
@@ -70,6 +78,7 @@ import { useRecording } from '../../recording/RecordingContext';
 import { setActiveChatChannel } from '../../notifications/activeChatChannel';
 
 import { chatStyles } from './chatStyles';
+import { SkeletonList } from '../../ui/Skeleton';
 import { MessageBubble } from './MessageBubble';
 import { formatMessageTime } from './messageFormat';
 import { PendingUpload } from './pendingUpload';
@@ -88,6 +97,8 @@ export function ChatScreen({
   searchActive = false,
   onCloseSearch,
   starredOnly = false,
+  memberCount = null,
+  initialUnreadCount = 0,
   onPeerPresenceChange,
   initialReplyTo = null,
   onConsumedInitialReply,
@@ -100,6 +111,10 @@ export function ChatScreen({
   onCloseSearch?: () => void;
   /** When true, only starred / favourite messages are loaded. */
   starredOnly?: boolean;
+  /** Group size including self — used for ticks when mentionables are still loading. */
+  memberCount?: number | null;
+  /** Unread count captured when the thread opened — drives the unread chip. */
+  initialUnreadCount?: number;
   /** DM peer online/last-seen — hub uses this for the header avatar pip. */
   onPeerPresenceChange?: (presence: UserPresence | null) => void;
   /** Hub opens a DM after Reply Privately — seed the quote bar once. */
@@ -112,6 +127,7 @@ export function ChatScreen({
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(chatStyles);
+  const { formatDate } = useDateTimeFormat();
   const { startRecording, pendingShare, clearPendingShare } = useRecording();
   const isGroup = isGroupChannelKey(channelKey);
   // DM channel keys are `dm:{userA}:{userB}` (sorted) — the other id is the peer.
@@ -128,6 +144,7 @@ export function ChatScreen({
   const uploadJobsRef = useRef<Map<string, PendingUpload>>(new Map());
   // onPressMessage is declared before the upload helpers; route through a ref.
   const onPressPendingMediaRef = useRef<(clientId: string) => void>(() => {});
+  const retryFailedTextRef = useRef<(msg: ChatMessage) => void>(() => {});
   const clearPendingUpload = useCallback((clientId: string) => {
     uploadJobsRef.current.delete(clientId);
     setUploads((prev) => {
@@ -157,6 +174,10 @@ export function ChatScreen({
   const [guildMentionables, setGuildMentionables] = useState<ChatTeammate[]>(
     [],
   );
+  const [loadedMemberCount, setLoadedMemberCount] = useState<number | null>(
+    memberCount ?? null,
+  );
+  const [remotePins, setRemotePins] = useState<ChatMessage[]>([]);
   // Prefer the already-warm shared socket so we don't flash "Connecting…"
   // while history loads (WhatsApp-style: messages first, live layer silent).
   const [isConnected, setIsConnected] = useState(() =>
@@ -208,7 +229,7 @@ export function ChatScreen({
   const typingActiveRef = useRef(false);
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const socketRef = useRef<Socket | null>(null);
-  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const listRef = useRef<FlatList<ThreadRow>>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const hasOlderRef = useRef(false);
   const searchRequestId = useRef(0);
@@ -218,17 +239,25 @@ export function ChatScreen({
   const initialScrollDoneRef = useRef(false);
   /** Hide list until first non-animated bottom pin — avoids top→bottom scroll flash. */
   const [listReady, setListReady] = useState(false);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [newWhileAway, setNewWhileAway] = useState(0);
+  const openUnreadRef = useRef(Math.max(0, initialUnreadCount));
+  const unreadLandedRef = useRef(false);
+  const threadRowsRef = useRef<ThreadRow[]>([]);
 
   messagesRef.current = messages;
   hasOlderRef.current = hasOlderMessages;
 
-  // Newest first for the inverted list (index 0 = visual bottom).
-  const listDataNewestFirst = useMemo(() => {
-    if (messages.length <= 1) return messages;
-    const next = messages.slice();
-    next.reverse();
-    return next;
-  }, [messages]);
+  const threadRowsNewestFirst = useMemo(() => {
+    const rows = invertedThreadRows(
+      buildThreadRows(messages, {
+        unreadCount: starredOnly ? 0 : openUnreadRef.current,
+        formatDate,
+      }),
+    );
+    threadRowsRef.current = rows;
+    return rows;
+  }, [messages, starredOnly, formatDate, initialUnreadCount]);
 
   const scrollToLatest = useCallback((animated = false) => {
     // inverted FlatList: offset 0 is the newest messages (visual bottom).
@@ -308,6 +337,8 @@ export function ChatScreen({
         const guild = data.guildMentionables ?? [];
         setRosterMentionables(roster);
         setGuildMentionables(guild);
+        const row = data.channels?.find((c) => c.channelKey === channelKey);
+        if (row?.memberCount != null) setLoadedMemberCount(row.memberCount);
       })
       .catch(() => {
         if (!cancelled) {
@@ -318,7 +349,7 @@ export function ChatScreen({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [channelKey]);
 
   // `replace` = cold open (no local tip). `merge` = delta / reconnect — keep
   // older scrolled-in pages and only upsert by id (incoming wins).
@@ -417,24 +448,34 @@ export function ChatScreen({
 
   useEffect(() => {
     setActiveChatChannel(channelKey);
-    stickToBottomRef.current = true;
+    openUnreadRef.current = Math.max(0, initialUnreadCount);
+    unreadLandedRef.current = false;
+    stickToBottomRef.current = openUnreadRef.current <= 0;
     initialScrollDoneRef.current = false;
+    setAwayFromLatest(openUnreadRef.current > 0);
+    setNewWhileAway(0);
     setTypingUsers(new Map());
     setPeerPresence(null);
     // Paint local tip immediately — never blank the list when cache hits
     // (that opacity:0 flash was the flicker between channels / reopen).
-    const cached = cacheGet<ChatMessage[]>(
-      CacheKeys.chatHistory(channelKey, starredOnly),
-    );
-    if (cached?.length) {
-      applyHistory(cached, 'replace');
-      initialScrollDoneRef.current = true;
-      setListReady(true);
-    } else {
-      setMessages([]);
-      setListReady(false);
-    }
+    let cancelled = false;
+    void (async () => {
+      await hydrateQueryCache();
+      if (cancelled) return;
+      const cached = cacheGet<ChatMessage[]>(
+        CacheKeys.chatHistory(channelKey, starredOnly),
+      );
+      if (cached?.length) {
+        applyHistory(cached, 'replace');
+        initialScrollDoneRef.current = true;
+        setListReady(true);
+      } else {
+        setMessages([]);
+        setListReady(false);
+      }
+    })();
     return () => {
+      cancelled = true;
       setActiveChatChannel(null);
     };
   }, [applyHistory, channelKey, starredOnly]);
@@ -460,11 +501,13 @@ export function ChatScreen({
     setConnectError(null);
 
     const loadHistory = async () => {
+      await hydrateQueryCache();
+      if (cancelled) return;
       const historyKey = CacheKeys.chatHistory(channelKey, starredOnly);
       const cached = cacheGet<ChatMessage[]>(historyKey);
       const hadCache = !!(cached && cached.length);
       if (hadCache && !cancelled) {
-        stickToBottomRef.current = true;
+        stickToBottomRef.current = openUnreadRef.current <= 0;
         applyHistory(cached, 'replace');
         revealList();
       }
@@ -478,7 +521,7 @@ export function ChatScreen({
             starredOnly,
           });
           if (cancelled) return;
-          stickToBottomRef.current = true;
+          stickToBottomRef.current = openUnreadRef.current <= 0;
           applyHistory(history, 'replace');
         }
         if (cancelled) return;
@@ -760,14 +803,54 @@ export function ChatScreen({
     return () => sub.remove();
   }, [channelKey, refreshHistory, scrollToLatest]);
 
+  const prevLenRef = useRef(0);
   useEffect(() => {
+    const grew = messages.length > prevLenRef.current;
+    prevLenRef.current = messages.length;
     // Don't yank to bottom while the user is hunting older search hits.
     if (searchActive && searchQuery) return;
-    if (!stickToBottomRef.current) return;
     if (messages.length === 0) return;
+    if (
+      listReady &&
+      openUnreadRef.current > 0 &&
+      !unreadLandedRef.current &&
+      !starredOnly
+    ) {
+      const idx = threadRowsRef.current.findIndex((row) => row.kind === 'unread');
+      if (idx >= 0) {
+        unreadLandedRef.current = true;
+        stickToBottomRef.current = false;
+        setAwayFromLatest(true);
+        const land = () => {
+          try {
+            listRef.current?.scrollToIndex({
+              index: idx,
+              animated: false,
+              viewPosition: 0.15,
+            });
+          } catch {
+            /* web inverted lists can ignore scrollToIndex */
+          }
+          // Offset fallback: inverted newest-first rows sit ~72px apart.
+          listRef.current?.scrollToOffset({
+            offset: Math.max(0, idx * 72),
+            animated: false,
+          });
+        };
+        // Inverted lists often ignore the first scrollToIndex before rows measure.
+        requestAnimationFrame(land);
+        setTimeout(land, 80);
+        setTimeout(land, 220);
+        return;
+      }
+    }
+    if (!stickToBottomRef.current) {
+      if (grew) setNewWhileAway((n) => n + 1);
+      return;
+    }
     // First paint: silent pin. Later live messages: soft animated follow.
     scrollToLatest(initialScrollDoneRef.current);
-  }, [messages.length, searchActive, searchQuery, scrollToLatest]);
+  }, [messages.length, searchActive, searchQuery, scrollToLatest, listReady, starredOnly]);
 
   useEffect(() => {
     if (!searchActive) {
@@ -793,10 +876,8 @@ export function ChatScreen({
   }, [searchDraft, searchActive]);
 
   const scrollToMessageId = useCallback((messageId: string) => {
-    const chronological = messagesRef.current.findIndex((m) => m.id === messageId);
-    if (chronological < 0) return false;
-    // inverted + newest-first data: visual index is reversed.
-    const index = messagesRef.current.length - 1 - chronological;
+    const index = threadIndexForMessage(threadRowsRef.current, messageId);
+    if (index < 0) return false;
     setHighlightId(messageId);
     requestAnimationFrame(() => {
       try {
@@ -989,11 +1070,22 @@ export function ChatScreen({
   // member of this channel" (self excluded server-side), so it's the right
   // denominator with no extra plumbing. A DM only ever has one other member.
   const tickState: 'sent' | 'delivered' | 'seen' = useMemo(() => {
-    const otherCount = isGroup ? mentionables.length : 1;
+    const groupOthers =
+      mentionables.length > 0
+        ? mentionables.length
+        : Math.max(0, (loadedMemberCount ?? memberCount ?? 1) - 1);
+    const otherCount = isGroup ? groupOthers : 1;
     if (otherCount > 0 && seenByForLastMine.length >= otherCount) return 'seen';
     if (otherCount > 0 && deliveredForLastMine.length >= otherCount) return 'delivered';
     return 'sent';
-  }, [isGroup, mentionables, seenByForLastMine, deliveredForLastMine]);
+  }, [
+    isGroup,
+    mentionables,
+    loadedMemberCount,
+    memberCount,
+    seenByForLastMine,
+    deliveredForLastMine,
+  ]);
 
   // Same for every bubble, so it's computed once here rather than per row.
   const tickLabel = useMemo(() => {
@@ -1010,10 +1102,27 @@ export function ChatScreen({
 
   // `messages` is already chronological (oldest -> newest) — same order the
   // pinned banner cycles through.
-  const pinnedMessages = useMemo(
-    () => messages.filter((m) => m.pinned),
-    [messages],
-  );
+  const pinnedMessages = useMemo(() => {
+    const byId = new Map<string, ChatMessage>();
+    for (const m of remotePins) byId.set(m.id, m);
+    for (const m of messages) {
+      if (m.pinned) byId.set(m.id, m);
+      else if (byId.has(m.id) && m.pinned === false) byId.delete(m.id);
+    }
+    return [...byId.values()];
+  }, [messages, remotePins]);
+
+  const refreshPins = useCallback(() => {
+    void chatApi
+      .listPinnedMessages(channelKey)
+      .then((rows) => setRemotePins(rows ?? []))
+      .catch(() => undefined);
+  }, [channelKey]);
+
+  useEffect(() => {
+    setRemotePins([]);
+    refreshPins();
+  }, [refreshPins]);
 
   useEffect(() => {
     setPinnedCursor((c) =>
@@ -1168,6 +1277,10 @@ export function ChatScreen({
         onPressPendingMediaRef.current(msg.id);
         return;
       }
+      if (msg.sendFailed && msg.clientId) {
+        retryFailedTextRef.current(msg);
+        return;
+      }
       if (!selectMode) return;
       // While batch-selecting your own messages, taps on peer bubbles are
       // ignored so delete selection can't accidentally mix in theirs.
@@ -1225,12 +1338,20 @@ export function ChatScreen({
         await chatApi.deleteMessages(realIds);
       }
     } catch {
+      // Keep already-loaded pages; merge a fresh tip instead of replacing
+      // the whole conversation (that jumped scroll and dropped older rows).
       void chatApi.getChatHistory(channelKey).then((history) => {
-        setMessages(history);
-        setHasOlderMessages(history.length === chatApi.CHAT_HISTORY_PAGE_SIZE);
+        applyHistory(history, 'merge');
       });
     }
-  }, [allSelectedAreMine, channelKey, clearPendingUpload, exitSelectMode, selectedList]);
+  }, [
+    allSelectedAreMine,
+    applyHistory,
+    channelKey,
+    clearPendingUpload,
+    exitSelectMode,
+    selectedList,
+  ]);
 
   const onInfoSelected = useCallback(() => {
     if (!canShowInfo) return;
@@ -1325,13 +1446,14 @@ export function ChatScreen({
     exitSelectMode();
     try {
       await chatApi.setMessagePinned(channelKey, msg.id, next);
+      refreshPins();
     } catch {
       setMessages((prev) =>
         prev.map((m) => (m.id === msg.id ? { ...m, pinned: !next } : m)),
       );
       emitToast('Could not update pin');
     }
-  }, [canPinStar, channelKey, exitSelectMode, selectedList]);
+  }, [canPinStar, channelKey, exitSelectMode, refreshPins, selectedList]);
 
   const onStarSelected = useCallback(async () => {
     if (!canPinStar) return;
@@ -1548,6 +1670,27 @@ export function ChatScreen({
     [forwardTarget, waitForSocket],
   );
 
+  retryFailedTextRef.current = (msg: ChatMessage) => {
+    const clientId = msg.clientId ?? msg.id;
+    if (!clientId.startsWith('pending:')) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === clientId ? { ...m, sendFailed: false } : m)),
+    );
+    void emitMessage({
+      text: msg.text ?? undefined,
+      clientId,
+      replyToId: msg.replyToId ?? undefined,
+    }).then((ok) => {
+      if (!ok) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientId ? { ...m, sendFailed: true } : m,
+          ),
+        );
+      }
+    });
+  };
+
   const onSend = useCallback(() => {
     const text = draft.trim();
     if (!text || !user) return;
@@ -1621,10 +1764,11 @@ export function ChatScreen({
       replyToId: parent?.id,
     }).then((ok) => {
       if (!ok) {
-        setMessages((prev) => prev.filter((m) => m.id !== clientId));
-        setDraft(text);
-        setCaret(text.length);
-        if (parent) setReplyTo(parent);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientId ? { ...m, sendFailed: true } : m,
+          ),
+        );
       }
     });
   }, [channelKey, clearTypingNow, draft, editingId, emitMessage, refreshHistory, replyTo, user]);
@@ -1668,7 +1812,11 @@ export function ChatScreen({
       );
       void emitMessage({ text: emoji, clientId }).then((ok) => {
         if (!ok) {
-          setMessages((prev) => prev.filter((m) => m.id !== clientId));
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientId ? { ...m, sendFailed: true } : m,
+            ),
+          );
         }
       });
     },
@@ -2234,23 +2382,35 @@ export function ChatScreen({
         </View>
       ) : null}
 
+      {!listReady && messages.length === 0 ? (
+        <SkeletonList
+          count={7}
+          avatar
+          avatarSize={36}
+          style={{ flex: 1, paddingHorizontal: 16, paddingTop: 12 }}
+        />
+      ) : null}
+      <View style={styles.listWrap}>
       <FlatList
         ref={listRef}
         style={{
-          flex: 1,
+          flex: listReady ? 1 : 0,
           minWidth: 0,
           backgroundColor: 'transparent',
-          opacity: listReady ? 1 : 0,
+          height: listReady ? undefined : 0,
         }}
         contentContainerStyle={{ padding: 16 }}
         // Newest-first + inverted → latest sits at the bottom with no
         // scrollToEnd flash on open (big win on mid-range Android).
         inverted
-        data={listDataNewestFirst}
+        data={threadRowsNewestFirst}
         keyExtractor={(item) => item.id}
         onScroll={(e) => {
           // With inverted + newest-first, offset 0 is the visual bottom.
-          stickToBottomRef.current = e.nativeEvent.contentOffset.y < 100;
+          const away = e.nativeEvent.contentOffset.y >= 100;
+          stickToBottomRef.current = !away;
+          setAwayFromLatest(away);
+          if (!away) setNewWhileAway(0);
         }}
         scrollEventThrottle={16}
         onContentSizeChange={() => {
@@ -2287,25 +2447,52 @@ export function ChatScreen({
         updateCellsBatchingPeriod={50}
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
-        renderItem={({ item }) => (
+        renderItem={({ item }) => {
+          if (item.kind === 'date') {
+            return (
+              <View style={styles.dateSepWrap}>
+                <View style={styles.dateSepChip}>
+                  <Text style={styles.dateSepText}>{item.label}</Text>
+                </View>
+              </View>
+            );
+          }
+          if (item.kind === 'unread') {
+            return (
+              <View style={styles.unreadSepWrap}>
+                <View style={styles.unreadSepLine} />
+                <Text style={styles.unreadSepText}>
+                  {item.count === 1
+                    ? '1 unread message'
+                    : `${item.count} unread messages`}
+                </Text>
+                <View style={styles.unreadSepLine} />
+              </View>
+            );
+          }
+          return (
           // Every prop here is a primitive or an already-memoized value, so
           // the memoized bubble re-renders only when its own row changes —
           // not on every composer keystroke.
           <MessageBubble
-            message={item}
+            message={item.message}
             styles={styles}
             colors={colors}
-            isMine={item.senderId === user?.id}
-            isSelected={selectedIds.has(item.id)}
+            isMine={item.message.senderId === user?.id}
+            isSelected={selectedIds.has(item.message.id)}
             selectMode={selectMode}
-            pending={uploads[item.id]}
+            pending={uploads[item.message.id]}
             onCancelPending={onCancelPendingMedia}
-            avatarUri={avatarByUserId.get(item.senderId)}
+            avatarUri={avatarByUserId.get(item.message.senderId)}
             knownIgns={knownIgns}
-            showSeen={item.senderId === user?.id && item.id === lastMineId}
+            showSeen={
+              item.message.senderId === user?.id &&
+              item.message.id === lastMineId &&
+              !item.message.sendFailed
+            }
             tickState={tickState}
             tickLabel={tickLabel}
-            showAddMatch={latestPointsIds.has(item.id)}
+            showAddMatch={latestPointsIds.has(item.message.id)}
             onPress={onPressMessage}
             onLongPress={onLongPressMessage}
             onOpenMedia={setViewerMedia}
@@ -2321,8 +2508,32 @@ export function ChatScreen({
               );
             }}
           />
-        )}
+          );
+        }}
       />
+      {listReady && awayFromLatest ? (
+        <Pressable
+          style={styles.jumpLatestBtn}
+          onPress={() => {
+            stickToBottomRef.current = true;
+            setAwayFromLatest(false);
+            setNewWhileAway(0);
+            scrollToLatest(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Jump to latest messages"
+        >
+          <AppIcon name="chevron-down" size={22} color={colors.icon} />
+          {newWhileAway > 0 ? (
+            <View style={styles.jumpLatestBadge}>
+              <Text style={styles.jumpLatestBadgeText}>
+                {newWhileAway > 99 ? '99+' : String(newWhileAway)}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
+      </View>
       {listReady && !isConnected && connectError && (
         <Text style={styles.connecting}>Please Try Again</Text>
       )}
@@ -2597,7 +2808,15 @@ export function ChatScreen({
                       shared.input,
                       styles.composeInput,
                       styles.composeInputInField,
-                      { marginBottom: 0 },
+                      // RN Web maps multiline → <textarea> with ~2 rows; force a
+                      // one-line shell that grows only when text wraps.
+                      Platform.OS === 'web'
+                        ? ({
+                            fieldSizing: 'content',
+                            minBlockSize: 36,
+                            maxBlockSize: 100,
+                          } as Record<string, string | number>)
+                        : null,
                     ]}
                     placeholder={
                       editingId
@@ -2609,6 +2828,8 @@ export function ChatScreen({
                     placeholderTextColor={colors.textDim}
                     value={draft}
                     multiline
+                    numberOfLines={1}
+                    textAlignVertical="center"
                     onFocus={() => {
                       setShowAttach(false);
                       setShowEmoji(false);
@@ -2623,6 +2844,7 @@ export function ChatScreen({
                       setCaret(e.nativeEvent.selection.end);
                     }}
                     onSubmitEditing={onSend}
+                    blurOnSubmit={false}
                   />
                   {!editingId ? (
                     <View style={styles.composeFieldActions}>

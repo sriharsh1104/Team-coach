@@ -193,6 +193,7 @@ export class ChatController {
         mediaUrl: dto.mediaUrl,
         mediaType: dto.mediaType,
         replyToId: dto.replyToId,
+        clientId: dto.clientId,
       },
     );
     this.chatGateway.broadcastNewMessage(orgId, channelKey, message);
