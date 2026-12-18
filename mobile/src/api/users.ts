@@ -163,3 +163,49 @@ export function getMemberProfile(userId: string) {
     .get<Profile>(`/users/${userId}/profile`)
     .then((res) => res.data);
 }
+
+export function blockUser(userId: string) {
+  return apiClient
+    .post<{ blocked: boolean; blockedId: string }>(
+      `/users/me/block/${encodeURIComponent(userId)}`,
+    )
+    .then((res) => res.data);
+}
+
+export function unblockUser(userId: string) {
+  return apiClient
+    .delete<{ blocked: boolean; blockedId: string }>(
+      `/users/me/block/${encodeURIComponent(userId)}`,
+    )
+    .then((res) => res.data);
+}
+
+export function listBlockedUsers() {
+  return apiClient
+    .get<
+      Array<{
+        id: string;
+        name: string;
+        avatarUrl: string | null;
+        blockedAt: string;
+      }>
+    >('/users/me/blocked')
+    .then((res) => res.data);
+}
+
+export function reportUser(
+  userId: string,
+  reason: string,
+  opts?: { channelKey?: string; messageId?: string },
+) {
+  return apiClient
+    .post<{ id: string; reported: boolean }>(
+      `/users/me/report/${encodeURIComponent(userId)}`,
+      {
+        reason,
+        channelKey: opts?.channelKey,
+        messageId: opts?.messageId,
+      },
+    )
+    .then((res) => res.data);
+}

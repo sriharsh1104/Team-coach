@@ -17,6 +17,7 @@ import * as Clipboard from 'expo-clipboard';
 import { AppIcon } from '../../ui/AppIcon';
 import { IconActionButton } from '../../ui/IconActionButton';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import { Socket } from 'socket.io-client';
 import { getToken } from '../../storage/tokenStorage';
 import * as chatApi from '../../api/chat';
@@ -45,6 +46,13 @@ import {
   threadIndexForMessage,
   type ThreadRow,
 } from '../../chat/chatThread';
+import {
+  enqueueOutbox,
+  loadLocalChannelMessages,
+  removeOutbox,
+  upsertLocalMessages,
+} from '../../chat/localDb';
+import { flushOutbox } from '../../chat/outboxFlush';
 import { AttachMenu, AttachOption } from './AttachMenu';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageSelectMoreSheet } from './MessageSelectMoreSheet';
@@ -392,6 +400,11 @@ export function ChatScreen({
           ? durable.slice(-MAX_CACHED_CHAT_MESSAGES)
           : durable;
       cacheSet(CacheKeys.chatHistory(channelKey, starredOnly), trimmed);
+      void upsertLocalMessages(
+        '',
+        channelKey,
+        trimmed as unknown as Array<Record<string, unknown>>,
+      );
     },
     [channelKey, starredOnly],
   );
@@ -467,6 +480,14 @@ export function ChatScreen({
       );
       if (cached?.length) {
         applyHistory(cached, 'replace');
+        initialScrollDoneRef.current = true;
+        setListReady(true);
+        return;
+      }
+      const sqliteRows = await loadLocalChannelMessages(channelKey);
+      if (cancelled) return;
+      if (sqliteRows.length) {
+        applyHistory(sqliteRows as unknown as ChatMessage[], 'replace');
         initialScrollDoneRef.current = true;
         setListReady(true);
       } else {
@@ -584,6 +605,9 @@ export function ChatScreen({
         setIsConnected(true);
         setConnectError(null);
         joinChannel();
+        void flushOutbox().then((n) => {
+          if (n > 0) void refreshHistory();
+        });
         // Catch up anything sent while we were offline / between the first
         // history fetch and this join — otherwise a late opener sees the
         // push badge but an empty/stale thread until remount.
@@ -1136,6 +1160,7 @@ export function ChatScreen({
     if (m.text?.trim()) return m.text.trim();
     if (m.mediaType === 'VIDEO') return 'Video';
     if (m.mediaType === 'AUDIO') return 'Voice note';
+    if (m.mediaType === 'FILE') return 'Document';
     if (m.mediaType === 'IMAGE') return 'Photo';
     return '';
   }, []);
@@ -1542,7 +1567,7 @@ export function ChatScreen({
     async (payload: {
       text?: string;
       mediaUrl?: string;
-      mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO';
+      mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
       clientId?: string;
       replyToId?: string;
     }) => {
@@ -1763,13 +1788,26 @@ export function ChatScreen({
       clientId,
       replyToId: parent?.id,
     }).then((ok) => {
-      if (!ok) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === clientId ? { ...m, sendFailed: true } : m,
-          ),
-        );
+      if (ok) {
+        void removeOutbox(clientId);
+        return;
       }
+      void enqueueOutbox({
+        id: clientId,
+        channelKey,
+        clientId,
+        text,
+        mediaUri: null,
+        mediaType: null,
+        mediaFileName: null,
+        replyToId: parent?.id ?? null,
+        createdAt: optimistic.createdAt,
+      });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientId ? { ...m, sendFailed: true } : m,
+        ),
+      );
     });
   }, [channelKey, clearTypingNow, draft, editingId, emitMessage, refreshHistory, replyTo, user]);
 
@@ -1887,7 +1925,7 @@ export function ChatScreen({
   const startMediaSend = useCallback(
     (
       asset: PendingUpload['asset'],
-      mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO',
+      mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE',
       extras: { text?: string; replyTo?: ChatMessage | null; sizeLabel?: string | null } = {},
     ) => {
       if (!user) return;
@@ -2071,6 +2109,54 @@ export function ChatScreen({
     setShowAttach(false);
     if (option === 'voiceNote') {
       setVoiceNoteActive(true);
+      return;
+    }
+    if (option === 'document') {
+      try {
+        const result = await DocumentPicker.getDocumentAsync({
+          copyToCacheDirectory: true,
+          multiple: false,
+          type: [
+            'application/pdf',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/zip',
+            'text/plain',
+            'text/csv',
+            '*/*',
+          ],
+        });
+        if (result.canceled || !result.assets?.[0]) return;
+        const asset = result.assets[0];
+        const sizeLabel = asset.size
+          ? `${(asset.size / (1024 * 1024)).toFixed(1)} MB`
+          : null;
+        const caption = draft.trim();
+        const parent = replyTo;
+        setDraft('');
+        setCaret(0);
+        setReplyTo(null);
+        startMediaSend(
+          {
+            uri: asset.uri,
+            fileName: asset.name || `document-${Date.now()}`,
+            mimeType: asset.mimeType || 'application/octet-stream',
+          },
+          'FILE',
+          {
+            text: caption || asset.name || undefined,
+            replyTo: parent,
+            sizeLabel,
+          },
+        );
+      } catch (err) {
+        Alert.alert(
+          'Document',
+          apiErrorMessage(err, 'Could not open the document picker'),
+        );
+      }
       return;
     }
     if (option === 'poll') {

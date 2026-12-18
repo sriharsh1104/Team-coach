@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { ResizeMode, Video } from 'expo-av';
 import * as chatApi from '../../api/chat';
@@ -234,7 +234,11 @@ function MessageBubbleInner({
                     : message.replyTo.text?.trim() ||
                       (message.replyTo.mediaType === 'VIDEO'
                         ? 'Video'
-                        : 'Photo')}
+                        : message.replyTo.mediaType === 'AUDIO'
+                          ? 'Voice note'
+                          : message.replyTo.mediaType === 'FILE'
+                            ? 'Document'
+                            : 'Photo')}
                 </Text>
               </View>
             ) : null}
@@ -350,6 +354,49 @@ function MessageBubbleInner({
                 <VoiceNoteBubble uri={mediaUri} isMine={isMine} />
               )
             ) : null}
+            {message.mediaType === 'FILE' && mediaUri ? (
+              <Pressable
+                style={styles.voiceUploading}
+                onPress={() => {
+                  if (pending || selectMode) {
+                    onPress(message);
+                    return;
+                  }
+                  void Linking.openURL(mediaUri).catch(() => undefined);
+                }}
+                accessibilityLabel={
+                  pending?.status === 'failed'
+                    ? 'Upload failed, tap to try again'
+                    : pending
+                      ? 'Document upload in progress'
+                      : 'Open document'
+                }
+              >
+                {pending ? (
+                  <ActivityIndicator
+                    color={isMine ? colors.chromeInk : colors.chrome}
+                    size="small"
+                  />
+                ) : (
+                  <AppIcon
+                    name="book-outline"
+                    size={18}
+                    color={isMine ? colors.chromeInk : colors.chrome}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.voiceUploadingText,
+                    isMine && styles.voiceUploadingTextMine,
+                  ]}
+                  numberOfLines={2}
+                >
+                  {pending
+                    ? (pending.label ?? 'Uploading…')
+                    : message.text?.trim() || 'Document'}
+                </Text>
+              </Pressable>
+            ) : null}
             {!isDeleted && message.poll && onVotePoll ? (
               <PollMessageCard
                 poll={message.poll}
@@ -357,7 +404,7 @@ function MessageBubbleInner({
                 onVote={onVotePoll}
               />
             ) : null}
-            {message.text && !message.poll ? (
+            {message.text && !message.poll && message.mediaType !== 'FILE' ? (
               <MessageText
                 text={message.text}
                 knownIgns={knownIgns}

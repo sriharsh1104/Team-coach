@@ -9,7 +9,7 @@ export type PendingUpload = {
     width?: number | null;
     height?: number | null;
   };
-  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   text?: string;
   replyToId: string | null;
   sizeLabel: string | null;

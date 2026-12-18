@@ -7,7 +7,7 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
@@ -311,14 +311,24 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     @MessageBody() body: { channelKey?: string },
   ) {
     const data = client.data as SocketData;
-    if (!data?.orgId) return;
+    if (!data?.userId) return;
     const channelKey = body?.channelKey?.trim() || ORG_CHANNEL;
-    await this.chatService.assertChannelAccess(
-      data.userId,
-      data.orgId,
-      channelKey,
-    );
-    await client.join(this.roomFor(data.orgId, channelKey));
+    // Re-resolve from DB — socket.data.orgId can go stale after leave/join
+    // without a full reconnect (same JWT token reuses the shared socket).
+    try {
+      const { orgId } = await this.chatService.resolveChannel(
+        data.userId,
+        channelKey,
+      );
+      data.orgId = orgId;
+      await client.join(this.roomFor(orgId, channelKey));
+    } catch (err) {
+      const error = this.exceptionMessage(err) || 'Could not join channel';
+      this.logger.warn(
+        `channel:join failed user=${data.userId} channel=${channelKey}: ${error}`,
+      );
+      return { ok: false as const, error };
+    }
     // Only the actively-viewed channel suppresses pushes — leave any other
     // channel this socket previously marked as open.
     this.presence.clearViewing(data.userId);
@@ -469,7 +479,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         },
       ));
     } catch (err) {
-      const error = (err as Error).message || 'Could not send message';
+      const error = this.exceptionMessage(err) || 'Could not send message';
       this.logger.warn(`message:send failed user=${data.userId}: ${error}`);
       return { ok: false as const, error };
     }
@@ -652,6 +662,24 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         error: (err as Error).message || 'Could not forward',
       };
     }
+  }
+
+  /** Prefer Nest HttpException body message over a generic Error.name. */
+  private exceptionMessage(err: unknown): string {
+    if (err instanceof HttpException) {
+      const body = err.getResponse();
+      if (typeof body === 'string' && body.trim()) return body.trim();
+      if (body && typeof body === 'object') {
+        const msg = (body as { message?: string | string[] }).message;
+        if (Array.isArray(msg)) {
+          const joined = msg.filter(Boolean).join(', ').trim();
+          if (joined) return joined;
+        } else if (typeof msg === 'string' && msg.trim()) {
+          return msg.trim();
+        }
+      }
+    }
+    return err instanceof Error ? err.message : '';
   }
 
   private roomFor(orgId: string, channelKey: string) {

@@ -16,7 +16,10 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { SkeletonList } from '../../ui/Skeleton';
 import { ListSearchField } from '../../ui/ListSearchField';
-import { isGuildChannelKey } from '../../api/channelKeys';
+import {
+  ORGANIZATION_CHANNEL,
+  isGuildChannelKey,
+} from '../../api/channelKeys';
 import {
   matchesPersonQuery,
   usePagedSearch,
@@ -46,7 +49,12 @@ export function ChatMembersPanel({
   onSelectMember,
 }: {
   title: string;
-  /** `guild` → guild seats (incl. non-roster). Anything else → esports roster. */
+  /**
+   * `guild` / `guild:GAME` → guild seats (incl. non-roster).
+   * `organization` → same guild seats (cross-game room; guild API is safe for
+   * guild-only members — `/orgs/me` is roster-only and 404s them).
+   * Team chat → esports roster via `/orgs/me`.
+   */
   channelKey?: string;
   onBack: () => void;
   onSelectMember: (member: { userId: string; name: string }) => void;
@@ -84,34 +92,38 @@ export function ChatMembersPanel({
     setIsLoading(true);
     setError(null);
 
-    const load =
-      isGuildChannelKey(channelKey ?? '')
-        ? orgApi.getMyGuild().then((guild): MemberRow[] =>
-            guild.members.map((m) => ({
-              userId: m.userId,
-              name: m.name,
-              email: m.email,
-              avatarUrl: m.avatarUrl,
-              roleLabel: m.onRoster
-                ? String(m.rosterRole ?? 'Roster')
-                : String(m.guildRole),
-              meta: m.onRoster
-                ? m.inGameName
-                  ? `${m.inGameName} · On roster`
-                  : 'On roster'
-                : m.inGameName,
-            })),
-          )
-        : orgApi.getMyOrg().then((org): MemberRow[] =>
-            org.members.map((m) => ({
-              userId: m.userId,
-              name: m.name,
-              email: m.email,
-              avatarUrl: m.avatarUrl,
-              roleLabel: String(m.role),
-              meta: formatInGameRoles(m.inGameRoles),
-            })),
-          );
+    const key = channelKey ?? '';
+    // Organization + Guild: guild seat API (works for guild-only members).
+    // Team only: roster `/orgs/me` — guild-only users never open Team Chat.
+    const useGuildSeats =
+      isGuildChannelKey(key) || key === ORGANIZATION_CHANNEL;
+    const load = useGuildSeats
+      ? orgApi.getMyGuild().then((guild): MemberRow[] =>
+          guild.members.map((m) => ({
+            userId: m.userId,
+            name: m.name,
+            email: m.email,
+            avatarUrl: m.avatarUrl,
+            roleLabel: m.onRoster
+              ? String(m.rosterRole ?? 'Roster')
+              : String(m.guildRole),
+            meta: m.onRoster
+              ? m.inGameName
+                ? `${m.inGameName} · On roster`
+                : 'On roster'
+              : m.inGameName,
+          })),
+        )
+      : orgApi.getMyOrg().then((org): MemberRow[] =>
+          org.members.map((m) => ({
+            userId: m.userId,
+            name: m.name,
+            email: m.email,
+            avatarUrl: m.avatarUrl,
+            roleLabel: String(m.role),
+            meta: formatInGameRoles(m.inGameRoles),
+          })),
+        );
 
     load
       .then((rows) => {

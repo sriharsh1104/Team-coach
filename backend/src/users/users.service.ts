@@ -956,4 +956,89 @@ export class UsersService {
       data: { profileCompletionExpiresAt: null },
     });
   }
+
+  async blockUser(blockerId: string, blockedId: string) {
+    if (blockerId === blockedId) {
+      throw new BadRequestException('You cannot block yourself');
+    }
+    const target = await this.prisma.user.findUnique({
+      where: { id: blockedId },
+      select: { id: true },
+    });
+    if (!target) throw new NotFoundException('User not found');
+    await this.prisma.userBlock.upsert({
+      where: {
+        blockerId_blockedId: { blockerId, blockedId },
+      },
+      create: { blockerId, blockedId },
+      update: {},
+    });
+    return { blocked: true, blockedId };
+  }
+
+  async unblockUser(blockerId: string, blockedId: string) {
+    await this.prisma.userBlock.deleteMany({
+      where: { blockerId, blockedId },
+    });
+    return { blocked: false, blockedId };
+  }
+
+  async listBlockedUsers(blockerId: string) {
+    const rows = await this.prisma.userBlock.findMany({
+      where: { blockerId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        blocked: { select: { id: true, name: true, avatarUrl: true } },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.blocked.id,
+      name: r.blocked.name,
+      avatarUrl: r.blocked.avatarUrl,
+      blockedAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async isBlockedEitherWay(a: string, b: string): Promise<boolean> {
+    const hit = await this.prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: a, blockedId: b },
+          { blockerId: b, blockedId: a },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!hit;
+  }
+
+  async reportUser(
+    reporterId: string,
+    reportedId: string,
+    reason: string,
+    opts?: { channelKey?: string; messageId?: string },
+  ) {
+    if (reporterId === reportedId) {
+      throw new BadRequestException('You cannot report yourself');
+    }
+    const cleaned = reason.trim();
+    if (cleaned.length < 3) {
+      throw new BadRequestException('Please describe why you are reporting');
+    }
+    const target = await this.prisma.user.findUnique({
+      where: { id: reportedId },
+      select: { id: true },
+    });
+    if (!target) throw new NotFoundException('User not found');
+    const row = await this.prisma.userReport.create({
+      data: {
+        reporterId,
+        reportedId,
+        reason: cleaned.slice(0, 500),
+        channelKey: opts?.channelKey?.slice(0, 120) ?? null,
+        messageId: opts?.messageId ?? null,
+      },
+    });
+    return { id: row.id, reported: true };
+  }
 }

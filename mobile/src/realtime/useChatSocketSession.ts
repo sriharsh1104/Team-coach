@@ -38,6 +38,10 @@ export function useChatSocketSession() {
     let cancelled = false;
     void getToken().then((token) => {
       if (!token || cancelled) return;
+      // Org/guild seat changes keep the same JWT — force a fresh handshake so
+      // server socket.data.orgId matches the new seat (shared socket used to
+      // reuse the old connection and fail organization/guild joins).
+      disconnectChatSocket();
       connectChatSocket(token);
       void prefetchChatHistories({ force: true });
     });

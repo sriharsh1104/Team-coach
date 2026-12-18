@@ -163,21 +163,25 @@ export class ChatService {
     }
 
     // Guild chat, Organization chat, and DMs are open to roster players and
-    // guild-only members
-    // alike — resolve orgId from whichever membership the caller actually
-    // has, same as getChatContext.
-    const guild = await this.prisma.guildMembership.findFirst({
-      where: { userId },
-    });
-    const roster = guild
-      ? null
-      : await this.prisma.membership.findFirst({ where: { userId } });
-    const orgId = guild?.orgId ?? roster?.orgId;
+    // guild-only members alike — same seat resolution as getChatContext
+    // (roster preferred when both exist, never skip one seat).
+    const [roster, guild] = await Promise.all([
+      this.prisma.membership.findFirst({ where: { userId } }),
+      this.prisma.guildMembership.findFirst({ where: { userId } }),
+    ]);
+    const orgId = roster?.orgId ?? guild?.orgId;
     if (!orgId) {
-      throw new NotFoundException('You are not part of a guild yet');
+      throw new NotFoundException(
+        channelKey === ORGANIZATION_CHANNEL
+          ? 'You are not part of an org yet'
+          : 'You are not part of a guild yet',
+      );
     }
     await this.assertChannelAccess(userId, orgId, channelKey);
-    return { orgId, joinedAt: guild?.createdAt ?? roster!.createdAt };
+    return {
+      orgId,
+      joinedAt: roster?.createdAt ?? guild!.createdAt,
+    };
   }
 
   /** Sorted DM channel key so either side resolves the same room. */
@@ -984,7 +988,7 @@ export class ChatService {
       text?: string;
       channelKey?: string;
       mediaUrl?: string;
-      mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO';
+      mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
       replyToId?: string;
       clientId?: string;
       /** Skip Expo push (e.g. scrim auto-post that already sent its own push). */
@@ -995,6 +999,24 @@ export class ChatService {
   ) {
     const channelKey = input.channelKey?.trim() || ORG_CHANNEL;
     const { orgId } = await this.resolveChannel(userId, channelKey);
+
+    const dmPeer = this.parseDmPeer(channelKey, userId);
+    if (dmPeer) {
+      const blocked = await this.prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: dmPeer },
+            { blockerId: dmPeer, blockedId: userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) {
+        throw new ForbiddenException(
+          'You cannot message this user (block in place)',
+        );
+      }
+    }
 
     const text = input.text?.trim() || null;
     const clientId = input.clientId?.trim() || null;
@@ -1279,7 +1301,7 @@ export class ChatService {
             text: source.text ?? undefined,
             mediaUrl: source.mediaUrl ?? undefined,
             mediaType:
-              (source.mediaType as 'IMAGE' | 'VIDEO' | 'AUDIO' | null) ??
+              (source.mediaType as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null) ??
               undefined,
             forwarded: true,
           },
@@ -1971,6 +1993,7 @@ export class ChatService {
     if (message.text) return message.text.slice(0, 80);
     if (message.mediaType === 'IMAGE') return '📷 Photo';
     if (message.mediaType === 'VIDEO') return '🎬 Video';
+    if (message.mediaType === 'FILE') return '📎 Document';
     return '';
   }
 
@@ -2170,7 +2193,7 @@ export class ChatService {
     senderId: string,
     skipUserIds: string[] = [],
     latestText: string | null = null,
-    mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | null,
+    mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null,
     messageId?: string | null,
   ) {
     const skip = new Set(skipUserIds);
@@ -2326,7 +2349,9 @@ export class ChatService {
             ? 'Sent a photo'
             : mediaType === 'AUDIO'
               ? 'Sent a voice note'
-              : 'New message');
+              : mediaType === 'FILE'
+                ? 'Sent a document'
+                : 'New message');
       const body =
         stacked.length > 0
           ? stacked.join('\n')
@@ -2399,7 +2424,9 @@ export class ChatService {
             ? 'Sent a photo'
             : r.mediaType === 'AUDIO'
               ? 'Sent a voice note'
-              : 'New message');
+              : r.mediaType === 'FILE'
+                ? 'Sent a document'
+                : 'New message');
       return line;
     });
   }

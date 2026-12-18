@@ -98,12 +98,14 @@ export function sendChatMessage(input: {
   channelKey: string;
   text: string;
   replyToId?: string;
+  clientId?: string;
 }) {
   return apiClient
     .post<{ ok: boolean; id: string }>('/chat/messages', {
       channelKey: input.channelKey,
       text: input.text,
       replyToId: input.replyToId,
+      clientId: input.clientId,
     })
     .then((res) => res.data);
 }
@@ -340,7 +342,7 @@ type CloudinarySign =
 
 type ChatMediaUploadResult = {
   mediaUrl: string;
-  mediaType: 'IMAGE' | 'VIDEO';
+  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   fileKey: string;
   mediaPostId: string | null;
 };
@@ -395,9 +397,18 @@ export async function uploadChatMedia(
     options.onProgress?.({ phase, fraction });
 
   report('preparing', 0);
+  const original = { uri: file.uri, fileName: file.fileName, mimeType: file.mimeType };
+  const isAv =
+    original.mimeType.startsWith('image/') ||
+    original.mimeType.startsWith('video/');
+
+  // Documents / audio go straight to the API proxy (no Cloudinary image/video sign).
+  if (!isAv) {
+    return uploadPrepared(original, report, options.signal, true);
+  }
+
   // Compression is only an optimisation — if it throws or hangs, send the
   // original file instead of blocking the message.
-  const original = { uri: file.uri, fileName: file.fileName, mimeType: file.mimeType };
   let prepared = original;
   try {
     prepared = await compressForUpload(file);
@@ -425,6 +436,7 @@ async function uploadPrepared(
   prepared: { uri: string; fileName: string; mimeType: string },
   report: (phase: UploadProgress['phase'], fraction: number) => void,
   signal?: AbortSignal,
+  forceApiProxy = false,
 ): Promise<ChatMediaUploadResult> {
   const resourceType = prepared.mimeType.startsWith('video/')
     ? ('video' as const)
@@ -435,6 +447,7 @@ async function uploadPrepared(
     report('uploading', 0.05 + 0.9 * uploadFraction(evt));
 
   try {
+    if (forceApiProxy) throw new Error('skip-cdn');
     const sign = await apiClient
       .get<CloudinarySign>('/chat/media/upload-sign', {
         params: { resourceType },
@@ -535,6 +548,9 @@ function watchAppState() {
       return;
     }
     syncDeliveredOnConnect(sharedSocket);
+    void import('../chat/outboxFlush')
+      .then((m) => m.flushOutbox())
+      .catch(() => undefined);
   });
 }
 

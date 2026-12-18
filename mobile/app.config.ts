@@ -148,6 +148,7 @@ const expoConfig: ExpoConfig = {
       },
     ],
     'expo-secure-store',
+    'expo-sqlite',
     'react-native-compressor',
     '@react-native-google-signin/google-signin',
     [

@@ -11,6 +11,7 @@ import {
   cacheSet,
   hydrateQueryCache,
 } from '../api/queryCache';
+import { upsertLocalMessages } from './localDb';
 
 /** Cap background prefetch so boot stays light on data + battery. */
 export const MAX_PREFETCH_CHANNELS = 8;
@@ -51,6 +52,7 @@ function mergeMessages(
 function persistChannelHistory(channelKey: string, rows: ChatMessage[]) {
   if (!rows.length) return;
   cacheSet(CacheKeys.chatHistory(channelKey, false), rows);
+  void upsertLocalMessages('', channelKey, rows as unknown as Array<Record<string, unknown>>);
 }
 
 /**

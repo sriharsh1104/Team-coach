@@ -5,7 +5,7 @@ import * as IntentLauncher from 'expo-intent-launcher';
 type ShareOpts = {
   text?: string | null;
   mediaUrl?: string | null;
-  mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
+  mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null;
 };
 
 async function ensureLocalFile(
@@ -14,7 +14,13 @@ async function ensureLocalFile(
 ): Promise<string> {
   if (uri.startsWith('file://') || uri.startsWith('content://')) return uri;
   const ext =
-    mediaType === 'VIDEO' ? 'mp4' : mediaType === 'AUDIO' ? 'm4a' : 'jpg';
+    mediaType === 'VIDEO'
+      ? 'mp4'
+      : mediaType === 'AUDIO'
+        ? 'm4a'
+        : mediaType === 'FILE'
+          ? 'bin'
+          : 'jpg';
   const dest = `${FileSystem.cacheDirectory}share-${Date.now()}.${ext}`;
   const downloaded = await FileSystem.downloadAsync(uri, dest);
   return downloaded.uri;
@@ -23,6 +29,7 @@ async function ensureLocalFile(
 function mimeFor(mediaType: ShareOpts['mediaType']): string {
   if (mediaType === 'VIDEO') return 'video/mp4';
   if (mediaType === 'AUDIO') return 'audio/mp4';
+  if (mediaType === 'FILE') return 'application/octet-stream';
   return 'image/jpeg';
 }
 

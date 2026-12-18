@@ -26,8 +26,8 @@ export class SendMessageDto {
   mediaUrl?: string;
 
   @IsOptional()
-  @IsIn(['IMAGE', 'VIDEO', 'AUDIO'])
-  mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  @IsIn(['IMAGE', 'VIDEO', 'AUDIO', 'FILE'])
+  mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
 
   /** Client-generated id so the sender can reconcile an optimistic bubble. */
   @IsOptional()

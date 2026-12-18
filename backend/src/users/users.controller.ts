@@ -165,6 +165,42 @@ export class UsersController {
     return this.usersService.clearPushToken(user.userId, dto);
   }
 
+  @Get('me/blocked')
+  listBlocked(@CurrentUser() user: { userId: string }) {
+    return this.usersService.listBlockedUsers(user.userId);
+  }
+
+  @Post('me/block/:id')
+  blockUser(
+    @CurrentUser() user: { userId: string },
+    @Param('id') blockedId: string,
+  ) {
+    return this.usersService.blockUser(user.userId, blockedId);
+  }
+
+  @Delete('me/block/:id')
+  unblockUser(
+    @CurrentUser() user: { userId: string },
+    @Param('id') blockedId: string,
+  ) {
+    return this.usersService.unblockUser(user.userId, blockedId);
+  }
+
+  @Post('me/report/:id')
+  reportUser(
+    @CurrentUser() user: { userId: string },
+    @Param('id') reportedId: string,
+    @Body()
+    body: { reason?: string; channelKey?: string; messageId?: string },
+  ) {
+    return this.usersService.reportUser(
+      user.userId,
+      reportedId,
+      body.reason ?? '',
+      { channelKey: body.channelKey, messageId: body.messageId },
+    );
+  }
+
   @Get(':id/profile')
   getMemberProfile(
     @CurrentUser() user: { userId: string },

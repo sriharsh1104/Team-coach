@@ -9,6 +9,7 @@ export type AttachOption =
   | 'photo'
   | 'video'
   | 'camera'
+  | 'document'
   | 'record'
   | 'voiceNote'
   | 'reminder'
@@ -36,6 +37,7 @@ export function AttachMenu({ onPickMedia }: Props) {
     { key: 'photo', label: 'Gallery', icon: 'images-outline', tint: '#5b8def' },
     { key: 'camera', label: 'Camera', icon: 'camera-outline', tint: '#4aa3ff' },
     { key: 'video', label: 'Video', icon: 'videocam-outline', tint: '#e05c6c' },
+    { key: 'document', label: 'Document', icon: 'book-outline', tint: '#7d8ca8' },
     { key: 'poll', label: 'Poll', icon: 'bar-chart-outline', tint: '#f0a202' },
     { key: 'voiceNote', label: 'Audio', icon: 'mic-outline', tint: '#e05c6c' },
     { key: 'record', label: 'Record', icon: 'stop-circle', tint: '#c0392b' },

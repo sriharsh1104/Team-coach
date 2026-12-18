@@ -6,6 +6,8 @@ import { clearPendingOpenVoice } from '../notifications/openVoiceChannel';
 import { setActiveChatChannel } from '../notifications/activeChatChannel';
 import { clearPrivateReplyDraft } from '../chat/privateReplyDraft';
 import { clearOrgHeaderCache } from '../ui/orgHeaderCache';
+import { resetLocalDbConnection } from '../chat/localDb';
+import { clearMyStatus } from '../chat/statusStories';
 
 /**
  * Wipe device-local data that must not leak across accounts on the same
@@ -14,6 +16,8 @@ import { clearOrgHeaderCache } from '../ui/orgHeaderCache';
  */
 export async function clearAccountScopedLocalData(): Promise<void> {
   await cacheClearAll();
+  await resetLocalDbConnection();
+  await clearMyStatus();
   await clearSessionSnapshot();
   clearOrgHeaderCache();
   clearPendingOpenChat();

@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
 import { MainStackParamList } from '../navigation/types';
@@ -30,6 +35,13 @@ import {
   TimeFormatId,
 } from '../datetime/formats';
 import { useDateTimeFormat } from '../datetime/DateTimeFormatContext';
+import {
+  exportLocalBackup,
+  importLocalBackup,
+} from '../chat/localDb';
+import { DEFERRED_CHAT_FEATURES } from '../chat/statusStories';
+import { emitToast } from '../ui/toastBus';
+import { apiErrorMessage } from '../api/apiErrorMessage';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Settings'>;
 
@@ -176,6 +188,85 @@ export function SettingsScreen({ navigation }: Props) {
             onPress={() => setDateTimePickerOpen(true)}
             last
           />
+        </View>
+
+        <Text style={styles.sectionLabel}>Chats</Text>
+        <View style={styles.group}>
+          <SettingsRow
+            icon="download-outline"
+            label="Export chat backup"
+            subtitle="Save local message history as JSON"
+            onPress={() => {
+              void (async () => {
+                try {
+                  const backup = await exportLocalBackup();
+                  if (!backup) {
+                    emitToast('Backup not available on this device');
+                    return;
+                  }
+                  const body = JSON.stringify(backup);
+                  const path = `${FileSystem.cacheDirectory ?? ''}team-coach-chat-backup.json`;
+                  await FileSystem.writeAsStringAsync(path, body);
+                  await Share.share(
+                    Platform.OS === 'ios'
+                      ? { url: path, message: 'Team Coach chat backup' }
+                      : { message: body.slice(0, 200_000), title: 'Chat backup' },
+                  );
+                  emitToast(
+                    `Exported ${backup.messages.length} messages`,
+                  );
+                } catch (err) {
+                  emitToast(apiErrorMessage(err, 'Export failed'));
+                }
+              })();
+            }}
+          />
+          <SettingsRow
+            icon="cloud-upload-outline"
+            label="Restore chat backup"
+            subtitle="Import a previously exported JSON file"
+            onPress={() => {
+              void (async () => {
+                try {
+                  const picked = await DocumentPicker.getDocumentAsync({
+                    type: 'application/json',
+                    copyToCacheDirectory: true,
+                  });
+                  if (picked.canceled || !picked.assets?.[0]) return;
+                  const raw = await FileSystem.readAsStringAsync(
+                    picked.assets[0].uri,
+                  );
+                  const parsed = JSON.parse(raw) as {
+                    messages?: unknown[];
+                    outbox?: unknown[];
+                  };
+                  const result = await importLocalBackup(
+                    parsed as Parameters<typeof importLocalBackup>[0],
+                  );
+                  emitToast(`Restored ${result.imported} messages`);
+                } catch (err) {
+                  emitToast(apiErrorMessage(err, 'Restore failed'));
+                }
+              })();
+            }}
+            last
+          />
+        </View>
+
+        <Text style={styles.sectionLabel}>Coming later</Text>
+        <View style={styles.group}>
+          {DEFERRED_CHAT_FEATURES.map((feat, idx) => (
+            <SettingsRow
+              key={feat.id}
+              icon="information-circle-outline"
+              label={feat.title}
+              subtitle={feat.blurb}
+              onPress={() =>
+                Alert.alert(feat.title, `${feat.blurb}\n\nNot shipping yet.`)
+              }
+              last={idx === DEFERRED_CHAT_FEATURES.length - 1}
+            />
+          ))}
         </View>
 
         <Text style={styles.sectionLabel}>Support</Text>

@@ -27,6 +27,10 @@ type Props = {
   onDeleteChat?: () => void;
   /** Group (guild / team / org) — empties history for the caller only. */
   onClearChat?: () => void;
+  /** DM peer block — hides their messages / stops DMs both ways server-side. */
+  onBlockPeer?: () => void;
+  /** Report peer (opens reason prompt upstream). */
+  onReportPeer?: () => void;
 };
 
 function MenuRow({
@@ -79,6 +83,8 @@ export function ConversationOptionsSheet({
   onSaveNickname,
   onDeleteChat,
   onClearChat,
+  onBlockPeer,
+  onReportPeer,
 }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(sheetStyles);
@@ -96,6 +102,8 @@ export function ConversationOptionsSheet({
   const canNickname = !!peerUserId && !!onSaveNickname;
   const canDelete = !!peerUserId && !!onDeleteChat;
   const canClear = !peerUserId && !!onClearChat;
+  const canBlock = !!peerUserId && !!onBlockPeer;
+  const canReport = !!peerUserId && !!onReportPeer;
 
   return (
     <Modal
@@ -133,6 +141,32 @@ export function ConversationOptionsSheet({
                     icon="pencil-outline"
                     label={nickname ? 'Edit Nickname' : 'Set Nickname'}
                     onPress={() => setEditingNick(true)}
+                    colors={colors}
+                    styles={styles}
+                  />
+                ) : null}
+                {canBlock ? (
+                  <MenuRow
+                    icon="ban"
+                    label="Block"
+                    danger
+                    onPress={() => {
+                      onClose();
+                      onBlockPeer?.();
+                    }}
+                    colors={colors}
+                    styles={styles}
+                  />
+                ) : null}
+                {canReport ? (
+                  <MenuRow
+                    icon="flag-outline"
+                    label="Report"
+                    danger
+                    onPress={() => {
+                      onClose();
+                      onReportPeer?.();
+                    }}
                     colors={colors}
                     styles={styles}
                   />

@@ -7,6 +7,8 @@ import {
   RefreshControl,
   Modal,
   Pressable,
+  Alert,
+  TextInput,
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
@@ -52,6 +54,14 @@ import {
 } from '../../notifications/openChatChannel';
 import { prefetchChannelHistory } from '../../chat/prefetchChatHistories';
 import { setPrivateReplyDraft } from '../../chat/privateReplyDraft';
+import { searchLocalMessages } from '../../chat/localDb';
+import {
+  clearMyStatus,
+  getMyStatus,
+  setMyStatus,
+  type MyStatus,
+} from '../../chat/statusStories';
+import * as usersApi from '../../api/users';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
 import { ChatFlowHeader } from './ChatFlowHeader';
@@ -109,10 +119,19 @@ function activeFromOpenRequest(req: {
 
 type PersonRow = { key: string; kind: 'dm'; channel: ChatChannel };
 
+type MessageHit = {
+  id: string;
+  channelKey: string;
+  senderName: string;
+  text: string | null;
+  createdAt: string;
+};
+
 type InboxRow =
   | { key: string; kind: 'section'; label: string; soft?: boolean }
   | { key: string; kind: 'group'; channel: ChatChannel }
   | PersonRow
+  | { key: string; kind: 'message'; hit: MessageHit }
   | { key: string; kind: 'skeleton' }
   | { key: string; kind: 'empty' }
   | { key: string; kind: 'loadMore' };
@@ -179,11 +198,19 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [newChatQuery, setNewChatQuery] = useState('');
   /** Inbox long-press target for mute / nickname. */
   const [optionsChannel, setOptionsChannel] = useState<ChatChannel | null>(null);
+  const [messageHits, setMessageHits] = useState<MessageHit[]>([]);
+  const [myStatus, setMyStatusState] = useState<MyStatus | null>(null);
+  const [statusDraft, setStatusDraft] = useState('');
+  const [statusOpen, setStatusOpen] = useState(false);
 
   useEffect(() => {
     setFloatingTabChatOpen(!!active);
     return () => setFloatingTabChatOpen(false);
   }, [active]);
+
+  useEffect(() => {
+    void getMyStatus().then(setMyStatusState);
+  }, []);
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     await revalidate(
@@ -386,6 +413,24 @@ export function ChatHubScreen({ onLoadError }: Props) {
     loadMore: loadMorePeople,
     total: peopleTotal,
   } = usePagedSearch({ items: peopleRows, match: matchPerson });
+
+  useEffect(() => {
+    const q = peopleDraft.trim();
+    if (q.length < 2) {
+      setMessageHits([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void searchLocalMessages(q, 20).then((rows) => {
+        if (!cancelled) setMessageHits(rows);
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [peopleDraft]);
 
   // Presence for every teammate (inbox rows + Online strip), live via
   // presence:update — includes people you've never DM'd yet.
@@ -858,6 +903,17 @@ export function ChatHubScreen({ onLoadError }: Props) {
 
   const inboxRows = useMemo((): InboxRow[] => {
     const rows: InboxRow[] = [];
+    if (messageHits.length > 0) {
+      rows.push({
+        key: 'sec-msg',
+        kind: 'section',
+        label: 'Messages',
+        soft: true,
+      });
+      for (const hit of messageHits) {
+        rows.push({ key: `m:${hit.id}`, kind: 'message', hit });
+      }
+    }
     const showGroups =
       !peopleQuery ||
       groupChannels.some((c) => c.title.toLowerCase().includes(peopleQuery));
@@ -884,12 +940,13 @@ export function ChatHubScreen({ onLoadError }: Props) {
     }
     if (isLoadingInbox) {
       rows.push({ key: 'skeleton', kind: 'skeleton' });
-    } else if (teammates.length === 0) {
+    } else if (teammates.length === 0 && messageHits.length === 0) {
       rows.push({ key: 'empty', kind: 'empty' });
     } else if (
       peopleQuery &&
       peopleTotal === 0 &&
-      !showGroups
+      !showGroups &&
+      messageHits.length === 0
     ) {
       rows.push({ key: 'empty', kind: 'empty' });
     } else if (
@@ -909,7 +966,81 @@ export function ChatHubScreen({ onLoadError }: Props) {
     isLoadingInbox,
     teammates.length,
     startDmTeammates.length,
+    messageHits,
   ]);
+
+  const blockPeer = useCallback(
+    (peerUserId: string, channelKey: string) => {
+      void (async () => {
+        const ok = await confirmAsync(
+          'Block this person?',
+          'You will not be able to message each other until you unblock them.',
+          'Block',
+          'Cancel',
+          true,
+        );
+        if (!ok) return;
+        try {
+          await usersApi.blockUser(peerUserId);
+          emitToast('Blocked');
+          setChannels((prev) =>
+            prev.filter((c) => c.channelKey !== channelKey),
+          );
+          setActive((prev) =>
+            prev?.channelKey === channelKey ? null : prev,
+          );
+          void load({ force: true });
+        } catch (err) {
+          emitToast(apiErrorMessage(err, 'Could not block'));
+        }
+      })();
+    },
+    [load],
+  );
+
+  const reportPeer = useCallback(
+    (peerUserId: string, channelKey: string) => {
+      Alert.alert('Report', 'Why are you reporting this person?', [
+        {
+          text: 'Spam',
+          onPress: () => {
+            void usersApi
+              .reportUser(peerUserId, 'Spam', { channelKey })
+              .then(() => emitToast('Report submitted'))
+              .catch((err) =>
+                emitToast(apiErrorMessage(err, 'Could not report')),
+              );
+          },
+        },
+        {
+          text: 'Harassment',
+          onPress: () => {
+            void usersApi
+              .reportUser(peerUserId, 'Harassment', { channelKey })
+              .then(() => emitToast('Report submitted'))
+              .catch((err) =>
+                emitToast(apiErrorMessage(err, 'Could not report')),
+              );
+          },
+        },
+        {
+          text: 'Other',
+          onPress: () => {
+            void usersApi
+              .reportUser(peerUserId, 'Inappropriate behaviour', {
+                channelKey,
+              })
+              .then(() => emitToast('Report submitted'))
+              .catch((err) =>
+                emitToast(apiErrorMessage(err, 'Could not report')),
+              );
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    },
+    [],
+  );
 
   if (active) {
     const top = overlayStack[overlayStack.length - 1] ?? null;
@@ -1130,10 +1261,48 @@ export function ChatHubScreen({ onLoadError }: Props) {
         <ListSearchField
           value={peopleDraft}
           onChangeText={setPeopleDraft}
-          placeholder="Search by name or email"
+          placeholder="Search chats or messages"
           accessibilityLabel="Search chats"
         />
       </View>
+      <SoftPressable
+        style={[
+          styles.statusRow,
+          { borderColor: theme.border, backgroundColor: theme.surface },
+        ]}
+        onPress={() => {
+          setStatusDraft(myStatus?.text ?? '');
+          setStatusOpen(true);
+        }}
+        pressScale={0.98}
+        accessibilityRole="button"
+        accessibilityLabel="My status"
+      >
+        <View
+          style={[
+            styles.statusRing,
+            {
+              borderColor: myStatus ? theme.chrome : theme.border,
+            },
+          ]}
+        >
+          <ChannelAvatar
+            uri={user?.avatarUrl}
+            size={40}
+            fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
+            previewable={false}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.rowTitle, { color: theme.text }]}>My status</Text>
+          <Text
+            style={[styles.preview, { color: theme.textMuted }]}
+            numberOfLines={1}
+          >
+            {myStatus?.text ?? 'Tap to add a 24h status'}
+          </Text>
+        </View>
+      </SoftPressable>
       <OnlineNowStrip
         users={onlineNow}
         onPressUser={startDirectFromContact}
@@ -1163,11 +1332,51 @@ export function ChatHubScreen({ onLoadError }: Props) {
               <Text
                 style={[
                   item.soft ? styles.sectionSoft : styles.section,
-                  { color: item.soft ? theme.textDim : theme.textMuted },
+                  { color: theme.textMuted },
                 ]}
               >
                 {item.label}
               </Text>
+            );
+          }
+          if (item.kind === 'message') {
+            const hit = item.hit;
+            const ch = channels.find((c) => c.channelKey === hit.channelKey);
+            return (
+              <SoftPressable
+                style={[
+                  styles.row,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+                onPress={() =>
+                  openChannel({
+                    channelKey: hit.channelKey,
+                    title: ch?.title ?? hit.channelKey,
+                    type: hit.channelKey.startsWith('dm:') ? 'DM' : 'ORG',
+                    memberCount: ch?.memberCount ?? null,
+                    peerUserId: ch?.peerUserId ?? null,
+                    muted: ch?.muted ?? false,
+                    peerAvatarUrl: ch?.peerAvatarUrl ?? null,
+                    unreadCount: ch?.unreadCount ?? 0,
+                  })
+                }
+                pressScale={0.985}
+                accessibilityRole="button"
+                accessibilityLabel={`Message from ${hit.senderName}`}
+              >
+                <View style={styles.rowMain}>
+                  <Text style={[styles.rowTitle, { color: theme.text }]}>
+                    {hit.senderName}
+                    {ch?.title ? ` · ${ch.title}` : ''}
+                  </Text>
+                  <Text
+                    style={[styles.preview, { color: theme.textMuted }]}
+                    numberOfLines={2}
+                  >
+                    {hit.text}
+                  </Text>
+                </View>
+              </SoftPressable>
             );
           }
           if (item.kind === 'loadMore') {
@@ -1447,7 +1656,101 @@ export function ChatHubScreen({ onLoadError }: Props) {
             ? () => clearGroupForMe(optionsChannel)
             : undefined
         }
+        onBlockPeer={
+          optionsChannel?.type === 'DM' && optionsChannel.peerUserId
+            ? () =>
+                blockPeer(
+                  optionsChannel.peerUserId!,
+                  optionsChannel.channelKey,
+                )
+            : undefined
+        }
+        onReportPeer={
+          optionsChannel?.type === 'DM' && optionsChannel.peerUserId
+            ? () =>
+                reportPeer(
+                  optionsChannel.peerUserId!,
+                  optionsChannel.channelKey,
+                )
+            : undefined
+        }
       />
+      <Modal
+        visible={statusOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setStatusOpen(false)}
+      >
+        <Pressable
+          style={styles.statusModalRoot}
+          onPress={() => setStatusOpen(false)}
+        >
+          <Pressable
+            style={[styles.statusModalPanel, { backgroundColor: theme.bg }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={[styles.inboxTitle, { color: theme.text }]}>
+              My status
+            </Text>
+            <Text style={{ color: theme.textMuted, marginBottom: 10 }}>
+              Visible on this device for 24 hours.
+            </Text>
+            <TextInput
+              value={statusDraft}
+              onChangeText={setStatusDraft}
+              placeholder="What's up?"
+              placeholderTextColor={theme.textMuted}
+              maxLength={140}
+              style={[
+                styles.statusInput,
+                {
+                  color: theme.text,
+                  borderColor: theme.border,
+                  backgroundColor: theme.surface,
+                },
+              ]}
+            />
+            <View style={styles.statusActions}>
+              {myStatus ? (
+                <SoftPressable
+                  onPress={() => {
+                    void clearMyStatus().then(() => {
+                      setMyStatusState(null);
+                      setStatusOpen(false);
+                      emitToast('Status cleared');
+                    });
+                  }}
+                  pressScale={0.97}
+                >
+                  <Text style={{ color: theme.danger, fontWeight: '700' }}>
+                    Clear
+                  </Text>
+                </SoftPressable>
+              ) : (
+                <View />
+              )}
+              <SoftPressable
+                onPress={() => {
+                  void setMyStatus(statusDraft)
+                    .then((row) => {
+                      setMyStatusState(row);
+                      setStatusOpen(false);
+                      emitToast('Status set');
+                    })
+                    .catch((err) =>
+                      emitToast(apiErrorMessage(err, 'Could not set status')),
+                    );
+                }}
+                pressScale={0.97}
+              >
+                <Text style={{ color: theme.link, fontWeight: '700' }}>
+                  Save
+                </Text>
+              </SoftPressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -1593,5 +1896,48 @@ const styles = StyleSheet.create({
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 12,
+    marginTop: 8,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  statusRing: {
+    borderWidth: 2,
+    borderRadius: 26,
+    padding: 2,
+  },
+  statusModalRoot: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
+  },
+  statusModalPanel: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 28,
+  },
+  statusInput: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    minHeight: 44,
+  },
+  statusActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 14,
   },
 });

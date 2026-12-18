@@ -94,7 +94,7 @@ export interface ChatReplyPreview {
   id: string;
   text: string | null;
   senderName: string;
-  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
+  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null;
   deleted?: boolean;
 }
 
@@ -140,7 +140,7 @@ export interface ChatMessage {
   senderGame?: string | null;
   text: string | null;
   mediaUrl: string | null;
-  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | null;
+  mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null;
   createdAt: string;
   editedAt?: string | null;
   /** Soft-delete — clients render "This message has been deleted". */

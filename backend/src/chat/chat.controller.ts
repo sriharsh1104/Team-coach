@@ -529,7 +529,7 @@ export class ChatController {
     // there's no need for the Cloudinary-direct-upload path images/video use.
     FileInterceptor(
       'file',
-      mediaFileInterceptorOptions(50 * 1024 * 1024, true),
+      mediaFileInterceptorOptions(50 * 1024 * 1024, true, true),
     ),
   )
   async uploadChatMedia(
@@ -541,13 +541,15 @@ export class ChatController {
       `[chat-media] POST /chat/media (guild/org/DM attachment) user=${user.userId} mime=${file.mimetype} bytes=${file.buffer?.length ?? file.size ?? 0}`,
     );
     await this.chatService.getChatContext(user.userId);
-    const mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' = file.mimetype.startsWith(
+    const mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' = file.mimetype.startsWith(
       'audio/',
     )
       ? 'AUDIO'
       : file.mimetype.startsWith('video/')
         ? 'VIDEO'
-        : 'IMAGE';
+        : file.mimetype.startsWith('image/')
+          ? 'IMAGE'
+          : 'FILE';
     const stored = await this.storage.storeUploadedFile(file);
     return this.finalizeChatMedia(user.userId, stored.fileKey, mediaType);
   }
@@ -555,7 +557,7 @@ export class ChatController {
   private async finalizeChatMedia(
     userId: string,
     fileKey: string,
-    mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO',
+    mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE',
   ) {
     // Always store the API proxy path (not a raw Cloudinary delivery URL).
     // Signed CDN URLs expire (~1h) and then chat history thumbnails die;
@@ -567,10 +569,10 @@ export class ChatController {
     );
     const mediaUrl = `/chat/files/${encodeURIComponent(fileKey)}?token=${token}`;
 
-    // Voice notes don't mirror into the Media Feed — it's a photos/videos
-    // grid, a note-to-self "listen to this clip" dump would be clutter.
+    // Voice notes / documents don't mirror into the Media Feed — photos/videos
+    // grid only.
     let mediaPostId: string | null = null;
-    if (mediaType !== 'AUDIO') {
+    if (mediaType === 'IMAGE' || mediaType === 'VIDEO') {
       try {
         const post = await this.mediaService.createPost(
           userId,
