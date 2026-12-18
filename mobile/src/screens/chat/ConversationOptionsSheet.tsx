@@ -12,6 +12,7 @@ import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
 import { AppIcon, AppIconName } from '../../ui/AppIcon';
+import { runAfterModalDismiss } from '../../ui/runAfterModalDismiss';
 
 type Props = {
   visible: boolean;
@@ -152,7 +153,9 @@ export function ConversationOptionsSheet({
                     danger
                     onPress={() => {
                       onClose();
-                      onBlockPeer?.();
+                      // Let this sheet's Modal finish closing before the
+                      // themed confirm Modal opens (Android APK stacking).
+                      runAfterModalDismiss(() => onBlockPeer?.());
                     }}
                     colors={colors}
                     styles={styles}
@@ -165,7 +168,7 @@ export function ConversationOptionsSheet({
                     danger
                     onPress={() => {
                       onClose();
-                      onReportPeer?.();
+                      runAfterModalDismiss(() => onReportPeer?.());
                     }}
                     colors={colors}
                     styles={styles}
@@ -178,7 +181,7 @@ export function ConversationOptionsSheet({
                     danger
                     onPress={() => {
                       onClose();
-                      onDeleteChat?.();
+                      runAfterModalDismiss(() => onDeleteChat?.());
                     }}
                     colors={colors}
                     styles={styles}
@@ -191,7 +194,7 @@ export function ConversationOptionsSheet({
                     danger
                     onPress={() => {
                       onClose();
-                      onClearChat?.();
+                      runAfterModalDismiss(() => onClearChat?.());
                     }}
                     colors={colors}
                     styles={styles}

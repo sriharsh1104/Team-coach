@@ -1,5 +1,5 @@
 import { Alert, Platform } from 'react-native';
-import { confirmAsync } from '../confirmAsync';
+import { confirmAsync, setConfirmHandler } from '../confirmAsync';
 
 const originalOS = Platform.OS;
 
@@ -10,6 +10,8 @@ const originalOS = Platform.OS;
 
 afterEach(() => {
   (Platform as any).OS = originalOS;
+  setConfirmHandler(null);
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -31,21 +33,34 @@ describe('confirmAsync', () => {
     expect(await confirmAsync('Title', 'Message')).toBe(false);
   });
 
-  it('uses the real Alert.alert on native, resolving true when the confirm button is pressed', async () => {
+  it('uses the themed ConfirmModalHost when a handler is wired', async () => {
+    (Platform as any).OS = 'android';
+    setConfirmHandler((req) => req.resolve(true));
+
+    expect(await confirmAsync('Delete entry', 'Remove "test"?', 'Delete')).toBe(true);
+  });
+
+  it('falls back to Alert.alert on native when no host is mounted', async () => {
+    jest.useFakeTimers();
     (Platform as any).OS = 'ios';
     jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
       buttons?.find((b) => b.text === 'Delete')?.onPress?.(undefined as any);
     });
 
-    expect(await confirmAsync('Delete entry', 'Remove "test"?', 'Delete')).toBe(true);
+    const pending = confirmAsync('Delete entry', 'Remove "test"?', 'Delete');
+    await jest.runAllTimersAsync();
+    expect(await pending).toBe(true);
   });
 
-  it('resolves false when Cancel is pressed on native', async () => {
+  it('resolves false when Cancel is pressed on the Alert fallback', async () => {
+    jest.useFakeTimers();
     (Platform as any).OS = 'android';
     jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
       buttons?.find((b) => b.text === 'Cancel')?.onPress?.(undefined as any);
     });
 
-    expect(await confirmAsync('Title', 'Message')).toBe(false);
+    const pending = confirmAsync('Title', 'Message');
+    await jest.runAllTimersAsync();
+    expect(await pending).toBe(false);
   });
 });

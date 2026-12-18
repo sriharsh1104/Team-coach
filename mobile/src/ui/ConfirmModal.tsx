@@ -24,11 +24,13 @@ export function ConfirmModalHost() {
     return () => setConfirmHandler(null);
   }, []);
 
-  const visible = !!req;
+  // Mount the Modal only while open — keeping a hidden Modal around after
+  // another sheet dismisses is a common Android APK glitch (blank / system look).
+  if (!req) return null;
 
   return (
     <Modal
-      visible={visible}
+      visible
       transparent
       animationType="fade"
       onRequestClose={() => close(false)}
@@ -41,41 +43,41 @@ export function ConfirmModalHost() {
             { backgroundColor: colors.bg, borderColor: colors.border },
           ]}
         >
-          <Text style={[styles.title, { color: colors.text }]}>{req?.title}</Text>
-          <Text style={[styles.message, { color: colors.textMuted }]}>{req?.message}</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{req.title}</Text>
+          <Text style={[styles.message, { color: colors.textMuted }]}>{req.message}</Text>
           <View style={styles.btnRow}>
             <Pressable
               onPress={() => close(false)}
               style={({ pressed }) => [
                 styles.btn,
-                // Opaque fill — translucent `surface` reads washed against the card.
-                { borderColor: colors.border, backgroundColor: colors.bubbleTheirs },
+                styles.btnCancel,
+                { borderColor: colors.border, backgroundColor: colors.surface },
                 pressed && styles.btnPressed,
               ]}
-              accessibilityLabel={req?.cancelLabel ?? 'Cancel'}
+              accessibilityLabel={req.cancelLabel}
             >
               <Text style={[styles.btnLabel, { color: colors.text }]}>
-                {req?.cancelLabel ?? 'Cancel'}
+                {req.cancelLabel}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => close(true)}
               style={({ pressed }) => [
                 styles.btn,
-                req?.destructive
+                req.destructive
                   ? styles.btnDanger
-                  : { backgroundColor: colors.chrome },
+                  : { backgroundColor: colors.chrome, borderColor: colors.chrome },
                 pressed && styles.btnPressed,
               ]}
-              accessibilityLabel={req?.confirmLabel ?? 'Confirm'}
+              accessibilityLabel={req.confirmLabel}
             >
               <Text
                 style={[
                   styles.btnLabel,
-                  { color: req?.destructive ? '#fff' : colors.chromeInk },
+                  { color: req.destructive ? '#fff' : colors.chromeInk },
                 ]}
               >
-                {req?.confirmLabel ?? 'Confirm'}
+                {req.confirmLabel}
               </Text>
             </Pressable>
           </View>
@@ -128,6 +130,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
   },
+  btnCancel: { borderWidth: 1 },
   btnPressed: { opacity: 0.72 },
   btnDanger: { backgroundColor: '#e74c3c', borderColor: '#e74c3c' },
   btnLabel: { fontSize: 15, fontWeight: '700' },
