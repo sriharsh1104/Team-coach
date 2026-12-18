@@ -1903,8 +1903,20 @@ export function ChatScreen({
         });
         if (!sent) {
           patchPendingUpload(clientId, { status: 'failed', error: 'Could not send' });
+          void enqueueOutbox({
+            id: clientId,
+            channelKey,
+            clientId,
+            text: job.text ?? null,
+            mediaUri: job.asset.uri,
+            mediaType: job.mediaType,
+            mediaFileName: job.asset.fileName,
+            replyToId: job.replyToId,
+            createdAt: new Date().toISOString(),
+          });
           return;
         }
+        void removeOutbox(clientId);
         // message:new (echo with clientId) swaps the bubble and clears the job.
         setTimeout(() => {
           void refreshHistory();
@@ -1917,9 +1929,20 @@ export function ChatScreen({
           status: 'failed',
           error: apiErrorMessage(err, 'Upload failed — file may be too large'),
         });
+        void enqueueOutbox({
+          id: clientId,
+          channelKey,
+          clientId,
+          text: job.text ?? null,
+          mediaUri: job.asset.uri,
+          mediaType: job.mediaType,
+          mediaFileName: job.asset.fileName,
+          replyToId: job.replyToId,
+          createdAt: new Date().toISOString(),
+        });
       }
     },
-    [emitMessage, patchPendingUpload, refreshHistory],
+    [channelKey, emitMessage, patchPendingUpload, refreshHistory],
   );
 
   const startMediaSend = useCallback(
@@ -1994,6 +2017,7 @@ export function ChatScreen({
         return next;
       });
       setMessages((prev) => prev.filter((m) => m.id !== clientId));
+      void removeOutbox(clientId);
       emitToast('Upload cancelled');
     },
     [],

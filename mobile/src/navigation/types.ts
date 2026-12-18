@@ -49,6 +49,8 @@ export type MainStackParamList = {
   About: undefined;
   /** Private list of links the user saves for themselves. */
   PersonalSpace: undefined;
+  /** Peer blocks from DM long-press — unblock here. */
+  BlockedUsers: undefined;
   /** Guild announcements — read by everyone, posted by the owner. */
   Announcements: undefined;
   /** Guild trophy shelf — grand finals; owner adds, everyone reads. */

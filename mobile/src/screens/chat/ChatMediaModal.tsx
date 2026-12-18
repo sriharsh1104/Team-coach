@@ -36,13 +36,13 @@ interface Props {
 }
 
 /** WhatsApp-style "chat info" gallery — media/docs/links shared in this one
- * channel only, opened from the conversation header. Docs always shows the
- * empty state: chat only ever attaches images/videos, no document uploads. */
+ * channel only, opened from the conversation header. */
 export function ChatMediaModal({ visible, channelKey, title, onClose }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(mediaModalStyles);
   const [tab, setTab] = useState<GalleryTab>('media');
   const [media, setMedia] = useState<ChatMessage[]>([]);
+  const [docs, setDocs] = useState<ChatMessage[]>([]);
   const [links, setLinks] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [viewerMedia, setViewerMedia] = useState<{
@@ -71,7 +71,13 @@ export function ChatMediaModal({ visible, channelKey, title, onClose }: Props) {
     setIsLoading(true);
     Promise.all([chatApi.getChatMedia(channelKey), chatApi.getChatLinks(channelKey)])
       .then(([mediaRes, linksRes]) => {
-        setMedia(mediaRes);
+        const all = mediaRes ?? [];
+        setMedia(
+          all.filter(
+            (m) => m.mediaType === 'IMAGE' || m.mediaType === 'VIDEO',
+          ),
+        );
+        setDocs(all.filter((m) => m.mediaType === 'FILE'));
         setLinks(linksRes);
       })
       .finally(() => setIsLoading(false));
@@ -149,7 +155,38 @@ export function ChatMediaModal({ visible, channelKey, title, onClose }: Props) {
             }}
           />
         ) : tab === 'docs' ? (
-          <Text style={styles.empty}>No documents shared yet.</Text>
+          <FlatList
+            data={docs}
+            key="docs-list"
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={staticStyles.linkList}
+            ListEmptyComponent={
+              <Text style={styles.empty}>No documents shared yet.</Text>
+            }
+            renderItem={({ item }) => {
+              const uri = chatApi.resolveChatMediaUrl(item.mediaUrl);
+              const label =
+                item.text?.trim() ||
+                item.mediaUrl?.split('/').pop()?.split('?')[0] ||
+                'Document';
+              return (
+                <Pressable
+                  style={styles.linkRow}
+                  disabled={!uri}
+                  onPress={() => uri && Linking.openURL(uri)}
+                  accessibilityLabel={`Open ${label}`}
+                >
+                  <Text style={styles.linkUrl} numberOfLines={2}>
+                    {label}
+                  </Text>
+                  <Text style={styles.linkMeta}>
+                    {item.senderName} ·{' '}
+                    {new Date(item.createdAt).toLocaleDateString()}
+                  </Text>
+                </Pressable>
+              );
+            }}
+          />
         ) : (
           <FlatList
             data={links}

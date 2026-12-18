@@ -82,7 +82,29 @@ describe('ChatMediaModal', () => {
     await screen.findByText('▶'); // video thumbnail marker
   });
 
-  it('always shows the Docs tab as empty — chat has no document-attachment feature', async () => {
+  it('lists FILE messages on the Docs tab', async () => {
+    const docMessage = {
+      ...imageMessage,
+      id: 'm-doc',
+      mediaUrl: '/chat/files/notes.pdf',
+      mediaType: 'FILE' as const,
+      text: 'notes.pdf',
+    };
+    mockedChatApi.getChatMedia.mockResolvedValue([
+      imageMessage,
+      docMessage,
+    ] as any);
+    render(
+      <ChatMediaModal visible channelKey="org" title="Team Chat" onClose={jest.fn()} />,
+    );
+    await waitFor(() => expect(mockedChatApi.getChatMedia).toHaveBeenCalled());
+
+    fireEvent.press(screen.getByText('Docs'));
+    expect(await screen.findByText('notes.pdf')).toBeTruthy();
+  });
+
+  it('shows an empty Docs tab when there are no FILE messages', async () => {
+    mockedChatApi.getChatMedia.mockResolvedValue([imageMessage] as any);
     render(
       <ChatMediaModal visible channelKey="org" title="Team Chat" onClose={jest.fn()} />,
     );

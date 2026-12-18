@@ -96,7 +96,9 @@ export function deleteMessages(ids: string[]) {
 /** REST send — used by the notification Reply action (socket may be down). */
 export function sendChatMessage(input: {
   channelKey: string;
-  text: string;
+  text?: string;
+  mediaUrl?: string;
+  mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   replyToId?: string;
   clientId?: string;
 }) {
@@ -104,6 +106,8 @@ export function sendChatMessage(input: {
     .post<{ ok: boolean; id: string }>('/chat/messages', {
       channelKey: input.channelKey,
       text: input.text,
+      mediaUrl: input.mediaUrl,
+      mediaType: input.mediaType,
       replyToId: input.replyToId,
       clientId: input.clientId,
     })

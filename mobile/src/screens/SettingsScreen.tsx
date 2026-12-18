@@ -169,6 +169,12 @@ export function SettingsScreen({ navigation }: Props) {
             label="Personal Space"
             subtitle="Save your own links, privately"
             onPress={() => navigation.navigate('PersonalSpace')}
+          />
+          <SettingsRow
+            icon="ban"
+            label="Blocked users"
+            subtitle="Unblock people you blocked from DMs"
+            onPress={() => navigation.navigate('BlockedUsers')}
             last
           />
         </View>
