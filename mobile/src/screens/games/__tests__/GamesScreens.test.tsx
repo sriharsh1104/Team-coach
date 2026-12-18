@@ -13,7 +13,11 @@ let mockRouteParams: Record<string, unknown> = {};
 jest.mock('@react-navigation/native', () => {
   const React = require('react');
   return {
-    useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
+    useNavigation: () => ({
+      navigate: mockNavigate,
+      goBack: mockGoBack,
+      addListener: () => () => undefined,
+    }),
     useRoute: () => ({ params: mockRouteParams }),
     useFocusEffect: (cb: () => (() => void) | void) => {
       React.useEffect(cb, []);
@@ -60,6 +64,7 @@ function api(overrides: Partial<ReturnType<typeof useGamesSocket>> = {}) {
     colorStackMove: jest.fn(),
     poolShoot: jest.fn(),
     carromStrike: jest.fn(),
+    tictactoePlace: jest.fn(),
     unoPlay: jest.fn(),
     unoDraw: jest.fn(),
     unoPass: jest.fn(),
@@ -94,8 +99,10 @@ function lobbyRoom(overrides: Partial<RoomView> = {}): RoomView {
     colorstack: null,
     pool: null,
     carrom: null,
+    tictactoe: null,
     bootsFleet: null,
     deadline: null,
+    voiceCount: 0,
     ...overrides,
   };
 }
@@ -194,6 +201,16 @@ describe('GamesHubScreen', () => {
     await screen.findByText('How many players?');
     fireEvent.press(screen.getByLabelText('4 players'));
     await waitFor(() => expect(createRoom).toHaveBeenCalledWith('colorstack', 4));
+  });
+
+  it('Tic Tac Toe: creates the room straight away (fixed 2-player game)', async () => {
+    const createRoom = jest
+      .fn()
+      .mockResolvedValue(lobbyRoom({ game: 'tictactoe', title: 'Tic Tac Toe', maxPlayers: 2 }));
+    mockedSocket.mockReturnValue(api({ createRoom }));
+    render(<GamesHubScreen />);
+    fireEvent.press(screen.getByLabelText('Create Tic Tac Toe room'));
+    await waitFor(() => expect(createRoom).toHaveBeenCalledWith('tictactoe', 2));
   });
 
   it('8-Ball Pool: creates the room straight away (fixed 2-player game)', async () => {
@@ -500,5 +517,40 @@ describe('GameRoomScreen', () => {
     fireEvent.press(screen.getByLabelText('Stop watching'));
     await waitFor(() => expect(unspectateRoom).toHaveBeenCalled());
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  it('playing Tic Tac Toe: places a mark on your turn', async () => {
+    mockRouteParams = { roomId: 'r1', game: 'tictactoe' };
+    const tictactoePlace = jest.fn().mockResolvedValue(null);
+    const playing = lobbyRoom({
+      game: 'tictactoe',
+      title: 'Tic Tac Toe',
+      status: 'playing',
+      spectatable: true,
+      players: [
+        { userId: 'me', name: 'Me', avatarUrl: null, seat: 0, connected: true },
+        { userId: 'u2', name: 'Arjun', avatarUrl: null, seat: 1, connected: true },
+      ],
+      tictactoe: {
+        playerIds: ['me', 'u2'],
+        phase: 'play',
+        winnerId: null,
+        lastEvent: 'X goes first',
+        version: 1,
+        board: Array(9).fill(null),
+        marks: { me: 'X', u2: 'O' },
+        turnId: 'me',
+        winningLine: null,
+        isDraw: false,
+        endReason: null,
+      },
+    });
+    mockedSocket.mockReturnValue(
+      api({ joinRoom: jest.fn().mockResolvedValue(playing), tictactoePlace }),
+    );
+    render(<GameRoomScreen />);
+    await screen.findByText('Your Turn');
+    fireEvent.press(screen.getByLabelText('Cell 5 Empty'));
+    await waitFor(() => expect(tictactoePlace).toHaveBeenCalledWith('r1', 4));
   });
 });

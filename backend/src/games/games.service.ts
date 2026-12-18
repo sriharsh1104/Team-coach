@@ -107,6 +107,14 @@ import {
   carromStrike,
   createCarromState,
 } from './engines/carrom.engine';
+import {
+  TicTacToePublicState,
+  TicTacToeState,
+  createTicTacToeState,
+  tictactoeForfeit,
+  tictactoePlaceMark,
+  tictactoePublicState,
+} from './engines/tictactoe.engine';
 
 /**
  * Taunts players can throw at each other mid-game. A closed set on purpose:
@@ -117,7 +125,17 @@ export const GAME_REACTIONS = ['angry', 'loser', 'laughing', 'cool'] as const;
 export type GameReaction = (typeof GAME_REACTIONS)[number];
 
 export type GameKind =
-  'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race' | 'colorstack' | 'pool' | 'carrom';
+  | 'rps'
+  | 'ludo'
+  | 'boots'
+  | 'cut'
+  | 'chess'
+  | 'uno'
+  | 'race'
+  | 'colorstack'
+  | 'pool'
+  | 'carrom'
+  | 'tictactoe';
 
 export const GAME_CATALOG: Record<
   GameKind,
@@ -155,6 +173,7 @@ export const GAME_CATALOG: Record<
   // No colour ownership, so every seat count uses the same rules — nothing
   // hidden either, same as Pool and Cut.
   carrom: { title: 'Carrom', minPlayers: 2, maxPlayers: 4, spectatable: true },
+  tictactoe: { title: 'Tic Tac Toe', minPlayers: 2, maxPlayers: 2, spectatable: true },
 };
 
 /** Games that can no longer be started from the hub. */
@@ -172,6 +191,7 @@ const GAME_KIND_DB: Record<GameKind, MiniGameKind> = {
   colorstack: MiniGameKind.COLORSTACK,
   pool: MiniGameKind.POOL,
   carrom: MiniGameKind.CARROM,
+  tictactoe: MiniGameKind.TICTACTOE,
 };
 
 export interface RoomPlayer {
@@ -211,6 +231,7 @@ interface Room {
   colorstack: ColorStackState | null;
   pool: PoolState | null;
   carrom: CarromState | null;
+  tictactoe: TicTacToeState | null;
   /** Host-chosen boot lengths for Boots (e.g. [5,3,2]). */
   bootsFleet: number[] | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -262,6 +283,8 @@ export interface RoomView {
   pool: PoolPublicState | null;
   /** Fully public — no hidden colour ownership, so nothing to hide either. */
   carrom: CarromPublicState | null;
+  /** Fully public — Tic Tac Toe hides nothing from anyone. */
+  tictactoe: TicTacToePublicState | null;
   /** Lobby preview of the Boots fleet sizes. */
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
@@ -434,6 +457,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       colorstack: null,
       pool: null,
       carrom: null,
+      tictactoe: null,
       bootsFleet: game === 'boots' ? normalizeFleet(bootsFleet) : null,
       timer: null,
       matchPlayers: [],
@@ -500,6 +524,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       if (room.colorstack) colorStackForfeit(room.colorstack, userId);
       if (room.pool) poolForfeit(room.pool, userId);
       if (room.carrom) carromForfeit(room.carrom, userId);
+      if (room.tictactoe) tictactoeForfeit(room.tictactoe, userId);
       if (
         room.rps?.phase === 'done' ||
         room.ludo?.phase === 'done' ||
@@ -510,7 +535,8 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
         room.race?.phase === 'done' ||
         room.colorstack?.phase === 'done' ||
         room.pool?.phase === 'done' ||
-        room.carrom?.phase === 'done'
+        room.carrom?.phase === 'done' ||
+        room.tictactoe?.phase === 'done'
       ) {
         // Tell survivors who left before the finished snapshot lands so the
         // client can show "X left — you win" instead of a silent forfeit.
@@ -663,6 +689,9 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     if (room.game === 'colorstack') room.colorstack = createColorStackState(ids);
     if (room.game === 'pool') room.pool = createPoolState([ids[0], ids[1]]);
     if (room.game === 'carrom') room.carrom = createCarromState(ids);
+    if (room.game === 'tictactoe') {
+      room.tictactoe = createTicTacToeState([ids[0], ids[1]]);
+    }
     room.status = 'playing';
     this.emit(room, { type: 'started' });
     this.onOrg(room.orgId);
@@ -688,6 +717,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     room.colorstack = null;
     room.pool = null;
     room.carrom = null;
+    room.tictactoe = null;
     room.matchPlayers = [];
     room.status = 'lobby';
     this.deadlines.delete(room.id);
@@ -1160,6 +1190,22 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     return this.view(room, userId);
   }
 
+  // ─── Tic Tac Toe ──────────────────────────────────────────────────────
+
+  /** Claim one empty cell. X always opens; three in a line wins. */
+  tictactoePlace(roomId: string, userId: string, cell: unknown): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.tictactoe || room.status !== 'playing')
+      throw new Error('No Tic Tac Toe match in progress');
+    tictactoePlaceMark(room.tictactoe, userId, cell);
+    this.emit(room, {
+      type: 'tictactoe:place',
+      payload: { userId, cell },
+    });
+    if (room.tictactoe.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
   // ─── RPS ──────────────────────────────────────────────────────────────
 
   rpsPick(roomId: string, userId: string, choice: unknown): RoomView {
@@ -1344,6 +1390,10 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
         winnerId = room.carrom?.winnerId ?? null;
         endReason = room.carrom?.endReason ?? null;
         break;
+      case 'tictactoe':
+        winnerId = room.tictactoe?.winnerId ?? null;
+        endReason = room.tictactoe?.endReason ?? null;
+        break;
       default:
         break;
     }
@@ -1470,6 +1520,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       colorstack: room.colorstack ? colorStackPublicState(room.colorstack) : null,
       pool: room.pool ? poolPublicState(room.pool) : null,
       carrom: room.carrom ? carromPublicState(room.carrom) : null,
+      tictactoe: room.tictactoe ? tictactoePublicState(room.tictactoe) : null,
       bootsFleet: room.bootsFleet ? [...room.bootsFleet] : null,
       deadline:
         room.ludo && room.ludo.phase !== 'done'

@@ -28,7 +28,18 @@ export type GameLeaderboardRow = {
  * uses. `game.toLowerCase()` is how a response value maps back to a
  * GameKind for looking a catalog entry up.
  */
-export type MiniGameKind = 'RPS' | 'LUDO' | 'BOOTS' | 'CUT' | 'CHESS' | 'UNO' | 'RACE';
+export type MiniGameKind =
+  | 'RPS'
+  | 'LUDO'
+  | 'BOOTS'
+  | 'CUT'
+  | 'CHESS'
+  | 'UNO'
+  | 'RACE'
+  | 'COLORSTACK'
+  | 'POOL'
+  | 'CARROM'
+  | 'TICTACTOE';
 
 export type GameBreakdownRow = {
   game: MiniGameKind;

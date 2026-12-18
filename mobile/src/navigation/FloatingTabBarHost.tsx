@@ -11,9 +11,9 @@ import {
 type Home = 'OrgHome' | 'GuildHome';
 
 /**
- * Docks the floating tab bar under the main stack for the Chat · Games ·
- * Go Live · Call hubs only. Hides while a chat conversation is open, or on
- * any other section (Profile, Roster, Settings, …).
+ * Docks the floating tab bar under the main stack for the Chat · Status ·
+ * Games · Go Live · Call hubs only. Hides while a chat conversation is open,
+ * or on any other section (Profile, Roster, Settings, …).
  */
 export function FloatingTabBarHost({
   home,

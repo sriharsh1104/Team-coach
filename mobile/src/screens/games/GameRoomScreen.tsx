@@ -38,6 +38,7 @@ import { CutBoard } from './CutBoard';
 import { ColorStackBoard } from './ColorStackBoard';
 import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
+import { TicTacToeBoard } from './TicTacToeBoard';
 import { FullscreenBoardWrapper } from './FullscreenBoardWrapper';
 import { GameVoiceBar } from './GameVoiceBar';
 import { useVoiceContext } from '../../voice/VoiceContext';
@@ -288,6 +289,7 @@ export function GameRoomScreen() {
     room.colorstack?.winnerId ??
     room.pool?.winnerId ??
     room.carrom?.winnerId ??
+    room.tictactoe?.winnerId ??
     null;
   const winner = room.players.find((p) => p.userId === winnerId);
   const endReason =
@@ -297,6 +299,7 @@ export function GameRoomScreen() {
     room.colorstack?.endReason ??
     room.pool?.endReason ??
     room.carrom?.endReason ??
+    room.tictactoe?.endReason ??
     null;
   const wonByLeave = !!leftByForfeit || endReason === 'forfeit';
 
@@ -326,6 +329,7 @@ export function GameRoomScreen() {
       room.game !== 'colorstack' &&
       room.game !== 'pool' &&
       room.game !== 'carrom' &&
+      room.game !== 'tictactoe' &&
       supports3D() ? (
         <Pressable
           onPress={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
@@ -592,6 +596,42 @@ export function GameRoomScreen() {
               onDragActiveChange={setBoardDragActive}
             />
           </FullscreenBoardWrapper>
+          <ReactionBar
+            onSend={(reaction) =>
+              void games.react(room.id, reaction).catch(() => undefined)
+            }
+          />
+        </ScrollView>
+        <ReactionOverlay floaters={floaters} />
+      </Screen>
+    );
+  }
+  if ((room.status === 'playing' || room.status === 'finished') && room.tictactoe) {
+    return (
+      <Screen>
+        {header}
+        <GameVoiceBar roomId={room.id} status={room.status} />
+        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+          <FullscreenBoardWrapper>
+            <TicTacToeBoard
+              room={room}
+              meId={meId}
+              busy={busy || isSpectating}
+              onPlace={(cell) =>
+                void act(() => games.tictactoePlace(room.id, cell))
+              }
+            />
+          </FullscreenBoardWrapper>
+          {room.status === 'finished' && !isSpectating ? (
+            <Pressable
+              style={styles.primaryBtn}
+              disabled={busy}
+              onPress={() => void act(() => games.rematch(room.id))}
+              accessibilityRole="button"
+            >
+              <Text style={styles.primaryText}>Play Again</Text>
+            </Pressable>
+          ) : null}
           <ReactionBar
             onSend={(reaction) =>
               void games.react(room.id, reaction).catch(() => undefined)

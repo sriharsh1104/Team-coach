@@ -869,6 +869,20 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
     );
   }
 
+  @SubscribeMessage('tictactoe:place')
+  onTicTacToePlace(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; cell?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.tictactoePlace(
+        this.roomIdOf(body, data),
+        data.userId,
+        body?.cell,
+      ),
+    );
+  }
+
   @SubscribeMessage('carrom:powder')
   onCarromPowder(
     @ConnectedSocket() client: Socket,

@@ -221,6 +221,8 @@ export function useGamesSocket(listener: Listener) {
     /** Dust a spot on the board — each player has a fixed number of uses per match. */
     carromPowder: (roomId: string, x: number, y: number) =>
       call<RoomView>('carrom:powder', { roomId, x, y }),
+    tictactoePlace: (roomId: string, cell: number) =>
+      call<RoomView>('tictactoe:place', { roomId, cell }),
     /** Play one card. `color` is required for a wild, `callUno` is the shout. */
     unoPlay: (
       roomId: string,

@@ -10,7 +10,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { AppIcon, AppIconName } from './AppIcon';
 import { SoftPressable } from './SoftPressable';
 
-export type MainTabKey = 'chat' | 'games' | 'goLive' | 'call';
+export type MainTabKey = 'chat' | 'status' | 'games' | 'goLive' | 'call';
 
 type Home = 'OrgHome' | 'GuildHome';
 type Nav = NativeStackNavigationProp<MainStackParamList, keyof MainStackParamList>;
@@ -23,6 +23,7 @@ type TabDef = {
 
 const TABS: TabDef[] = [
   { key: 'chat', label: 'Chat', icon: 'home-outline' },
+  { key: 'status', label: 'Status', icon: 'status-outline' },
   { key: 'games', label: 'Games', icon: 'game-controller-outline' },
   { key: 'goLive', label: 'Go Live', icon: 'broadcast' },
   { key: 'call', label: 'Call', icon: 'headset' },
@@ -38,6 +39,9 @@ function navigateTab(navigation: Nav, home: Home, key: MainTabKey) {
       // on OrgHome/GuildHome with Games/GoLive/Voice focused.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (navigation as any).navigate(home, { screen: 'Home' });
+      return;
+    case 'status':
+      goToSection(navigation, home, { screen: 'Status' });
       return;
     case 'games':
       goToSection(navigation, home, { screen: 'Games' });
@@ -67,7 +71,7 @@ export function useFloatingTabBarClearance(): number {
 export const FLOATING_TAB_BAR_CLEARANCE = PILL_BLOCK + 14;
 
 /**
- * Floating pill: Chat · Games · Go Live · Guild Call.
+ * Floating pill: Chat · Status · Games · Go Live · Guild Call.
  *
  * `docked` (default for the global host) sits in normal layout and shrinks
  * the screen above it. `overlay` is absolute — only for rare local hosts.
@@ -99,7 +103,6 @@ export function FloatingMainTabBar({
       <View style={[styles.pill, { borderColor: colors.border }]}>
         {TABS.map((tab) => {
           const selected = tab.key === active;
-          const isCenter = tab.key === 'goLive';
           const iconColor = selected ? colors.chromeInk : colors.icon;
           return (
             <SoftPressable
@@ -113,7 +116,7 @@ export function FloatingMainTabBar({
             >
               <View
                 style={[
-                  isCenter ? staticStyles.centerWrap : staticStyles.iconWrap,
+                  staticStyles.iconWrap,
                   {
                     backgroundColor: selected
                       ? colors.chrome
@@ -121,11 +124,7 @@ export function FloatingMainTabBar({
                   },
                 ]}
               >
-                <AppIcon
-                  name={tab.icon}
-                  size={isCenter ? 22 : 20}
-                  color={iconColor}
-                />
+                <AppIcon name={tab.icon} size={20} color={iconColor} />
               </View>
             </SoftPressable>
           );
@@ -138,7 +137,7 @@ export function FloatingMainTabBar({
 const staticStyles = StyleSheet.create({
   dock: {
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 12,
     paddingTop: 6,
     zIndex: 100,
   },
@@ -148,7 +147,7 @@ const staticStyles = StyleSheet.create({
     right: 0,
     bottom: 0,
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 12,
     zIndex: 100,
     elevation: 24,
   },
@@ -159,16 +158,9 @@ const staticStyles = StyleSheet.create({
     paddingVertical: 8,
   },
   iconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -185,7 +177,7 @@ function makeStyles(c: ThemeColors) {
       borderWidth: 1.5,
       // Theme surface + border so black / white / lavender each look native.
       backgroundColor: c.bg,
-      paddingHorizontal: 8,
+      paddingHorizontal: 4,
       paddingVertical: 4,
       shadowColor: '#000',
       shadowOpacity: c.statusBar === 'light' ? 0.28 : 0.12,

@@ -428,6 +428,42 @@ describe('GamesService — several rooms at once', () => {
     expect(result.carrom?.lastShot).toBeTruthy();
   });
 
+  it('Tic Tac Toe starts empty, X opens, and only the player on turn may place', () => {
+    const room = games.createRoom('org', p('a'), 'tictactoe');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const forA = games.roomOf('a')?.tictactoe;
+    expect(forA?.turnId).toBe('a');
+    expect(forA?.marks.a).toBe('X');
+    expect(forA?.board.every((c) => c == null)).toBe(true);
+
+    expect(() => games.tictactoePlace(room.id, 'b', 0)).toThrow(/Not your turn/);
+    games.tictactoePlace(room.id, 'a', 4);
+    expect(games.roomOf('b')?.tictactoe?.board[4]).toBe('X');
+    expect(games.roomOf('b')?.tictactoe?.turnId).toBe('b');
+  });
+
+  it('Tic Tac Toe: forfeiting hands the win to whoever is left', () => {
+    const room = games.createRoom('org', p('a'), 'tictactoe');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    games.leaveRoom('a');
+    expect(games.roomOf('b')?.tictactoe?.winnerId).toBe('b');
+    expect(games.roomOf('b')?.tictactoe?.endReason).toBe('forfeit');
+  });
+
+  it('lets a non-player watch Tic Tac Toe, which hides nothing', () => {
+    const room = games.createRoom('org', p('a'), 'tictactoe');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+    const view = games.spectateRoom(room.id, 'org', p('c'));
+    expect(view.spectators.map((s) => s.userId)).toEqual(['c']);
+    expect(view.tictactoe?.board).toHaveLength(9);
+    expect(() => games.tictactoePlace(room.id, 'c', 0)).toThrow(/Not a player/);
+  });
+
   it('Carrom: forfeiting hands the win to whoever is left', () => {
     const room = games.createRoom('org', p('a'), 'carrom');
     games.joinRoom(room.id, 'org', p('b'));

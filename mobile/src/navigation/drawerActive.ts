@@ -25,6 +25,8 @@ export function drawerItemKeyForRoute(
     case 'GuildVoice':
       // Voice lives in Org/Guild chat headers now — no drawer item.
       return null;
+    case 'Status':
+      return null;
     case 'Games':
     case 'GameRoom':
       return 'games';

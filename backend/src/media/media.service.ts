@@ -150,6 +150,7 @@ export class MediaService {
    * it was minted; this re-checks that against what the key is *now*:
    *  - a Media-feed post → viewer must still be in that org
    *  - a group-chat (org / guild) photo → viewer must still be in that org
+   *  - a 24h status photo → viewer must still be in that org
    *  - a member's profile avatar → any signed-in viewer (profile pictures are
    *    shown org-wide in chat, rosters and member lists)
    * Avatars are stored by MediaStorageService without a MediaPost row, so the
@@ -191,6 +192,12 @@ export class MediaService {
       select: { orgId: true },
     });
     if (achievement) return viewerOrgIds.has(achievement.orgId);
+
+    const status = await this.prisma.userStatus.findFirst({
+      where: { imageFileKey: fileKey, expiresAt: { gt: new Date() } },
+      select: { orgId: true },
+    });
+    if (status) return viewerOrgIds.has(status.orgId);
 
     const avatarOwner = await this.prisma.user.findFirst({
       where: { avatarFileKey: fileKey },

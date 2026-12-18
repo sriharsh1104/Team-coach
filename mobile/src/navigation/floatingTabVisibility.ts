@@ -53,14 +53,16 @@ export function useFloatingTabChatOpen(): boolean {
 }
 
 /**
- * Dock only on the four main hubs (Chat / Games / Go Live / Call) — not on
- * Profile, Roster, Settings, open conversations, or other drawer sections.
+ * Dock only on the five main hubs (Chat / Status / Games / Go Live / Call)
+ * — not on Profile, Roster, Settings, open conversations, or other drawer
+ * sections.
  */
 const FLOATING_TAB_ROUTES = new Set([
   'OrgHome',
   'GuildHome',
   // Nested HomeSwipeTabs route ids
   'Home',
+  'Status',
   'Games',
   'GoLive',
   'Voice',
@@ -84,8 +86,10 @@ export function hideFloatingTabForRoute(
 
 export function floatingTabActiveForRoute(
   routeName: string | null | undefined,
-): 'chat' | 'games' | 'goLive' | 'call' {
+): 'chat' | 'status' | 'games' | 'goLive' | 'call' {
   switch (routeName) {
+    case 'Status':
+      return 'status';
     case 'Games':
     case 'GameRoom':
     case 'GamesLeaderboard':

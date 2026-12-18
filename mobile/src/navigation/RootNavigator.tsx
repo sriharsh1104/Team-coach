@@ -501,6 +501,13 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="Status"
+              getComponent={() =>
+                require('../screens/StatusScreen').StatusScreen
+              }
+              options={sectionOptions(guildDrawer.openWith, () => ({ title: 'Status' }))}
+            />
+            <MainStack.Screen
               name="Games"
               getComponent={() =>
                 require('../screens/games/GamesHubScreen').GamesHubScreen
@@ -535,7 +542,15 @@ export function RootNavigator() {
                               ? 'Chess'
                               : route.params?.game === 'race'
                                 ? 'Road Rash Rush'
-                                : 'Game',
+                                : route.params?.game === 'colorstack'
+                                  ? 'Color Stack'
+                                  : route.params?.game === 'pool'
+                                    ? '8-Ball Pool'
+                                    : route.params?.game === 'carrom'
+                                      ? 'Carrom'
+                                      : route.params?.game === 'tictactoe'
+                                        ? 'Tic Tac Toe'
+                                        : 'Game',
               }))}
             />
             <MainStack.Screen
@@ -858,6 +873,13 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="Status"
+              getComponent={() =>
+                require('../screens/StatusScreen').StatusScreen
+              }
+              options={sectionOptions(orgDrawer.openWith, () => ({ title: 'Status' }))}
+            />
+            <MainStack.Screen
               name="Games"
               getComponent={() =>
                 require('../screens/games/GamesHubScreen').GamesHubScreen
@@ -892,7 +914,15 @@ export function RootNavigator() {
                               ? 'Chess'
                               : route.params?.game === 'race'
                                 ? 'Road Rash Rush'
-                                : 'Game',
+                                : route.params?.game === 'colorstack'
+                                  ? 'Color Stack'
+                                  : route.params?.game === 'pool'
+                                    ? '8-Ball Pool'
+                                    : route.params?.game === 'carrom'
+                                      ? 'Carrom'
+                                      : route.params?.game === 'tictactoe'
+                                        ? 'Tic Tac Toe'
+                                        : 'Game',
               }))}
             />
             <MainStack.Screen

@@ -95,11 +95,24 @@ export type MainStackParamList = {
   RuleBook: undefined;
   PointsTable: undefined;
   SocialHandles: undefined;
+  /** 24h personal status — text and/or image, stored on-device. */
+  Status: undefined;
   Games: undefined;
   GamesLeaderboard: undefined;
   GameRoom: {
     roomId: string;
-    game?: 'rps' | 'ludo' | 'boots' | 'cut' | 'chess' | 'uno' | 'race';
+    game?:
+      | 'rps'
+      | 'ludo'
+      | 'boots'
+      | 'cut'
+      | 'chess'
+      | 'uno'
+      | 'race'
+      | 'colorstack'
+      | 'pool'
+      | 'carrom'
+      | 'tictactoe';
   };
   GoLive: undefined;
   /** Placeholder under Streaming & Content Tools — feature TBD. */

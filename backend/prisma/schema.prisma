@@ -197,6 +197,7 @@ model User {
   routineItems          RoutineItem[]
   routineCompletions    RoutineCompletion[]
   personalLinks         PersonalLink[]
+  status                UserStatus?
   contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
   contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
   staffOf               OrgStaff[]          @relation("OrgStaffUser")
@@ -416,6 +417,25 @@ model Org {
   staff              OrgStaff[]
   liveSessions       LiveSession[]
   voiceBans          VoiceBan[]
+  userStatuses       UserStatus[]
+}
+
+// 24h personal status — text and/or one image. Visible only to people in the
+// same org (roster Membership or GuildMembership). Expired rows are deleted
+// on read/write so storage does not keep stale photos.
+model UserStatus {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  orgId        String
+  text         String   @default("")
+  imageFileKey String?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, expiresAt])
 }
 
 // Org-owner ban from one voice room ('team' | 'guild'). A banned user is
@@ -1209,6 +1229,7 @@ enum MiniGameKind {
   COLORSTACK
   POOL
   CARROM
+  TICTACTOE
 }
 
 // One finished mini-game match. Written once, from GamesService.finish(),

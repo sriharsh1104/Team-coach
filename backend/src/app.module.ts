@@ -24,6 +24,7 @@ import { GamesModule } from './games/games.module';
 // import { PhoneVerifyModule } from './phone-verify/phone-verify.module';
 import { LiveModule } from './live/live.module';
 import { TrackerModule } from './tracker/tracker.module';
+import { StatusModule } from './status/status.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { TrackerModule } from './tracker/tracker.module';
     // TODO(phone-verify): PhoneVerifyModule,
     LiveModule,
     TrackerModule,
+    StatusModule,
   ],
   controllers: [AppController, AppUpdateController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

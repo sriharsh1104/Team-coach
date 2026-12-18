@@ -8,7 +8,6 @@ import {
   Modal,
   Pressable,
   Alert,
-  TextInput,
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
@@ -55,12 +54,6 @@ import {
 import { prefetchChannelHistory } from '../../chat/prefetchChatHistories';
 import { setPrivateReplyDraft } from '../../chat/privateReplyDraft';
 import { searchLocalMessages } from '../../chat/localDb';
-import {
-  clearMyStatus,
-  getMyStatus,
-  setMyStatus,
-  type MyStatus,
-} from '../../chat/statusStories';
 import * as usersApi from '../../api/users';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
@@ -199,18 +192,11 @@ export function ChatHubScreen({ onLoadError }: Props) {
   /** Inbox long-press target for mute / nickname. */
   const [optionsChannel, setOptionsChannel] = useState<ChatChannel | null>(null);
   const [messageHits, setMessageHits] = useState<MessageHit[]>([]);
-  const [myStatus, setMyStatusState] = useState<MyStatus | null>(null);
-  const [statusDraft, setStatusDraft] = useState('');
-  const [statusOpen, setStatusOpen] = useState(false);
 
   useEffect(() => {
     setFloatingTabChatOpen(!!active);
     return () => setFloatingTabChatOpen(false);
   }, [active]);
-
-  useEffect(() => {
-    void getMyStatus().then(setMyStatusState);
-  }, []);
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     await revalidate(
@@ -1265,44 +1251,6 @@ export function ChatHubScreen({ onLoadError }: Props) {
           accessibilityLabel="Search chats"
         />
       </View>
-      <SoftPressable
-        style={[
-          styles.statusRow,
-          { borderColor: theme.border, backgroundColor: theme.surface },
-        ]}
-        onPress={() => {
-          setStatusDraft(myStatus?.text ?? '');
-          setStatusOpen(true);
-        }}
-        pressScale={0.98}
-        accessibilityRole="button"
-        accessibilityLabel="My status"
-      >
-        <View
-          style={[
-            styles.statusRing,
-            {
-              borderColor: myStatus ? theme.chrome : theme.border,
-            },
-          ]}
-        >
-          <ChannelAvatar
-            uri={user?.avatarUrl}
-            size={40}
-            fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
-            previewable={false}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.rowTitle, { color: theme.text }]}>My status</Text>
-          <Text
-            style={[styles.preview, { color: theme.textMuted }]}
-            numberOfLines={1}
-          >
-            {myStatus?.text ?? 'Tap to add a 24h status'}
-          </Text>
-        </View>
-      </SoftPressable>
       <OnlineNowStrip
         users={onlineNow}
         onPressUser={startDirectFromContact}
@@ -1675,82 +1623,6 @@ export function ChatHubScreen({ onLoadError }: Props) {
             : undefined
         }
       />
-      <Modal
-        visible={statusOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setStatusOpen(false)}
-      >
-        <Pressable
-          style={styles.statusModalRoot}
-          onPress={() => setStatusOpen(false)}
-        >
-          <Pressable
-            style={[styles.statusModalPanel, { backgroundColor: theme.bg }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <Text style={[styles.inboxTitle, { color: theme.text }]}>
-              My status
-            </Text>
-            <Text style={{ color: theme.textMuted, marginBottom: 10 }}>
-              Visible on this device for 24 hours.
-            </Text>
-            <TextInput
-              value={statusDraft}
-              onChangeText={setStatusDraft}
-              placeholder="What's up?"
-              placeholderTextColor={theme.textMuted}
-              maxLength={140}
-              style={[
-                styles.statusInput,
-                {
-                  color: theme.text,
-                  borderColor: theme.border,
-                  backgroundColor: theme.surface,
-                },
-              ]}
-            />
-            <View style={styles.statusActions}>
-              {myStatus ? (
-                <SoftPressable
-                  onPress={() => {
-                    void clearMyStatus().then(() => {
-                      setMyStatusState(null);
-                      setStatusOpen(false);
-                      emitToast('Status cleared');
-                    });
-                  }}
-                  pressScale={0.97}
-                >
-                  <Text style={{ color: theme.danger, fontWeight: '700' }}>
-                    Clear
-                  </Text>
-                </SoftPressable>
-              ) : (
-                <View />
-              )}
-              <SoftPressable
-                onPress={() => {
-                  void setMyStatus(statusDraft)
-                    .then((row) => {
-                      setMyStatusState(row);
-                      setStatusOpen(false);
-                      emitToast('Status set');
-                    })
-                    .catch((err) =>
-                      emitToast(apiErrorMessage(err, 'Could not set status')),
-                    );
-                }}
-                pressScale={0.97}
-              >
-                <Text style={{ color: theme.link, fontWeight: '700' }}>
-                  Save
-                </Text>
-              </SoftPressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -1896,48 +1768,5 @@ const styles = StyleSheet.create({
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  statusRing: {
-    borderWidth: 2,
-    borderRadius: 26,
-    padding: 2,
-  },
-  statusModalRoot: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'flex-end',
-  },
-  statusModalPanel: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 28,
-  },
-  statusInput: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    minHeight: 44,
-  },
-  statusActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 14,
   },
 });

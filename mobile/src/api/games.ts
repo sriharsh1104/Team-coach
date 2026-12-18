@@ -13,7 +13,8 @@ export type GameKind =
   | 'race'
   | 'colorstack'
   | 'pool'
-  | 'carrom';
+  | 'carrom'
+  | 'tictactoe';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;
@@ -104,6 +105,15 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 4,
     emoji: '🟤',
+  },
+  {
+    id: 'tictactoe',
+    title: 'Tic Tac Toe',
+    tagline: 'Three in a row — X always opens',
+    players: '2 players',
+    minPlayers: 2,
+    maxPlayers: 2,
+    emoji: '⭕',
   },
 ];
 
@@ -609,6 +619,27 @@ export function carromCoinHex(id: number): string {
   return id <= 10 ? '#f8fafc' : '#1f2937';
 }
 
+/* ---------------- Tic Tac Toe ---------------- */
+
+export type TicTacToeMark = 'X' | 'O';
+export type TicTacToeCell = TicTacToeMark | null;
+export type TicTacToeEndReason = 'line' | 'draw' | 'forfeit';
+
+export type TicTacToePublicState = {
+  playerIds: string[];
+  phase: 'play' | 'done';
+  winnerId: string | null;
+  lastEvent: string | null;
+  version: number;
+  /** 9 cells, index = row * 3 + col. */
+  board: TicTacToeCell[];
+  marks: Record<string, TicTacToeMark>;
+  turnId: string | null;
+  winningLine: number[] | null;
+  isDraw: boolean;
+  endReason: TicTacToeEndReason | null;
+};
+
 export interface RoomPlayer {
   userId: string;
   name: string;
@@ -648,6 +679,7 @@ export interface RoomView {
   colorstack: ColorStackPublicState | null;
   pool: PoolPublicState | null;
   carrom: CarromPublicState | null;
+  tictactoe: TicTacToePublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
   /** Distinct people currently in this room's voice — only populated on the

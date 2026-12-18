@@ -13,7 +13,8 @@ export type GameKind =
   | 'race'
   | 'colorstack'
   | 'pool'
-  | 'carrom';
+  | 'carrom'
+  | 'tictactoe';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;

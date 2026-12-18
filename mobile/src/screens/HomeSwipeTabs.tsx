@@ -2,6 +2,7 @@ import React from 'react';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { useFloatingTabChatOpen } from '../navigation/floatingTabVisibility';
 import { ChatHubScreen } from './chat/ChatHubScreen';
+import { StatusScreen } from './StatusScreen';
 import { GamesHubScreen } from './games/GamesHubScreen';
 import { GoLiveScreen } from './live/GoLiveScreen';
 import { VoiceChannelScreen, GuildVoiceScreen } from './voice/VoiceChannelScreen';
@@ -14,6 +15,7 @@ import { useTheme } from '../theme/ThemeContext';
 // the real stack's screen names; the `name`s below are the route ids.
 type HomeTabParamList = {
   Home: undefined;
+  Status: undefined;
   Games: undefined;
   GoLive: undefined;
   Voice: undefined;
@@ -28,7 +30,7 @@ type Props = {
 };
 
 /**
- * Swipeable hubs for Chat · Games · Go Live · Voice. The visible chrome is
+ * Swipeable hubs for Chat · Status · Games · Go Live · Voice. The visible chrome is
  * the docked FloatingMainTabBar — the material top tab bar stays hidden so
  * it does not leave a leftover indicator line under the header.
  */
@@ -60,6 +62,7 @@ export function HomeSwipeTabs({ voiceKind, onChatLoadError }: Props) {
       <Tab.Screen name="Home">
         {() => <ChatHubScreen onLoadError={onChatLoadError} />}
       </Tab.Screen>
+      <Tab.Screen name="Status">{() => <StatusScreen />}</Tab.Screen>
       <Tab.Screen name="Games">{() => <GamesHubScreen />}</Tab.Screen>
       <Tab.Screen name="GoLive" options={{ tabBarLabel: 'Go Live' }}>
         {/* GoLiveScreen's typed stack props are declared but never read — see its own `_props` param. */}
