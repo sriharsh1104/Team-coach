@@ -2732,7 +2732,9 @@ export class ChatService {
       ),
     ];
     if (options.length < 2) {
-      throw new BadRequestException('Add at least 2 options');
+      throw new BadRequestException(
+        'Add at least 2 different options (duplicates are removed)',
+      );
     }
     if (options.length > 12) {
       throw new BadRequestException('At most 12 options');

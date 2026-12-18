@@ -15,6 +15,7 @@ import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
 import { AppIcon } from '../../ui/AppIcon';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 
 type Props = {
   visible: boolean;
@@ -25,6 +26,18 @@ type Props = {
     allowMultipleAnswers: boolean;
   }) => Promise<void>;
 };
+
+function uniqueOptions(raw: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const o of raw) {
+    const t = o.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
 
 export function PollComposerModal({ visible, onClose, onSubmit }: Props) {
   const { colors } = useTheme();
@@ -50,25 +63,28 @@ export function PollComposerModal({ visible, onClose, onSubmit }: Props) {
     onClose();
   };
 
+  const cleanedOptions = uniqueOptions(options);
   const canSend =
-    question.trim().length > 0 &&
-    options.map((o) => o.trim()).filter(Boolean).length >= 2 &&
-    !busy;
+    question.trim().length > 0 && cleanedOptions.length >= 2 && !busy;
 
   const send = async () => {
     if (!canSend) return;
+    if (cleanedOptions.length < 2) {
+      setError('Add at least 2 different options');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await onSubmit({
         question: question.trim(),
-        options: options.map((o) => o.trim()).filter(Boolean),
+        options: cleanedOptions,
         allowMultipleAnswers: allowMultiple,
       });
       reset();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create poll');
+      setError(apiErrorMessage(err, 'Could not create poll'));
       setBusy(false);
     }
   };
@@ -173,6 +189,13 @@ export function PollComposerModal({ visible, onClose, onSubmit }: Props) {
             />
           </View>
 
+          {!busy &&
+          options.map((o) => o.trim()).filter(Boolean).length >= 2 &&
+          cleanedOptions.length < 2 ? (
+            <Text style={styles.error}>
+              Options must be different from each other
+            </Text>
+          ) : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </ScrollView>
       </View>

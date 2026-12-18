@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { resolveMediaUrl } from '../../api/client';
@@ -16,6 +16,16 @@ type Props = {
   online?: boolean;
 };
 
+/**
+ * Signed avatar URLs rotate `?token=` / `?sig=` on every inbox/profile fetch.
+ * Strip the query so expo-image keeps the same disk entry across remints.
+ */
+export function avatarCacheKey(uri: string | null | undefined): string | undefined {
+  if (!uri) return undefined;
+  const bare = uri.split('?')[0]?.trim();
+  return bare || undefined;
+}
+
 /** Circular channel / group avatar with optional full-screen preview. */
 export function ChannelAvatar({
   uri,
@@ -27,6 +37,10 @@ export function ChannelAvatar({
   const [open, setOpen] = useState(false);
   const styles = useThemedStyles(avatarStyles);
   const resolved = resolveMediaUrl(uri);
+  const cacheKey = useMemo(
+    () => avatarCacheKey(uri) ?? avatarCacheKey(resolved),
+    [uri, resolved],
+  );
   const radius = size / 2;
   const dot = Math.max(8, Math.round(size * 0.28));
 
@@ -50,10 +64,13 @@ export function ChannelAvatar({
         </Text>
         {resolved ? (
           <Image
-            source={{ uri: resolved }}
+            source={{ uri: resolved, cacheKey }}
             style={[staticStyles.img, staticStyles.imgOverlay]}
             contentFit="cover"
-            transition={200}
+            cachePolicy="memory-disk"
+            recyclingKey={cacheKey}
+            // Cached hits should not flash a fade every list recycle.
+            transition={0}
           />
         ) : null}
       </View>
@@ -106,9 +123,11 @@ export function ChannelAvatar({
             <Text style={staticStyles.closeIcon}>✕</Text>
           </Pressable>
           <Image
-            source={{ uri: resolved }}
+            source={{ uri: resolved, cacheKey }}
             style={staticStyles.full}
             contentFit="contain"
+            cachePolicy="memory-disk"
+            recyclingKey={cacheKey}
           />
         </View>
       </Modal>

@@ -12,7 +12,7 @@ import {
 export class CreatePollDto {
   @IsOptional()
   @IsString()
-  @MaxLength(80)
+  @MaxLength(120)
   channelKey?: string;
 
   @IsString()
