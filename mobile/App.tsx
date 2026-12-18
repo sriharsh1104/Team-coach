@@ -24,6 +24,7 @@ import { VoiceFloatingWidget } from './src/voice/VoiceFloatingWidget';
 import { AppUpdatePrompt } from './src/update/AppUpdatePrompt';
 import { installInviteLinkListener } from './src/invite/inviteLinks';
 import { startNetworkWatch } from './src/net/networkStatus';
+import { MaintenanceLock } from './src/ui/MaintenanceLock';
 import { OfflineBanner } from './src/ui/OfflineBanner';
 import { hydrateQueryCache } from './src/api/queryCache';
 import { startChatPushCapture } from './src/notifications/ChatNotificationBridge';
@@ -77,6 +78,7 @@ function AppShell() {
         <ToastProvider>
           <ConfirmModalHost />
           <AppUpdatePrompt />
+          <MaintenanceLock />
           <LoaderProvider>
             <AuthProvider>
               <AuthenticatedEffects />

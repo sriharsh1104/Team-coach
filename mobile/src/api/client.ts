@@ -8,6 +8,11 @@ import { Platform } from 'react-native';
 import { OFFLINE_ERROR_CODE, isOnline } from '../net/networkStatus';
 import { haptic } from '../ui/haptics';
 import { beginLoader, endLoader } from '../ui/loaderBus';
+import {
+  clearMaintenance,
+  emitMaintenance,
+  isMaintenanceActive,
+} from '../ui/maintenanceBus';
 import { emitToast } from '../ui/toastBus';
 import { emitSessionExpired } from '../auth/sessionExpiredBus';
 import {
@@ -212,21 +217,29 @@ function shouldForceLocalLogout(error: AxiosError): boolean {
   return true;
 }
 
-/** Collapse burst of gateway errors while Nginx cuts over during deploy. */
+/**
+ * Collapse burst of reachability toasts (timeout / network blip) while the
+ * phone briefly loses the API. 502/503 no longer toast — they flip the
+ * full-screen maintenance lock instead.
+ */
 let lastGatewayToastAt = 0;
 const GATEWAY_TOAST_COOLDOWN_MS = 8000;
 
+function isMaintenanceStatus(status?: number): boolean {
+  return status === 502 || status === 503;
+}
+
 function shouldSkipGatewaySpam(error: AxiosError): boolean {
   const status = error.response?.status;
-  const isGateway =
-    status === 502 ||
-    status === 503 ||
+  // Maintenance lock already covers these — never toast on top of it.
+  if (isMaintenanceStatus(status) || isMaintenanceActive()) return true;
+  const isTransient =
     status === 504 ||
     (!error.response &&
       (/network error/i.test(error.message ?? '') ||
         error.code === 'ECONNABORTED' ||
         error.code === 'ERR_NETWORK'));
-  if (!isGateway) return false;
+  if (!isTransient) return false;
   const now = Date.now();
   if (now - lastGatewayToastAt < GATEWAY_TOAST_COOLDOWN_MS) return true;
   lastGatewayToastAt = now;
@@ -237,6 +250,8 @@ apiClient.interceptors.response.use(
   (response) => {
     const cfg = response.config as RequestConfigWithFlags;
     if (cfg.__loaderStarted) endLoader();
+    // Any successful response means the API is reachable again.
+    if (isMaintenanceActive()) clearMaintenance();
     return response;
   },
   (error: AxiosError) => {
@@ -246,6 +261,10 @@ apiClient.interceptors.response.use(
       // Session ended elsewhere (or JWT expired) — leave the app, don't spam
       // the raw API error toast on top of the signed-out message.
       emitSessionExpired();
+      return Promise.reject(error);
+    }
+    if (isMaintenanceStatus(error.response?.status)) {
+      emitMaintenance();
       return Promise.reject(error);
     }
     if (!shouldSkipErrorToast(error) && !shouldSkipGatewaySpam(error)) {

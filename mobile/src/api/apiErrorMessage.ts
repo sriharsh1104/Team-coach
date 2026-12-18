@@ -31,8 +31,9 @@ export function apiErrorMessage(err: unknown, fallback = 'Something went wrong')
     return `Server timed out (${status}). Check your connection and try again.`;
   }
   if (status === 502 || status === 503) {
-    // Brief window during backend deploys — not a logout / maintenance lockout.
-    return 'Server is updating — try again in a moment.';
+    // Interceptor flips the full-screen MaintenanceLock for these; this
+    // string is only a fallback if a screen maps the error itself.
+    return 'Server Under Maintenance';
   }
 
   if (!ax?.response) {

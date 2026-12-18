@@ -30,7 +30,7 @@ describe('apiErrorMessage', () => {
 
   it('explains gateway errors and timeouts', () => {
     expect(apiErrorMessage({ response: { status: 504, data: '' } })).toMatch(/timed out/i);
-    expect(apiErrorMessage({ response: { status: 502, data: '' } })).toMatch(/updating/i);
+    expect(apiErrorMessage({ response: { status: 502, data: '' } })).toMatch(/maintenance/i);
     expect(apiErrorMessage({ code: 'ECONNABORTED', message: 'timeout of 60000ms exceeded' })).toMatch(
       /timed out/i,
     );
