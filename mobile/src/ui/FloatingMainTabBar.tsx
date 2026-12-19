@@ -24,7 +24,7 @@ type TabDef = {
 
 const TABS: TabDef[] = [
   { key: 'chat', label: 'Chat', icon: 'home-outline' },
-  { key: 'status', label: 'Status', icon: 'status-outline' },
+  { key: 'status', label: 'Updates', icon: 'status-outline' },
   { key: 'games', label: 'Games', icon: 'game-controller-outline' },
   { key: 'goLive', label: 'Go Live', icon: 'broadcast' },
   { key: 'call', label: 'Call', icon: 'headset' },

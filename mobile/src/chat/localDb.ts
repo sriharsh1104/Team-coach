@@ -31,6 +31,7 @@ export type OutboxRow = {
   mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null;
   mediaFileName: string | null;
   replyToId: string | null;
+  viewOnce?: boolean;
   createdAt: string;
   attempts: number;
   lastError: string | null;
@@ -96,6 +97,13 @@ async function openDb(): Promise<SqlDatabase | null> {
         last_error TEXT
       );
     `);
+    try {
+      await db.execAsync(
+        'ALTER TABLE outbox ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0',
+      );
+    } catch {
+      // Column already exists on upgraded installs.
+    }
     return db;
   } catch (err) {
     console.warn('[localDb] open failed', err);
@@ -129,7 +137,10 @@ export async function upsertLocalMessages(
       channelKey,
       String(m.senderId ?? ''),
       String(m.senderName ?? ''),
-      (m.text as string | null) ?? null,
+      m.encrypted ||
+      (typeof m.text === 'string' && m.text.startsWith('e2e.v1.'))
+        ? null
+        : ((m.text as string | null) ?? null),
       (m.mediaUrl as string | null) ?? null,
       (m.mediaType as string | null) ?? null,
       createdAt,
@@ -189,6 +200,7 @@ export async function searchLocalMessages(
      FROM messages
      WHERE deleted_at IS NULL
        AND text IS NOT NULL
+       AND text NOT LIKE 'e2e.v1.%'
        AND text LIKE ?
      ORDER BY created_at DESC
      LIMIT ?`,
@@ -208,8 +220,8 @@ export async function enqueueOutbox(
   await db.runAsync(
     `INSERT OR REPLACE INTO outbox (
       id, channel_key, client_id, text, media_uri, media_type, media_file_name,
-      reply_to_id, created_at, attempts, last_error
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      reply_to_id, created_at, attempts, last_error, view_once
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     row.id,
     row.channelKey,
     row.clientId,
@@ -221,6 +233,7 @@ export async function enqueueOutbox(
     row.createdAt,
     row.attempts ?? 0,
     row.lastError ?? null,
+    row.viewOnce ? 1 : 0,
   );
 }
 
@@ -231,6 +244,7 @@ export async function listOutbox(): Promise<OutboxRow[]> {
     `SELECT id, channel_key as channelKey, client_id as clientId, text,
             media_uri as mediaUri, media_type as mediaType,
             media_file_name as mediaFileName, reply_to_id as replyToId,
+            view_once as viewOnce,
             created_at as createdAt, attempts, last_error as lastError
      FROM outbox
      ORDER BY created_at ASC`,

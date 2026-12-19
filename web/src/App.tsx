@@ -25,6 +25,7 @@ import {
   ContentCreatorProfilePage,
   EmployeesPage,
   TryoutsPage,
+  StatusPage,
   GuildSpacePage,
   GuildVoicePage,
   HelpSupportPage,
@@ -218,6 +219,14 @@ function PlayerApp() {
         {/* Games — open to guild-only members too, same as mobile (which
             registers the Games screen under both the guild and org drawers).
             Not nested under /app, which RequireOrg would otherwise block. */}
+        <Route
+          path="/status"
+          element={
+            <RequireProfileComplete>
+              <StatusPage />
+            </RequireProfileComplete>
+          }
+        />
         <Route
           path="/games"
           element={

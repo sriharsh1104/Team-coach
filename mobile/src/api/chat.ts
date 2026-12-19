@@ -101,6 +101,8 @@ export function sendChatMessage(input: {
   mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   replyToId?: string;
   clientId?: string;
+  viewOnce?: boolean;
+  encrypted?: boolean;
 }) {
   return apiClient
     .post<{ ok: boolean; id: string }>('/chat/messages', {
@@ -110,6 +112,8 @@ export function sendChatMessage(input: {
       mediaType: input.mediaType,
       replyToId: input.replyToId,
       clientId: input.clientId,
+      viewOnce: input.viewOnce,
+      encrypted: input.encrypted,
     })
     .then((res) => res.data);
 }
@@ -218,6 +222,34 @@ export function setMessageStarred(
       channelKey,
       messageId,
       starred,
+    })
+    .then((res) => res.data);
+}
+
+export function openViewOncePhoto(messageId: string) {
+  return apiClient
+    .post<{ opened: boolean; mediaUrl: string | null; mediaType: 'IMAGE' }>(
+      `/chat/messages/${encodeURIComponent(messageId)}/view-once`,
+    )
+    .then((res) => res.data);
+}
+
+export function getChatEncryption(channelKey: string) {
+  return apiClient
+    .get<{
+      channelKey: string;
+      enabled: boolean;
+      myPublicKey: string | null;
+      peerPublicKey: string | null;
+    }>('/chat/encryption', { params: { channelKey } })
+    .then((res) => res.data);
+}
+
+export function setChatEncryption(channelKey: string, enabled: boolean) {
+  return apiClient
+    .post<{ channelKey: string; enabled: boolean }>('/chat/encryption', {
+      channelKey,
+      enabled,
     })
     .then((res) => res.data);
 }
@@ -395,7 +427,7 @@ export async function uploadChatMedia(
     width?: number | null;
     height?: number | null;
   },
-  options: UploadOptions = {},
+  options: UploadOptions & { viewOnce?: boolean } = {},
 ): Promise<ChatMediaUploadResult> {
   const report = (phase: UploadProgress['phase'], fraction: number) =>
     options.onProgress?.({ phase, fraction });
@@ -408,7 +440,13 @@ export async function uploadChatMedia(
 
   // Documents / audio go straight to the API proxy (no Cloudinary image/video sign).
   if (!isAv) {
-    return uploadPrepared(original, report, options.signal, true);
+    return uploadPrepared(
+      original,
+      report,
+      options.signal,
+      true,
+      !!options.viewOnce,
+    );
   }
 
   // Compression is only an optimisation — if it throws or hangs, send the
@@ -421,7 +459,13 @@ export async function uploadChatMedia(
   }
 
   try {
-    return await uploadPrepared(prepared, report, options.signal);
+    return await uploadPrepared(
+      prepared,
+      report,
+      options.signal,
+      false,
+      !!options.viewOnce,
+    );
   } catch (err) {
     if (options.signal?.aborted) throw err;
     // The compressed copy may be broken/unreadable — try the untouched
@@ -430,7 +474,13 @@ export async function uploadChatMedia(
     const status = (err as { response?: { status?: number } })?.response?.status;
     if (prepared.uri !== original.uri && status !== 413) {
       console.warn('Upload of compressed file failed, retrying original:', (err as Error)?.message);
-      return uploadPrepared(original, report, options.signal);
+      return uploadPrepared(
+        original,
+        report,
+        options.signal,
+        false,
+        !!options.viewOnce,
+      );
     }
     throw err;
   }
@@ -441,6 +491,7 @@ async function uploadPrepared(
   report: (phase: UploadProgress['phase'], fraction: number) => void,
   signal?: AbortSignal,
   forceApiProxy = false,
+  viewOnce = false,
 ): Promise<ChatMediaUploadResult> {
   const resourceType = prepared.mimeType.startsWith('video/')
     ? ('video' as const)
@@ -493,7 +544,11 @@ async function uploadPrepared(
       const registered = await apiClient
         .post<ChatMediaUploadResult>(
           '/chat/media/register',
-          { publicId: cloudRes.data.public_id, resourceType },
+          {
+            publicId: cloudRes.data.public_id,
+            resourceType,
+            viewOnce,
+          },
           { signal },
         )
         .then((res) => res.data);
@@ -514,7 +569,10 @@ async function uploadPrepared(
     name: prepared.fileName,
     type: prepared.mimeType,
   });
-  const res = await apiClient.post<ChatMediaUploadResult>('/chat/media', form, {
+  const res = await apiClient.post<ChatMediaUploadResult>(
+    viewOnce ? '/chat/media?viewOnce=1' : '/chat/media',
+    form,
+    {
     signal,
     timeout: 180_000,
     transformRequest: stripMultipartContentType,

@@ -11916,7 +11916,119 @@ h2.name-with-badge {
   overflow-wrap: anywhere;
 }
 
-/* Press ripple: ink expands from the tap point, clipped to the control. */
+.status-page { display: grid; gap: 18px; }
+.status-top-actions { display: flex; gap: 8px; }
+.status-mine, .status-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.status-section {
+  margin: 8px 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.status-list { display: grid; gap: 8px; }
+.status-row {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 16px;
+  padding: 10px 12px;
+}
+.status-row-copy { display: grid; }
+.status-row-copy small, .status-mine p { color: var(--text-muted); }
+.status-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2.5px solid #25D366;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  color: var(--text);
+  padding: 0;
+}
+.status-ring.viewed, .status-ring.empty { border-color: #9aa0a6; }
+.status-ring img { width: 100%; height: 100%; object-fit: cover; }
+.status-composer { display: grid; gap: 10px; }
+.status-composer textarea, .status-composer img, .status-composer video {
+  width: 100%;
+  min-height: 180px;
+  border-radius: 14px;
+  color: #fff;
+  object-fit: contain;
+  background: #111;
+}
+.status-swatches, .status-composer-actions, .status-gif-grid, .status-reacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.status-swatches button { width: 28px; height: 28px; border-radius: 50%; border: 0; }
+.status-gif-grid img { width: 88px; height: 88px; object-fit: cover; border-radius: 8px; }
+.status-privacy-option { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.status-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #050507;
+  color: #fff;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+}
+.status-progress { display: flex; gap: 4px; padding: 10px; }
+.status-progress span {
+  flex: 1;
+  height: 3px;
+  background: rgba(255,255,255,0.25);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.status-progress i { display: block; height: 100%; background: #fff; }
+.status-viewer header, .status-viewer footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+}
+.status-stage { position: relative; display: grid; place-items: center; min-height: 0; }
+.status-stage img, .status-stage video { max-width: 100%; max-height: 100%; }
+.status-stage > p {
+  width: min(720px, 92%);
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  font-size: 28px;
+  padding: 24px;
+  text-align: center;
+}
+.status-caption { position: absolute; bottom: 16px; }
+.status-hit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 34%;
+  border: 0;
+  background: transparent;
+}
+.status-hit.left { left: 0; }
+.status-hit.right { right: 0; width: 66%; }
+.status-viewer footer form { display: flex; gap: 8px; flex: 1; }
+.status-viewer footer input { flex: 1; }
+
+@media (max-width: 720px) {
+  .status-top-actions { width: 100%; }
+  .status-viewer footer { flex-wrap: wrap; }
+}
+
+/* Press ripple: ink expands from the tap point, clipped to the control.
    Layers live on a body overlay so React re-renders and view transitions
    cannot tear the ink out of the host mid-animation. */
 .ripple-overlay-root {
@@ -11959,5 +12071,138 @@ h2.name-with-badge {
   .ripple-ink {
     background: CanvasText;
   }
+}
+
+.status-cards {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+}
+
+.status-tile-wrap {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  position: relative;
+  flex: 0 0 118px;
+  width: 118px;
+}
+
+.status-tile {
+  position: relative;
+  display: block;
+  width: 118px;
+  height: 176px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #1a1d24;
+  border: 2px solid #25d366;
+  padding: 0;
+}
+
+.status-card-name {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.status-tile.seen {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.status-tile img,
+.status-tile-empty {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.status-tile-empty {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  padding: 8px;
+  text-align: center;
+}
+
+.status-tile .status-ring {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 28px;
+  height: 28px;
+}
+
+.status-plus {
+  position: absolute;
+  right: 8px;
+  bottom: 36px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid #0b1410;
+  background: #25d366;
+  color: #04140a;
+  font-weight: 800;
+  line-height: 22px;
+}
+
+.status-recents-head,
+.status-reply-bar form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.status-recents-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.status-pick-cell {
+  width: 100%;
+  min-height: 120px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.status-reply-bar form input {
+  flex: 1;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  padding: 10px 14px;
+}
+
+.chat-encrypt-toggle,
+.chat-view-once {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+
+.chat-view-once.opened {
+  opacity: 0.7;
 }
 

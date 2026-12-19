@@ -507,7 +507,7 @@ export function RootNavigator() {
               getComponent={() =>
                 require('../screens/StatusScreen').StatusScreen
               }
-              options={sectionOptions(guildDrawer.openWith, () => ({ title: 'Status' }))}
+              options={sectionOptions(guildDrawer.openWith, () => ({ title: 'Updates' }))}
             />
             <MainStack.Screen
               name="Games"
@@ -890,7 +890,7 @@ export function RootNavigator() {
               getComponent={() =>
                 require('../screens/StatusScreen').StatusScreen
               }
-              options={sectionOptions(orgDrawer.openWith, () => ({ title: 'Status' }))}
+              options={sectionOptions(orgDrawer.openWith, () => ({ title: 'Updates' }))}
             />
             <MainStack.Screen
               name="Games"

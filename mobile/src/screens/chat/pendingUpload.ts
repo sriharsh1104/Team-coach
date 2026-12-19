@@ -12,6 +12,7 @@ export type PendingUpload = {
   mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
   text?: string;
   replyToId: string | null;
+  viewOnce?: boolean;
   sizeLabel: string | null;
   status: PendingUploadStatus;
   /** 0..1 */

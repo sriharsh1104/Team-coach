@@ -159,6 +159,9 @@ export interface ChatMessage {
   clientId?: string;
   /** Local-only: optimistic send did not confirm. Tap retries. */
   sendFailed?: boolean;
+  viewOnce?: boolean;
+  viewOnceOpened?: boolean;
+  encrypted?: boolean;
 }
 
 export interface LinkPreview {

@@ -91,6 +91,13 @@ import { MessageBubble } from './MessageBubble';
 import { formatMessageTime } from './messageFormat';
 import { PendingUpload } from './pendingUpload';
 import { ImageCropModal, CroppedImage } from './ImageCropModal';
+import {
+  encryptChatText,
+  ensureChatKeyPair,
+  fetchPeerPublicKey,
+  isEncryptedPayload,
+  revealChatText,
+} from '../../crypto/chatE2ee';
 
 // Re-exported from its own module so the message bubble can import it
 // without pulling this whole screen in.
@@ -143,6 +150,13 @@ export function ChatScreen({
     if (!channelKey.startsWith('dm:') || !user?.id) return null;
     return channelKey.slice(3).split(':').find((id) => id !== user.id) ?? null;
   }, [channelKey, user?.id]);
+  const [encryptOn, setEncryptOn] = useState(false);
+  const encryptOnRef = useRef(false);
+  encryptOnRef.current = encryptOn;
+  const [peerChatKey, setPeerChatKey] = useState<string | null>(null);
+  const peerChatKeyRef = useRef<string | null>(null);
+  peerChatKeyRef.current = peerChatKey;
+  const [plainById, setPlainById] = useState<Record<string, string>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // Media bubbles that are still uploading / sending / failed, keyed by the
   // optimistic message id (clientId). The bubble shows the picked file from
@@ -408,6 +422,51 @@ export function ChatScreen({
     },
     [channelKey, starredOnly],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void ensureChatKeyPair().catch(() => undefined);
+    if (!dmPeerId) {
+      setEncryptOn(false);
+      setPeerChatKey(null);
+      return;
+    }
+    void (async () => {
+      try {
+        const state = await chatApi.getChatEncryption(channelKey);
+        if (cancelled) return;
+        setEncryptOn(state.enabled);
+        const key = state.peerPublicKey ?? (await fetchPeerPublicKey(dmPeerId));
+        if (!cancelled) setPeerChatKey(key);
+      } catch {
+        if (!cancelled) setPeerChatKey(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [channelKey, dmPeerId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, string> = {};
+      for (const message of messages) {
+        if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
+          continue;
+        }
+        if (plainById[message.id]) continue;
+        const opened = await revealChatText(message.text, true, peerChatKey);
+        if (opened) next[message.id] = opened;
+      }
+      if (!cancelled && Object.keys(next).length) {
+        setPlainById((prev) => ({ ...prev, ...next }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, peerChatKey, plainById]);
 
   const newestDurableId = useCallback((rows: ChatMessage[]) => {
     for (let i = rows.length - 1; i >= 0; i -= 1) {
@@ -1157,13 +1216,15 @@ export function ChatScreen({
   const pinnedPreviewFor = useCallback((m: ChatMessage | undefined) => {
     if (!m) return '';
     if (m.deleted || m.deletedAt) return 'This message has been deleted';
+    if (m.viewOnce) return 'View once photo';
+    if (m.encrypted) return plainById[m.id]?.trim() || 'Encrypted message';
     if (m.text?.trim()) return m.text.trim();
     if (m.mediaType === 'VIDEO') return 'Video';
     if (m.mediaType === 'AUDIO') return 'Voice note';
     if (m.mediaType === 'FILE') return 'Document';
     if (m.mediaType === 'IMAGE') return 'Photo';
     return '';
-  }, []);
+  }, [plainById]);
 
   const selectedList = useMemo(
     () => messages.filter((m) => selectedIds.has(m.id)),
@@ -1198,14 +1259,16 @@ export function ChatScreen({
             .map((line) => line.trim())
             .filter(Boolean)
             .join('\n')
-        : (msg.text?.trim() ?? '');
+        : msg.encrypted
+          ? (plainById[msg.id]?.trim() ?? '')
+          : (msg.text?.trim() ?? '');
       if (!body) return [];
       return [{ name: msg.senderName, body }];
     });
     if (rows.length === 0) return '';
     if (rows.length === 1) return rows[0].body;
     return rows.map((row) => `${row.name}: ${row.body}`).join('\n\n');
-  }, [selectedList]);
+  }, [plainById, selectedList]);
   const canCopy = copyPayload.length > 0;
 
   // WhatsApp-style: group message from someone else → continue in their DM.
@@ -1223,6 +1286,7 @@ export function ChatScreen({
     if (msg.senderId !== user?.id) return false;
     if (msg.id.startsWith('pending:')) return false;
     if (msg.deleted || msg.deletedAt) return false;
+    if (msg.encrypted) return false;
     if (!msg.text?.trim()) return false;
     const { seenBy } = receiptsForMessage(msg.id);
     return seenBy.length === 0;
@@ -1424,20 +1488,25 @@ export function ChatScreen({
     setShareClipTarget(null);
     exitSelectMode();
     if (!msg) return;
-    const mediaUrl =
-      chatApi.resolveChatMediaUrl(msg.mediaUrl) ||
-      uploads[msg.id]?.asset.uri ||
-      null;
+    const mediaUrl = msg.viewOnce
+      ? null
+      : chatApi.resolveChatMediaUrl(msg.mediaUrl) ||
+        uploads[msg.id]?.asset.uri ||
+        null;
     try {
       await shareChatMessageExternally({
-        text: msg.text,
+        text: msg.viewOnce
+          ? 'View once photo'
+          : msg.encrypted
+            ? plainById[msg.id] || 'Encrypted message'
+            : msg.text,
         mediaUrl,
-        mediaType: msg.mediaType,
+        mediaType: msg.viewOnce ? null : msg.mediaType,
       });
     } catch {
       emitToast('Could not share');
     }
-  }, [exitSelectMode, shareClipTarget, uploads]);
+  }, [exitSelectMode, plainById, shareClipTarget, uploads]);
 
   const onForwardFromShareClip = useCallback(() => {
     const msg = shareClipTarget;
@@ -1501,6 +1570,7 @@ export function ChatScreen({
   const canSaveToGallery =
     selectedList.length === 1 &&
     (selectedList[0].mediaType === 'IMAGE' || selectedList[0].mediaType === 'VIDEO') &&
+    !selectedList[0].viewOnce &&
     !!(
       chatApi.resolveChatMediaUrl(selectedList[0].mediaUrl) ||
       uploads[selectedList[0].id]?.asset.uri
@@ -1570,7 +1640,27 @@ export function ChatScreen({
       mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
       clientId?: string;
       replyToId?: string;
+      viewOnce?: boolean;
     }) => {
+      let text = payload.text;
+      let encrypted = false;
+      if (encryptOnRef.current && text?.trim() && dmPeerId) {
+        try {
+          await ensureChatKeyPair();
+          const key =
+            peerChatKeyRef.current ?? (await fetchPeerPublicKey(dmPeerId));
+          if (!key) {
+            emitToast('The other person needs to open chat once before encryption can send');
+            return false;
+          }
+          peerChatKeyRef.current = key;
+          text = await encryptChatText(text, key);
+          encrypted = true;
+        } catch (err) {
+          emitToast(apiErrorMessage(err, 'Could not encrypt message'));
+          return false;
+        }
+      }
       const socket = await waitForSocket();
       if (!socket?.connected) {
         emitToast(
@@ -1588,7 +1678,7 @@ export function ChatScreen({
           .timeout(15_000)
           .emit(
             'message:send',
-            { channelKey, ...payload },
+            { channelKey, ...payload, text, encrypted, viewOnce: payload.viewOnce },
             (err: unknown, ack?: { ok?: boolean; error?: string }) => {
               if (err) {
                 emitToast('Message not confirmed — check your connection');
@@ -1605,7 +1695,7 @@ export function ChatScreen({
           );
       });
     },
-    [channelKey, waitForSocket],
+    [channelKey, dmPeerId, waitForSocket],
   );
 
   // Debounced typing:start, auto-clearing typing:stop after a pause — mirrors
@@ -1767,7 +1857,11 @@ export function ChatScreen({
       replyTo: parent
         ? {
             id: parent.id,
-            text: parent.text,
+            text: parent.encrypted
+              ? 'Encrypted message'
+              : parent.viewOnce
+                ? 'View once photo'
+                : parent.text,
             senderName: parent.senderName,
             mediaType: parent.mediaType,
           }
@@ -1880,6 +1974,7 @@ export function ChatScreen({
       });
       try {
         const uploaded = await chatApi.uploadChatMedia(job.asset, {
+          viewOnce: !!job.viewOnce,
           signal: controller.signal,
           onProgress: ({ phase, fraction }) =>
             patchPendingUpload(clientId, {
@@ -1897,6 +1992,7 @@ export function ChatScreen({
         const sent = await emitMessage({
           mediaUrl: uploaded.mediaUrl,
           mediaType: uploaded.mediaType,
+          viewOnce: !!job.viewOnce,
           text: job.text || undefined,
           replyToId: job.replyToId ?? undefined,
           clientId,
@@ -1912,6 +2008,7 @@ export function ChatScreen({
             mediaType: job.mediaType,
             mediaFileName: job.asset.fileName,
             replyToId: job.replyToId,
+            viewOnce: !!job.viewOnce,
             createdAt: new Date().toISOString(),
           });
           return;
@@ -1938,6 +2035,7 @@ export function ChatScreen({
           mediaType: job.mediaType,
           mediaFileName: job.asset.fileName,
           replyToId: job.replyToId,
+          viewOnce: !!job.viewOnce,
           createdAt: new Date().toISOString(),
         });
       }
@@ -1949,7 +2047,12 @@ export function ChatScreen({
     (
       asset: PendingUpload['asset'],
       mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE',
-      extras: { text?: string; replyTo?: ChatMessage | null; sizeLabel?: string | null } = {},
+      extras: {
+        text?: string;
+        replyTo?: ChatMessage | null;
+        sizeLabel?: string | null;
+        viewOnce?: boolean;
+      } = {},
     ) => {
       if (!user) return;
       const clientId = `pending:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
@@ -1963,8 +2066,9 @@ export function ChatScreen({
         senderIsOwner: false,
         text: extras.text?.trim() || null,
         // Local on-device URI — resolveMediaUrl passes file:/content: through.
-        mediaUrl: asset.uri,
+        mediaUrl: extras.viewOnce ? null : asset.uri,
         mediaType,
+        viewOnce: !!extras.viewOnce,
         createdAt: new Date().toISOString(),
         clientId,
         replyToId: parent?.id ?? null,
@@ -1982,6 +2086,7 @@ export function ChatScreen({
         mediaType,
         text: extras.text?.trim() || undefined,
         replyToId: parent?.id ?? null,
+        viewOnce: !!extras.viewOnce,
         sizeLabel: extras.sizeLabel ?? null,
         status: 'queued',
         progress: 0,
@@ -2204,6 +2309,7 @@ export function ChatScreen({
       return;
     }
     const fromCamera = option === 'camera';
+    const viewOnce = option === 'viewOnce';
     const permission = fromCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -2229,7 +2335,9 @@ export function ChatScreen({
           exif: false,
         })
       : await ImagePicker.launchImageLibraryAsync({
-          mediaTypes,
+          mediaTypes: viewOnce
+            ? ImagePicker.MediaTypeOptions.Images
+            : mediaTypes,
           quality: 0.7,
           videoMaxDuration: 180,
         });
@@ -2243,7 +2351,7 @@ export function ChatScreen({
     }
     // A picked photo opens the cropper, where Send is one tap away and an
     // untouched frame skips the work entirely.
-    setCropShot({ asset, option });
+    setCropShot({ asset, option: viewOnce ? 'viewOnce' : option });
   };
 
   /** Gallery photo waiting in the cropper. */
@@ -2301,7 +2409,7 @@ export function ChatScreen({
         height: asset.height,
       },
       looksVideo ? 'VIDEO' : 'IMAGE',
-      { text, replyTo: parent, sizeLabel },
+      { text, replyTo: parent, sizeLabel, viewOnce: option === 'viewOnce' },
     );
   };
 
@@ -2585,7 +2693,13 @@ export function ChatScreen({
           // the memoized bubble re-renders only when its own row changes —
           // not on every composer keystroke.
           <MessageBubble
-            message={item.message}
+            message={
+              plainById[item.message.id]
+                ? { ...item.message, text: plainById[item.message.id] }
+                : item.message.encrypted && isEncryptedPayload(item.message.text)
+                  ? { ...item.message, text: 'Encrypted message' }
+                  : item.message
+            }
             styles={styles}
             colors={colors}
             isMine={item.message.senderId === user?.id}
@@ -2606,6 +2720,37 @@ export function ChatScreen({
             onPress={onPressMessage}
             onLongPress={onLongPressMessage}
             onOpenMedia={setViewerMedia}
+            onOpenViewOnce={(message) => {
+              void (async () => {
+                try {
+                  const opened = await chatApi.openViewOncePhoto(message.id);
+                  const uri = chatApi.resolveChatMediaUrl(opened.mediaUrl);
+                  if (!uri) {
+                    emitToast('This photo was already opened');
+                    setMessages((prev) =>
+                      prev.map((row) =>
+                        row.id === message.id
+                          ? { ...row, viewOnceOpened: true, mediaUrl: null }
+                          : row,
+                      ),
+                    );
+                    return;
+                  }
+                  setViewerMedia({ type: 'IMAGE', uri });
+                  if (message.senderId !== user?.id) {
+                    setMessages((prev) =>
+                      prev.map((row) =>
+                        row.id === message.id
+                          ? { ...row, viewOnceOpened: true, mediaUrl: null }
+                          : row,
+                      ),
+                    );
+                  }
+                } catch (err) {
+                  emitToast(apiErrorMessage(err, 'Could not open photo'));
+                }
+              })();
+            }}
             onToggleReaction={onToggleReaction}
             onShowInfo={setInfoMessageId}
             onAddMatch={onAddMatch}
@@ -2647,6 +2792,34 @@ export function ChatScreen({
       {listReady && !isConnected && connectError && (
         <Text style={styles.connecting}>Please Try Again</Text>
       )}
+      {!selectMode && dmPeerId ? (
+        <Pressable
+          onPress={() => {
+            void (async () => {
+              try {
+                await ensureChatKeyPair();
+                const next = await chatApi.setChatEncryption(channelKey, !encryptOn);
+                setEncryptOn(next.enabled);
+                emitToast(
+                  next.enabled
+                    ? 'Encryption on for this chat'
+                    : 'Encryption off for this chat',
+                );
+              } catch (err) {
+                emitToast(apiErrorMessage(err, 'Could not change encryption'));
+              }
+            })();
+          }}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: encryptOn }}
+          accessibilityLabel="Chat encryption"
+          style={{ paddingHorizontal: 16, paddingVertical: 6 }}
+        >
+          <Text style={{ color: colors.textMuted, fontWeight: '700' }}>
+            {encryptOn ? 'Lock on · messages are encrypted' : 'Lock off · tap to encrypt this chat'}
+          </Text>
+        </Pressable>
+      ) : null}
       {!selectMode && showAttach ? (
         <AttachMenu
           onPickMedia={(option) => {
@@ -2850,8 +3023,14 @@ export function ChatScreen({
                 <Text style={styles.composeBannerPreview} numberOfLines={1}>
                   {editingId
                     ? draft
-                    : replyTo?.text?.trim() ||
-                      (replyTo?.mediaType === 'VIDEO' ? 'Video' : 'Photo')}
+                    : replyTo && plainById[replyTo.id]
+                      ? plainById[replyTo.id]
+                      : replyTo?.encrypted
+                        ? 'Encrypted message'
+                        : replyTo?.viewOnce
+                          ? 'View once photo'
+                          : replyTo?.text?.trim() ||
+                            (replyTo?.mediaType === 'VIDEO' ? 'Video' : 'Photo')}
                 </Text>
               </View>
               <Pressable

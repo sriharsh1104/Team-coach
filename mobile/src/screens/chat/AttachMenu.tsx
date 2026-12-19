@@ -7,6 +7,7 @@ import { useTheme } from '../../theme/ThemeContext';
 
 export type AttachOption =
   | 'photo'
+  | 'viewOnce'
   | 'video'
   | 'camera'
   | 'document'
@@ -35,6 +36,7 @@ export function AttachMenu({ onPickMedia }: Props) {
     tint: string;
   }> = [
     { key: 'photo', label: 'Gallery', icon: 'images-outline', tint: '#5b8def' },
+    { key: 'viewOnce', label: 'View once', icon: 'eye-off-outline', tint: '#25D366' },
     { key: 'camera', label: 'Camera', icon: 'camera-outline', tint: '#4aa3ff' },
     { key: 'video', label: 'Video', icon: 'videocam-outline', tint: '#e05c6c' },
     { key: 'document', label: 'Document', icon: 'book-outline', tint: '#7d8ca8' },

@@ -107,6 +107,10 @@ model User {
   // `npm run voice:direct:grant` — never from anything a client sends.
   canDirectVoice Boolean @default(false)
 
+  // NaCl box public key (base64, 32 bytes) for optional DM encryption.
+  // Private keys never leave the device.
+  chatPublicKey String?
+
   // Bumped on logout; embedded in every JWT at sign time and checked against
   // this column on every authenticated request (JwtStrategy.validate) — the
   // only server-side way to invalidate outstanding tokens before they expire.
@@ -197,7 +201,16 @@ model User {
   routineItems          RoutineItem[]
   routineCompletions    RoutineCompletion[]
   personalLinks         PersonalLink[]
-  status                UserStatus?
+  statuses              UserStatus[]
+  statusPrivacy         StatusPrivacy?
+  statusMutes           StatusMute[]        @relation("StatusMuter")
+  statusMutedBy         StatusMute[]        @relation("StatusMuted")
+  statusViews           StatusView[]
+  statusReactions       StatusReaction[]
+  statusMentions        StatusMention[]     @relation("StatusMentioned")
+  statusReplies         StatusReply[]
+  statusReports         StatusReport[]
+  viewOnceOpens         ChatViewOnceOpen[]
   contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
   contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
   staffOf               OrgStaff[]          @relation("OrgStaffUser")
@@ -420,22 +433,155 @@ model Org {
   userStatuses       UserStatus[]
 }
 
-// 24h personal status — text and/or one image. Visible only to people in the
-// same org (roster Membership or GuildMembership). Expired rows are deleted
-// on read/write so storage does not keep stale photos.
-model UserStatus {
-  id           String   @id @default(cuid())
-  userId       String   @unique
-  orgId        String
-  text         String   @default("")
-  imageFileKey String?
-  createdAt    DateTime @default(now())
-  expiresAt    DateTime
+enum StatusKind {
+  TEXT
+  IMAGE
+  VIDEO
+  GIF
+}
+
+enum StatusAudienceMode {
+  CONTACTS
+  CONTACTS_EXCEPT
+  ONLY_SHARE_WITH
+}
+
+/// Default audience + notification prefs for Status. Changing this does not
+/// rewrite audience snapshots already stored on live UserStatus rows.
+model StatusPrivacy {
+  userId             String              @id
+  mode               StatusAudienceMode  @default(CONTACTS)
+  audienceUserIds    String[]            @default([])
+  hideReadReceipts   Boolean             @default(false)
+  notifyNewStatus    Boolean             @default(true)
+  notifyMentions     Boolean             @default(true)
+  notifyReactions    Boolean             @default(true)
+  notifyReplies      Boolean             @default(true)
+  updatedAt          DateTime            @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  org  Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
 
+/// 24h Status item. A user may have many live items (WhatsApp-style story
+/// sequence). Audience is snapshotted at publish time.
+model UserStatus {
+  id               String              @id @default(cuid())
+  userId           String
+  orgId            String
+  kind             StatusKind          @default(TEXT)
+  text             String              @default("")
+  caption          String              @default("")
+  imageFileKey     String?
+  mediaFileKey     String?
+  mediaMime        String?
+  gifUrl           String?
+  backgroundColor  String?
+  fontStyle        String?
+  textAlign        String?
+  overlaysJson     String?
+  audienceMode     StatusAudienceMode  @default(CONTACTS)
+  audienceUserIds  String[]            @default([])
+  allowReshare     Boolean             @default(false)
+  sourceStatusId   String?
+  clientId         String?
+  createdAt        DateTime            @default(now())
+  expiresAt        DateTime
+  deletedAt        DateTime?
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Org              @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  views     StatusView[]
+  reactions StatusReaction[]
+  mentions  StatusMention[]
+  replies   StatusReply[]
+  reports   StatusReport[]
+
+  @@unique([userId, clientId])
   @@index([orgId, expiresAt])
+  @@index([userId, createdAt])
+  @@index([mediaFileKey])
+  @@index([imageFileKey])
+}
+
+model StatusView {
+  id        String   @id @default(cuid())
+  statusId  String
+  viewerId  String
+  viewedAt  DateTime @default(now())
+
+  status UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  viewer User       @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, viewerId])
+  @@index([viewerId])
+}
+
+model StatusReaction {
+  id        String   @id @default(cuid())
+  statusId  String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  status UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, userId])
+  @@index([statusId])
+}
+
+model StatusMention {
+  id              String   @id @default(cuid())
+  statusId        String
+  mentionedUserId String
+  createdAt       DateTime @default(now())
+
+  status        UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  mentionedUser User       @relation("StatusMentioned", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, mentionedUserId])
+  @@index([mentionedUserId])
+}
+
+model StatusMute {
+  id           String   @id @default(cuid())
+  userId       String
+  mutedUserId  String
+  createdAt    DateTime @default(now())
+
+  user      User @relation("StatusMuter", fields: [userId], references: [id], onDelete: Cascade)
+  mutedUser User @relation("StatusMuted", fields: [mutedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mutedUserId])
+  @@index([mutedUserId])
+}
+
+model StatusReply {
+  id         String   @id @default(cuid())
+  statusId   String
+  fromUserId String
+  messageId  String?
+  text       String
+  createdAt  DateTime @default(now())
+
+  status   UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  fromUser User       @relation(fields: [fromUserId], references: [id], onDelete: Cascade)
+
+  @@index([statusId, createdAt])
+}
+
+model StatusReport {
+  id         String   @id @default(cuid())
+  statusId   String
+  reporterId String
+  reason     String   @db.VarChar(500)
+  createdAt  DateTime @default(now())
+
+  status   UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  reporter User       @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, reporterId])
 }
 
 // Org-owner ban from one voice room ('team' | 'guild'). A banned user is
@@ -680,6 +826,11 @@ model ChatMessage {
   forwarded  Boolean       @default(false)
   // Sender-generated id so retries / ack timeouts reuse the same row.
   clientId   String?       @db.VarChar(80)
+  // WhatsApp-style view-once photo. Media URL is withheld until the
+  // recipient opens it; after that the file cannot be fetched again.
+  viewOnce   Boolean       @default(false)
+  // True when `text` is NaCl ciphertext (`e2e.v1.…`). Server never decrypts.
+  encrypted  Boolean       @default(false)
 
   org       Org            @relation(fields: [orgId], references: [id], onDelete: Cascade)
   sender    User           @relation(fields: [senderId], references: [id], onDelete: Cascade)
@@ -687,11 +838,36 @@ model ChatMessage {
   stars     ChatStar[]
   reactions ChatReaction[]
   poll      ChatPoll?
+  viewOnceOpens ChatViewOnceOpen[]
 
   @@unique([senderId, clientId])
   @@index([orgId, channelKey, createdAt])
   @@index([orgId, channelKey, createdAt, id])
   @@index([replyToId])
+}
+
+// Per-recipient open record for a view-once photo.
+model ChatViewOnceOpen {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  openedAt  DateTime @default(now())
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+// Optional DM encryption toggle. Keys live on User.chatPublicKey + devices.
+model ChatDmEncryption {
+  orgId      String
+  channelKey String
+  enabled    Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  @@id([orgId, channelKey])
 }
 
 // WhatsApp-style poll attached 1:1 to a ChatMessage.

@@ -37,6 +37,13 @@ import {
   loadWebChatHistory,
   persistWebChatHistory,
 } from '../chat/historyCache';
+import {
+  encryptChatText,
+  ensureChatKeyPair,
+  fetchPeerPublicKey,
+  isEncryptedPayload,
+  revealChatText,
+} from '../crypto/chatE2ee';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -94,6 +101,7 @@ function messageCopyText(m: ChatMessage): string | null {
       .join('\n');
     return body || null;
   }
+  if (m.encrypted && m.text?.startsWith('e2e.v1.')) return null;
   return m.text?.trim() || null;
 }
 
@@ -237,12 +245,14 @@ const MessageBubble = memo(function MessageBubble({
   highlighted,
   knownIgns,
   onVotePoll,
+  onOpenViewOnce,
 }: {
   m: ChatMessage;
   mine: boolean;
   highlighted: boolean;
   knownIgns: string[];
   onVotePoll: (optionId: string) => void;
+  onOpenViewOnce?: (message: ChatMessage) => void;
 }) {
   const mediaSrc = resolveMediaUrl(m.mediaUrl);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -276,7 +286,19 @@ const MessageBubble = memo(function MessageBubble({
           <span>{m.senderName}</span>
         </div>
       ) : null}
-      {m.mediaType === 'IMAGE' && mediaSrc ? (
+      {m.viewOnce && !m.deleted && (!mediaSrc || (m.viewOnceOpened && !mine)) ? (
+        <button
+          type="button"
+          className={`chat-view-once${m.viewOnceOpened && !mine ? ' opened' : ''}`}
+          onClick={() => {
+            if (m.viewOnceOpened && !mine) return;
+            onOpenViewOnce?.(m);
+          }}
+        >
+          {m.viewOnceOpened && !mine ? 'Opened' : 'View once photo'}
+        </button>
+      ) : null}
+      {m.mediaType === 'IMAGE' && mediaSrc && !(m.viewOnce && m.viewOnceOpened && !mine) ? (
         <>
           <button
             type="button"
@@ -396,7 +418,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [directVoicePeerIds, setDirectVoicePeerIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('channel');
+  });
   /** DMs opened via New chat before the first message lands in inbox. */
   const [startedDmKeys, setStartedDmKeys] = useState<Set<string>>(
     () => new Set(),
@@ -428,6 +453,17 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [recording, setRecording] = useState(false);
   /** Image waiting in the crop/effects editor before upload. */
   const [editImage, setEditImage] = useState<File | null>(null);
+  const [viewOncePick, setViewOncePick] = useState(false);
+  const viewOncePickRef = useRef(false);
+  viewOncePickRef.current = viewOncePick;
+  const [encryptOn, setEncryptOn] = useState(false);
+  const encryptOnRef = useRef(false);
+  encryptOnRef.current = encryptOn;
+  const [peerChatKey, setPeerChatKey] = useState<string | null>(null);
+  const peerChatKeyRef = useRef<string | null>(null);
+  peerChatKeyRef.current = peerChatKey;
+  const [plainById, setPlainById] = useState<Record<string, string>>({});
+  const [viewOncePhoto, setViewOncePhoto] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
   // Per-page (not module-level) so one account's messages can never leak into
   // another session's chat after a logout/login.
@@ -437,6 +473,83 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [newWhileAway, setNewWhileAway] = useState(0);
   const openUnreadRef = useRef(0);
   const unreadLandedRef = useRef(false);
+  useEffect(() => {
+    void ensureChatKeyPair().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPlainById({});
+    if (!activeKey?.startsWith('dm:')) {
+      setEncryptOn(false);
+      setPeerChatKey(null);
+      return;
+    }
+    void (async () => {
+      try {
+        await ensureChatKeyPair();
+        const state = await chatApi.getChatEncryption(activeKey);
+        if (cancelled) return;
+        setEncryptOn(state.enabled);
+        const peerId = activeKey
+          .slice(3)
+          .split(':')
+          .find((id) => id && id !== user?.id);
+        const key =
+          state.peerPublicKey ??
+          (peerId ? await fetchPeerPublicKey(peerId) : null);
+        if (!cancelled) setPeerChatKey(key);
+      } catch {
+        if (!cancelled) setPeerChatKey(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeKey, user?.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, string> = {};
+      for (const message of messages) {
+        if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
+          continue;
+        }
+        if (plainById[message.id]) continue;
+        const opened = await revealChatText(message.text, true, peerChatKey);
+        if (opened) next[message.id] = opened;
+      }
+      if (!cancelled && Object.keys(next).length) {
+        setPlainById((prev) => ({ ...prev, ...next }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, peerChatKey, plainById]);
+
+  async function sealOutgoingText(text: string | undefined) {
+    if (!encryptOnRef.current || !text?.trim() || !activeKey?.startsWith('dm:')) {
+      return { text, encrypted: false };
+    }
+    await ensureChatKeyPair();
+    const peerId = activeKey
+      ?.slice(3)
+      .split(':')
+      .find((id) => id && id !== user?.id);
+    const key =
+      peerChatKeyRef.current ??
+      (peerId ? await fetchPeerPublicKey(peerId) : null);
+    if (!key) {
+      throw new Error(
+        'The other person needs to open chat once before encryption can send',
+      );
+    }
+    peerChatKeyRef.current = key;
+    return { text: await encryptChatText(text, key), encrypted: true };
+  }
+
   const onVotePoll = useCallback((optionId: string) => {
     void chatApi.voteChatPoll(optionId).then((res) => {
       setMessages((prev) =>
@@ -490,8 +603,23 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         lastPreview: null,
       };
     }
+    if (activeKey.startsWith('dm:') && user?.id) {
+      const parts = activeKey.split(':');
+      const peerUserId = parts[1] === user.id ? parts[2] : parts[1];
+      return {
+        channelKey: activeKey,
+        type: 'DM',
+        title: 'Direct message',
+        peerUserId: peerUserId ?? null,
+        peerAvatarUrl: null,
+        memberCount: null,
+        unreadCount: 0,
+        lastMessageAt: null,
+        lastPreview: null,
+      };
+    }
     return null;
-  }, [channels, teammates, activeKey]);
+  }, [channels, teammates, activeKey, user?.id]);
 
   /** Same rules as mobile chat header headset. */
   const voiceTarget = useMemo((): {
@@ -1009,11 +1137,19 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     stickToBottomRef.current = true;
     setAwayFromLatest(false);
     setNewWhileAway(0);
-    socketRef.current.emit('message:send', {
-      channelKey: activeKey,
-      text,
-      clientId,
-    });
+    void sealOutgoingText(text)
+      .then((sealed) => {
+        socketRef.current?.emit('message:send', {
+          channelKey: activeKey,
+          text: sealed.text,
+          encrypted: sealed.encrypted,
+          clientId,
+        });
+      })
+      .catch((err: Error) => {
+        setUploadError(err.message || 'Could not encrypt message');
+        setMessages((prev) => prev.filter((m) => m.id !== clientId));
+      });
     setDraft('');
     setCaret(0);
     setShowEmoji(false);
@@ -1028,14 +1164,20 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     setUploadPct(0);
     const caption = draft.trim();
     try {
+      const viewOnce = viewOncePickRef.current && file.type.startsWith('image/');
+      setViewOncePick(false);
       const uploaded = await chatApi.uploadChatMedia(file, {
         onProgress: setUploadPct,
+        viewOnce,
       });
+      const sealed = await sealOutgoingText(caption || undefined);
       socketRef.current.emit('message:send', {
         channelKey: activeKey,
-        text: caption || undefined,
+        text: sealed.text,
+        encrypted: sealed.encrypted,
         mediaUrl: uploaded.mediaUrl,
         mediaType: uploaded.mediaType,
+        viewOnce,
         clientId: nextClientId(),
       });
       if (caption) {
@@ -1060,7 +1202,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
   function onPickedFiles(files: FileList | null) {
     const file = files?.[0];
-    if (!file) return;
+    if (!file) {
+      setViewOncePick(false);
+      return;
+    }
     if (file.type.startsWith('image/')) {
       setEditImage(file);
       setShowAttach(false);
@@ -1071,6 +1216,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
   async function startVoiceNote() {
     if (recording || uploadPct != null) return;
+    setViewOncePick(false);
     setUploadError(null);
     setShowAttach(false);
     try {
@@ -1358,6 +1504,40 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     ⌕
                   </button>
                 </div>
+                {active.type === 'DM' ? (
+                  <button
+                    type="button"
+                    className="chat-encrypt-toggle"
+                    aria-pressed={encryptOn}
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await ensureChatKeyPair();
+                          const next = await chatApi.setChatEncryption(
+                            active.channelKey,
+                            !encryptOn,
+                          );
+                          setEncryptOn(next.enabled);
+                        } catch (err) {
+                          const msg = (
+                            err as {
+                              response?: { data?: { message?: string } };
+                            }
+                          )?.response?.data?.message;
+                          setUploadError(
+                            typeof msg === 'string'
+                              ? msg
+                              : 'Could not change encryption',
+                          );
+                        }
+                      })();
+                    }}
+                  >
+                    {encryptOn
+                      ? 'Encryption on · messages are encrypted'
+                      : 'Encryption off · tap to encrypt this chat'}
+                  </button>
+                ) : null}
 
                 {searchOpen ? (
                   <div className="search-inline">
@@ -1441,11 +1621,55 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                           </div>
                         ) : null}
                         <MessageBubble
-                          m={m}
+                          m={
+                            plainById[m.id]
+                              ? { ...m, text: plainById[m.id] }
+                              : m.encrypted && isEncryptedPayload(m.text)
+                                ? { ...m, text: 'Encrypted message' }
+                                : m
+                          }
                           mine={m.senderId === user?.id}
                           highlighted={highlightId === m.id}
                           knownIgns={knownIgns}
                           onVotePoll={onVotePoll}
+                          onOpenViewOnce={(message) => {
+                            void chatApi
+                              .openViewOncePhoto(message.id)
+                              .then((opened) => {
+                                const src = resolveMediaUrl(opened.mediaUrl);
+                                if (!src) {
+                                  setMessages((prev) =>
+                                    prev.map((row) =>
+                                      row.id === message.id
+                                        ? {
+                                            ...row,
+                                            viewOnceOpened: true,
+                                            mediaUrl: null,
+                                          }
+                                        : row,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setViewOncePhoto(src);
+                                if (message.senderId !== user?.id) {
+                                  setMessages((prev) =>
+                                    prev.map((row) =>
+                                      row.id === message.id
+                                        ? {
+                                            ...row,
+                                            viewOnceOpened: true,
+                                            mediaUrl: null,
+                                          }
+                                        : row,
+                                    ),
+                                  );
+                                }
+                              })
+                              .catch(() =>
+                                setUploadError('Could not open that photo'),
+                              );
+                          }}
                         />
                       </Fragment>
                     );
@@ -1489,7 +1713,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                       type="button"
                       role="menuitem"
                       className="chat-attach-item"
-                      onClick={() => imageInputRef.current?.click()}
+                      onClick={() => {
+                        setViewOncePick(false);
+                        imageInputRef.current?.click();
+                      }}
                       disabled={uploadPct != null || recording}
                     >
                       <span className="chat-attach-glyph" aria-hidden>
@@ -1501,7 +1728,25 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                       type="button"
                       role="menuitem"
                       className="chat-attach-item"
-                      onClick={() => videoInputRef.current?.click()}
+                      onClick={() => {
+                        setViewOncePick(true);
+                        imageInputRef.current?.click();
+                      }}
+                      disabled={uploadPct != null || recording}
+                    >
+                      <span className="chat-attach-glyph" aria-hidden>
+                        1️⃣
+                      </span>
+                      View once
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="chat-attach-item"
+                      onClick={() => {
+                        setViewOncePick(false);
+                        videoInputRef.current?.click();
+                      }}
                       disabled={uploadPct != null || recording}
                     >
                       <span className="chat-attach-glyph" aria-hidden>
@@ -1513,7 +1758,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                       type="button"
                       role="menuitem"
                       className="chat-attach-item"
-                      onClick={() => cameraInputRef.current?.click()}
+                      onClick={() => {
+                        setViewOncePick(false);
+                        cameraInputRef.current?.click();
+                      }}
                       disabled={uploadPct != null || recording}
                     >
                       <span className="chat-attach-glyph" aria-hidden>
@@ -1818,11 +2066,25 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         </div>
       </div>
 
+      {viewOncePhoto ? (
+        <AppDialog
+          open
+          wide
+          title="View once photo"
+          onClose={() => setViewOncePhoto(null)}
+        >
+          <img src={viewOncePhoto} alt="" className="media-viewer-image" />
+        </AppDialog>
+      ) : null}
+
       {editImage ? (
         <ImageEditDialog
           file={editImage}
           doneLabel="Send"
-          onCancel={() => setEditImage(null)}
+          onCancel={() => {
+            setEditImage(null);
+            setViewOncePick(false);
+          }}
           onDone={(next) => {
             setEditImage(null);
             void sendMediaFile(next);

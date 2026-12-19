@@ -8,7 +8,7 @@ import * as FileSystem from 'expo-file-system';
 const KEY = 'team-coach.status.mine';
 const IMAGE_KEY = 'team-coach.status.mine.img';
 const TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_TEXT = 140;
+const MAX_TEXT = 700;
 
 export type MyStatus = {
   text: string;
@@ -154,11 +154,6 @@ export const STATUS_MAX_TEXT = MAX_TEXT;
 
 /** Deferred product areas — surfaced as "coming soon" in Settings. */
 export const DEFERRED_CHAT_FEATURES = [
-  {
-    id: 'e2ee',
-    title: 'End-to-end encryption',
-    blurb: 'Signal-style E2EE for DMs — server schema + key exchange still TBD.',
-  },
   {
     id: 'channels',
     title: 'WhatsApp Channels',

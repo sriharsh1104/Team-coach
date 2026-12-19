@@ -2,7 +2,16 @@
  * Drain SQLite outbox when connectivity returns.
  * Text sends go straight to REST; media rows upload then send.
  */
-import { sendChatMessage, uploadChatMedia } from '../api/chat';
+import {
+  getChatEncryption,
+  sendChatMessage,
+  uploadChatMedia,
+} from '../api/chat';
+import {
+  encryptChatText,
+  ensureChatKeyPair,
+  fetchPeerPublicKey,
+} from '../crypto/chatE2ee';
 import {
   bumpOutboxAttempt,
   listOutbox,
@@ -11,6 +20,32 @@ import {
 } from './localDb';
 
 let flushing = false;
+
+async function sealOutboxText(
+  channelKey: string,
+  text: string | null,
+): Promise<{ text?: string; encrypted?: boolean }> {
+  const plain = text?.trim();
+  if (!plain || !channelKey.startsWith('dm:')) {
+    return { text: plain || undefined };
+  }
+  const state = await getChatEncryption(channelKey);
+  if (!state.enabled) return { text: plain };
+  const mine = await ensureChatKeyPair();
+  let key = state.peerPublicKey;
+  if (!key) {
+    for (const id of channelKey.slice(3).split(':')) {
+      if (!id) continue;
+      const candidate = await fetchPeerPublicKey(id);
+      if (candidate && candidate !== mine.publicKey) {
+        key = candidate;
+        break;
+      }
+    }
+  }
+  if (!key) throw new Error('Missing chat key');
+  return { text: await encryptChatText(plain, key), encrypted: true };
+}
 
 function guessMime(
   mediaType: OutboxRow['mediaType'],
@@ -43,24 +78,31 @@ export async function flushOutbox(): Promise<number> {
     for (const row of rows) {
       if (row.attempts >= 8) continue;
       try {
+        const sealed = await sealOutboxText(row.channelKey, row.text);
         if (row.mediaUri && row.mediaType) {
-          const uploaded = await uploadChatMedia({
-            uri: row.mediaUri,
-            fileName: row.mediaFileName || `outbox-${Date.now()}`,
-            mimeType: guessMime(row.mediaType, row.mediaFileName),
-          });
+          const uploaded = await uploadChatMedia(
+            {
+              uri: row.mediaUri,
+              fileName: row.mediaFileName || `outbox-${Date.now()}`,
+              mimeType: guessMime(row.mediaType, row.mediaFileName),
+            },
+            { viewOnce: !!row.viewOnce },
+          );
           await sendChatMessage({
             channelKey: row.channelKey,
-            text: row.text ?? undefined,
+            text: sealed.text,
+            encrypted: sealed.encrypted,
             mediaUrl: uploaded.mediaUrl,
             mediaType: uploaded.mediaType,
+            viewOnce: !!row.viewOnce,
             replyToId: row.replyToId ?? undefined,
             clientId: row.clientId,
           });
         } else if (row.text?.trim()) {
           await sendChatMessage({
             channelKey: row.channelKey,
-            text: row.text,
+            text: sealed.text,
+            encrypted: sealed.encrypted,
             replyToId: row.replyToId ?? undefined,
             clientId: row.clientId,
           });

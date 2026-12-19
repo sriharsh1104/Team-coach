@@ -149,6 +149,16 @@ const expoConfig: ExpoConfig = {
     ],
     'expo-secure-store',
     'expo-sqlite',
+    [
+      'expo-media-library',
+      {
+        photosPermission:
+          'Sacred Team Coach needs photo access so you can pick a Status photo from Recents.',
+        savePhotosPermission:
+          'Sacred Team Coach saves screenshots and clips you capture back to your photo library.',
+        isAccessMediaLocationEnabled: false,
+      },
+    ],
     'react-native-compressor',
     '@react-native-google-signin/google-signin',
     [

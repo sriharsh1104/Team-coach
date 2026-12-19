@@ -12,6 +12,11 @@ export type OrgRealtimeEvent = {
     | 'directVoice.changed'
     /** Someone joined/left team or guild voice — refresh occupancy. */
     | 'voice.occupancy'
+    | 'status.changed'
+    | 'status.deleted'
+    | 'status.viewed'
+    | 'status.reaction'
+    | 'status.reply'
     | 'heartbeat';
   orgId?: string;
   at: string;

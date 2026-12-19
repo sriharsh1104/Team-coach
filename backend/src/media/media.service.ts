@@ -9,6 +9,7 @@ import {
 import { RealtimeService } from '../realtime/realtime.service';
 import { MediaStorageService } from './media-storage.service';
 import { UploadMediaDto } from './dto/upload-media.dto';
+import { viewerMayDownloadStatusMedia } from '../status/status-access';
 
 interface FileTokenPayload {
   sub: string;
@@ -150,7 +151,7 @@ export class MediaService {
    * it was minted; this re-checks that against what the key is *now*:
    *  - a Media-feed post → viewer must still be in that org
    *  - a group-chat (org / guild) photo → viewer must still be in that org
-   *  - a 24h status photo → viewer must still be in that org
+   *  - a 24h status photo/video → viewer must be in the snapshotted audience
    *  - a member's profile avatar → any signed-in viewer (profile pictures are
    *    shown org-wide in chat, rosters and member lists)
    * Avatars are stored by MediaStorageService without a MediaPost row, so the
@@ -193,11 +194,12 @@ export class MediaService {
     });
     if (achievement) return viewerOrgIds.has(achievement.orgId);
 
-    const status = await this.prisma.userStatus.findFirst({
-      where: { imageFileKey: fileKey, expiresAt: { gt: new Date() } },
-      select: { orgId: true },
-    });
-    if (status) return viewerOrgIds.has(status.orgId);
+    const statusAllowed = await viewerMayDownloadStatusMedia(
+      this.prisma,
+      viewerId,
+      fileKey,
+    );
+    if (statusAllowed !== null) return statusAllowed;
 
     const avatarOwner = await this.prisma.user.findFirst({
       where: { avatarFileKey: fileKey },

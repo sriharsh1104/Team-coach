@@ -11,6 +11,7 @@ jest.mock('@react-navigation/native', () => {
     useFocusEffect: (cb: () => (() => void) | void) => {
       ReactLib.useEffect(cb, []);
     },
+    useNavigation: () => ({ navigate: jest.fn() }),
   };
 });
 jest.mock('react-native-safe-area-context', () => ({
@@ -22,18 +23,45 @@ jest.mock('../../ui/toastBus', () => ({ emitToast: jest.fn() }));
 jest.mock('../../ui/confirmAsync', () => ({
   confirmAsync: jest.fn(async () => true),
 }));
+jest.mock('../../realtime/OrgRealtimeProvider', () => ({
+  useOrgRealtimeOptional: () => null,
+}));
 
 const mockedUseAuth = useAuth as jest.Mock;
 const mockedStatus = statusApi as jest.Mocked<typeof statusApi>;
+
+const palItem = {
+  id: 's2',
+  userId: 'u2',
+  kind: 'TEXT' as const,
+  text: 'Scrim at 9',
+  caption: '',
+  mediaUrl: null,
+  gifUrl: null,
+  backgroundColor: '#111',
+  fontStyle: 'bold',
+  textAlign: 'center',
+  overlaysJson: null,
+  createdAt: '2026-12-19T10:00:00.000Z',
+  expiresAt: '2026-12-20T10:00:00.000Z',
+  viewed: false,
+  viewCount: null,
+  myReaction: null,
+  reactions: [],
+  mentions: [],
+  allowReshare: false,
+  sourceStatusId: null,
+  mine: false,
+};
 
 const pal = {
   userId: 'u2',
   name: 'Pal',
   avatarUrl: null,
-  text: 'Scrim at 9',
-  imageUrl: null,
-  createdAt: '2026-12-19T10:00:00.000Z',
-  expiresAt: '2026-12-20T10:00:00.000Z',
+  items: [palItem],
+  latestAt: palItem.createdAt,
+  allViewed: false,
+  muted: false,
   mine: false,
 };
 
@@ -51,14 +79,30 @@ describe('StatusScreen', () => {
     mockedUseAuth.mockReturnValue({
       user: { name: 'Me', avatarUrl: null },
     });
-    mockedStatus.listOrgStatuses.mockResolvedValue({ mine: null, others: [pal] });
+    mockedStatus.listOrgStatuses.mockResolvedValue({
+      mine: null,
+      recent: [pal],
+      viewed: [],
+      muted: [],
+      privacy: {
+        mode: 'CONTACTS',
+        audienceUserIds: [],
+        hideReadReceipts: false,
+        notifyNewStatus: true,
+        notifyMentions: true,
+        notifyReactions: true,
+        notifyReplies: true,
+      },
+      others: [pal],
+    } as any);
+    mockedStatus.listStatusContacts.mockResolvedValue([]);
   });
 
   it('keeps the hub blank until + opens the composer', async () => {
     renderScreen();
 
     await waitFor(() => expect(screen.getAllByText('Pal').length).toBeGreaterThan(0));
-    expect(screen.getByText('Scrim at 9')).toBeTruthy();
+    expect(screen.getAllByText('Scrim at 9').length).toBeGreaterThan(0);
     expect(screen.queryByPlaceholderText('Leave a line for the squad')).toBeNull();
     expect(screen.queryByText('Share Status')).toBeNull();
     expect(screen.queryByText('Add Photo')).toBeNull();
@@ -76,6 +120,6 @@ describe('StatusScreen', () => {
     await waitFor(() => expect(mockedStatus.listOrgStatuses).toHaveBeenCalled());
     expect(screen.getByText('Org Updates')).toBeTruthy();
     expect(screen.getAllByText('Pal').length).toBeGreaterThan(0);
-    expect(screen.getByText('Scrim at 9')).toBeTruthy();
+    expect(screen.getAllByText('Scrim at 9').length).toBeGreaterThan(0);
   });
 });

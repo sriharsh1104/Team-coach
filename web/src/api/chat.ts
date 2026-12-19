@@ -80,6 +80,7 @@ export async function uploadChatMedia(
   options?: {
     onProgress?: (fraction: number) => void;
     signal?: AbortSignal;
+    viewOnce?: boolean;
   },
 ): Promise<ChatMediaUploadResult> {
   if (file.size > MAX_CHAT_MEDIA_BYTES) {
@@ -144,6 +145,7 @@ export async function uploadChatMedia(
             {
               publicId: cloudRes.data.public_id,
               resourceType,
+              viewOnce: !!options?.viewOnce,
             },
             { signal: options?.signal },
           )
@@ -160,7 +162,10 @@ export async function uploadChatMedia(
   report(0.05);
   const form = new FormData();
   form.append('file', file);
-  const res = await apiClient.post<ChatMediaUploadResult>('/chat/media', form, {
+  const res = await apiClient.post<ChatMediaUploadResult>(
+    options?.viewOnce ? '/chat/media?viewOnce=1' : '/chat/media',
+    form,
+    {
     timeout: 180_000,
     signal: options?.signal,
     onUploadProgress: (evt) => {
@@ -170,6 +175,34 @@ export async function uploadChatMedia(
   });
   report(1);
   return res.data;
+}
+
+export function openViewOncePhoto(messageId: string) {
+  return apiClient
+    .post<{ opened: boolean; mediaUrl: string | null; mediaType: 'IMAGE' }>(
+      `/chat/messages/${encodeURIComponent(messageId)}/view-once`,
+    )
+    .then((res) => res.data);
+}
+
+export function getChatEncryption(channelKey: string) {
+  return apiClient
+    .get<{
+      channelKey: string;
+      enabled: boolean;
+      myPublicKey: string | null;
+      peerPublicKey: string | null;
+    }>('/chat/encryption', { params: { channelKey } })
+    .then((res) => res.data);
+}
+
+export function setChatEncryption(channelKey: string, enabled: boolean) {
+  return apiClient
+    .post<{ channelKey: string; enabled: boolean }>('/chat/encryption', {
+      channelKey,
+      enabled,
+    })
+    .then((res) => res.data);
 }
 
 export function createChatPoll(input: {

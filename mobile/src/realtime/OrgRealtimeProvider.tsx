@@ -43,6 +43,15 @@ export function OrgRealtimeProvider({
       if (event.type === 'heartbeat') return;
       if (event.type === 'stats.changed') cacheInvalidate('stats:');
       if (event.type === 'media.changed') cacheInvalidate('media:');
+      if (
+        event.type === 'status.changed' ||
+        event.type === 'status.deleted' ||
+        event.type === 'status.viewed' ||
+        event.type === 'status.reaction' ||
+        event.type === 'status.reply'
+      ) {
+        cacheInvalidate('status:');
+      }
       if (event.type === 'members.changed') cacheInvalidate('org:');
       if (event.type === 'membership.changed') {
         // Our own seat moved: accepted into a guild, added to or dropped from

@@ -23,6 +23,12 @@ export type OrgRealtimeType =
   | 'directVoice.changed'
   /** Someone joined/left team or guild voice — clients re-fetch occupancy. */
   | 'voice.occupancy'
+  /** Status feed, views, reactions, or replies changed for this user. */
+  | 'status.changed'
+  | 'status.deleted'
+  | 'status.viewed'
+  | 'status.reaction'
+  | 'status.reply'
   | 'heartbeat';
 
 export type OrgRealtimeEvent = {

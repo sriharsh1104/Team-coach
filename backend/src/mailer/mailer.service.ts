@@ -5,8 +5,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 
 const RESEND_API_URL = 'https://api.resend.com/emails';
+const LOGO_CID = 'sacred-logo';
+const LOGO_FILENAME = 'sacred-logo.png';
+/** Canonical public logo. Apex sacredesports.com 308s to www, and many mail clients drop redirected images. */
+const PUBLIC_LOGO_URL = 'https://www.sacredesports.com/sacred-logo-512.png';
 
 function escapeHtml(value: string) {
   return value
@@ -31,18 +37,30 @@ function normalizeFromAddress(raw: string | undefined): string | undefined {
   return cleaned || undefined;
 }
 
+function loadLogoPng(): Buffer | null {
+  const candidates = [
+    join(__dirname, LOGO_FILENAME),
+    join(process.cwd(), 'src', 'mailer', LOGO_FILENAME),
+    join(process.cwd(), 'dist', 'mailer', LOGO_FILENAME),
+  ];
+  for (const file of candidates) {
+    if (existsSync(file)) return readFileSync(file);
+  }
+  return null;
+}
+
 /**
  * Sacred Esports branded shell — dark bg + logo watermark like the web app.
- * Logo loads from WEB_PUBLIC_URL when set; otherwise the wordmark still shows.
+ * Prefer a CID-embedded logo so Gmail does not have to fetch the website.
  */
 function sacredEmailLayout(opts: {
-  logoUrl: string | null;
+  logoSrc: string | null;
   preheader: string;
   title: string;
   bodyHtml: string;
 }): string {
-  const logoBlock = opts.logoUrl
-    ? `<img src="${escapeHtml(opts.logoUrl)}" width="120" height="120" alt="Sacred Esports" style="display:block;margin:0 auto 18px;opacity:0.92;border:0;" />`
+  const logoBlock = opts.logoSrc
+    ? `<img src="${escapeHtml(opts.logoSrc)}" width="120" height="120" alt="Sacred Esports" style="display:block;margin:0 auto 18px;opacity:0.92;border:0;" />`
     : `<div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#f2f3f5;margin:0 0 18px;">Sacred <span style="color:#c9ccd1;">Esports</span></div>`;
 
   return `<!DOCTYPE html>
@@ -93,6 +111,7 @@ function sacredEmailLayout(opts: {
 @Injectable()
 export class MailerService implements OnModuleInit {
   private readonly logger = new Logger(MailerService.name);
+  private readonly logoPng = loadLogoPng();
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -110,15 +129,26 @@ export class MailerService implements OnModuleInit {
     }
   }
 
-  private logoUrl(): string | null {
-    const base = (this.configService.get<string>('WEB_PUBLIC_URL') || '')
-      .trim()
-      .replace(/\/$/, '');
-    if (!base) return null;
-    // Email clients cannot reach localhost — return null so the text wordmark
-    // renders instead of a broken image placeholder.
-    if (/localhost|127\.0\.0\.1|\[::1\]/.test(base)) return null;
-    return `${base}/sacred-logo-transparent.png`;
+  private logoSrc(): string {
+    if (this.logoPng) return `cid:${LOGO_CID}`;
+    return PUBLIC_LOGO_URL;
+  }
+
+  private logoAttachment():
+    | {
+        filename: string;
+        content: string;
+        content_id: string;
+        content_type: string;
+      }
+    | undefined {
+    if (!this.logoPng) return undefined;
+    return {
+      filename: LOGO_FILENAME,
+      content: this.logoPng.toString('base64'),
+      content_id: LOGO_CID,
+      content_type: 'image/png',
+    };
   }
 
   private async send(to: string, subject: string, html: string): Promise<void> {
@@ -132,13 +162,20 @@ export class MailerService implements OnModuleInit {
       );
     }
 
+    const logo = this.logoAttachment();
     const res = await fetch(RESEND_API_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ from: fromAddress, to, subject, html }),
+      body: JSON.stringify({
+        from: fromAddress,
+        to,
+        subject,
+        html,
+        ...(logo ? { attachments: [logo] } : {}),
+      }),
     });
 
     if (!res.ok) {
@@ -150,7 +187,7 @@ export class MailerService implements OnModuleInit {
   sendSignupOtp(to: string, code: string): Promise<void> {
     const safe = escapeHtml(code);
     const html = sacredEmailLayout({
-      logoUrl: this.logoUrl(),
+      logoSrc: this.logoSrc(),
       preheader: `Your verification code is ${code}`,
       title: 'Verify Your Email',
       bodyHtml: `
@@ -168,7 +205,7 @@ export class MailerService implements OnModuleInit {
     const safePassword = escapeHtml(password);
     const safeEmail = escapeHtml(to);
     const html = sacredEmailLayout({
-      logoUrl: this.logoUrl(),
+      logoSrc: this.logoSrc(),
       preheader: 'Your Sacred Esports email login password',
       title: 'Your Account Password',
       bodyHtml: `
@@ -191,7 +228,7 @@ export class MailerService implements OnModuleInit {
   sendPasswordReset(to: string, code: string): Promise<void> {
     const safe = escapeHtml(code);
     const html = sacredEmailLayout({
-      logoUrl: this.logoUrl(),
+      logoSrc: this.logoSrc(),
       preheader: `Your password reset code is ${code}`,
       title: 'Reset Your Password',
       bodyHtml: `
@@ -208,7 +245,7 @@ export class MailerService implements OnModuleInit {
   sendRecoveryEmailOtp(to: string, code: string): Promise<void> {
     const safe = escapeHtml(code);
     const html = sacredEmailLayout({
-      logoUrl: this.logoUrl(),
+      logoSrc: this.logoSrc(),
       preheader: `Your recovery email code is ${code}`,
       title: 'Verify Recovery Email',
       bodyHtml: `
@@ -225,7 +262,7 @@ export class MailerService implements OnModuleInit {
   sendTryoutReceived(to: string, realName: string): Promise<void> {
     const safeName = escapeHtml(realName);
     const html = sacredEmailLayout({
-      logoUrl: this.logoUrl(),
+      logoSrc: this.logoSrc(),
       preheader: 'Thank you for applying to Sacred Esports tryouts',
       title: 'Thank You for Applying',
       bodyHtml: `

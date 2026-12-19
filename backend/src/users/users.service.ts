@@ -999,6 +999,39 @@ export class UsersService {
     }));
   }
 
+  async getChatPublicKey(targetUserId: string, viewerId?: string) {
+    if (viewerId && viewerId !== targetUserId) {
+      const blocked = await this.isBlockedEitherWay(viewerId, targetUserId);
+      if (blocked) {
+        throw new ForbiddenException('You cannot message this user');
+      }
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, chatPublicKey: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return { userId: user.id, publicKey: user.chatPublicKey };
+  }
+
+  async setChatPublicKey(userId: string, publicKey: string) {
+    const cleaned = publicKey.trim();
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(cleaned, 'base64');
+    } catch {
+      throw new BadRequestException('Invalid chat public key');
+    }
+    if (bytes.length !== 32) {
+      throw new BadRequestException('Chat public key must be 32 bytes');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { chatPublicKey: cleaned },
+    });
+    return { userId, publicKey: cleaned };
+  }
+
   async isBlockedEitherWay(a: string, b: string): Promise<boolean> {
     const hit = await this.prisma.userBlock.findFirst({
       where: {

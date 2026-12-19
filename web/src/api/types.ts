@@ -220,6 +220,9 @@ export interface ChatMessage {
   poll?: ChatPoll | null;
   /** Client-generated send id so retries reuse the same server row. */
   clientId?: string;
+  viewOnce?: boolean;
+  viewOnceOpened?: boolean;
+  encrypted?: boolean;
 }
 
 export interface ChatChannel {

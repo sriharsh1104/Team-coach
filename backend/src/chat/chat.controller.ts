@@ -41,6 +41,7 @@ import { ClearChatDto } from './dto/clear-chat.dto';
 import { UpdateChannelMetaDto } from './dto/update-channel-meta.dto';
 import { CreateReminderDto } from './dto/create-reminder.dto';
 import { SendMessageDto } from './dto/send-message.dto';
+import { SetEncryptionDto } from './dto/set-encryption.dto';
 import { CreatePollDto, VotePollDto } from './dto/create-poll.dto';
 import { ChatReminderService } from './chat-reminder.service';
 import { LinkPreviewService } from './link-preview.service';
@@ -176,7 +177,8 @@ export class ChatController {
     if (!text && !dto.mediaUrl) {
       throw new BadRequestException('Message text or media is required');
     }
-    if (text.length > 2000) {
+    const textLimit = dto.encrypted ? 34000 : 8000;
+    if (text.length > textLimit) {
       throw new BadRequestException('Message too long');
     }
     const profile = await this.prisma.user.findUnique({
@@ -194,10 +196,50 @@ export class ChatController {
         mediaType: dto.mediaType,
         replyToId: dto.replyToId,
         clientId: dto.clientId,
+        viewOnce: dto.viewOnce,
+        encrypted: dto.encrypted,
       },
     );
-    this.chatGateway.broadcastNewMessage(orgId, channelKey, message);
+    this.chatGateway.broadcastNewMessage(
+      orgId,
+      channelKey,
+      message.viewOnce ? { ...message, mediaUrl: null } : message,
+    );
     return { ok: true as const, id: message.id, message };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('messages/:id/view-once')
+  openViewOnce(
+    @CurrentUser() user: { userId: string },
+    @Param('id') id: string,
+  ) {
+    return this.chatService.openViewOnce(user.userId, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('encryption')
+  getEncryption(
+    @CurrentUser() user: { userId: string },
+    @Query('channelKey') channelKey?: string,
+  ) {
+    return this.chatService.getDmEncryption(
+      user.userId,
+      channelKey?.trim() || '',
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('encryption')
+  setEncryption(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: SetEncryptionDto,
+  ) {
+    return this.chatService.setDmEncryption(
+      user.userId,
+      dto.channelKey,
+      dto.enabled,
+    );
   }
 
   @UseGuards(JwtAuthGuard)
@@ -505,7 +547,11 @@ export class ChatController {
   async registerChatMedia(
     @CurrentUser() user: { userId: string },
     @Body()
-    body: { publicId?: string; resourceType?: 'image' | 'video' },
+    body: {
+      publicId?: string;
+      resourceType?: 'image' | 'video';
+      viewOnce?: boolean | string;
+    },
   ) {
     await this.chatService.getChatContext(user.userId);
     const publicId = body.publicId?.trim();
@@ -518,7 +564,9 @@ export class ChatController {
       resourceType,
     );
     const mediaType = resourceType === 'video' ? 'VIDEO' : 'IMAGE';
-    return this.finalizeChatMedia(user.userId, fileKey, mediaType);
+    const viewOnce =
+      body.viewOnce === true || body.viewOnce === 'true' || body.viewOnce === '1';
+    return this.finalizeChatMedia(user.userId, fileKey, mediaType, viewOnce);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -535,6 +583,7 @@ export class ChatController {
   async uploadChatMedia(
     @CurrentUser() user: { userId: string },
     @UploadedFile() file: Express.Multer.File,
+    @Query('viewOnce') viewOnceQuery?: string,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
     this.logger.log(
@@ -551,13 +600,20 @@ export class ChatController {
           ? 'IMAGE'
           : 'FILE';
     const stored = await this.storage.storeUploadedFile(file);
-    return this.finalizeChatMedia(user.userId, stored.fileKey, mediaType);
+    const viewOnce = viewOnceQuery === '1' || viewOnceQuery === 'true';
+    return this.finalizeChatMedia(
+      user.userId,
+      stored.fileKey,
+      mediaType,
+      viewOnce,
+    );
   }
 
   private async finalizeChatMedia(
     userId: string,
     fileKey: string,
     mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE',
+    viewOnce = false,
   ) {
     // Always store the API proxy path (not a raw Cloudinary delivery URL).
     // Signed CDN URLs expire (~1h) and then chat history thumbnails die;
@@ -572,7 +628,7 @@ export class ChatController {
     // Voice notes / documents don't mirror into the Media Feed — photos/videos
     // grid only.
     let mediaPostId: string | null = null;
-    if (mediaType === 'IMAGE' || mediaType === 'VIDEO') {
+    if (!viewOnce && (mediaType === 'IMAGE' || mediaType === 'VIDEO')) {
       try {
         const post = await this.mediaService.createPost(
           userId,
@@ -622,6 +678,7 @@ export class ChatController {
       throw new NotFoundException('File not found');
     }
     await this.chatService.getChatContext(payload.sub);
+    await this.chatService.assertChatFileDownload(payload.sub, key);
 
     if (this.storage.isCloudinaryKey(key)) {
       await this.storage.pipeCloudinaryFile(key, res);

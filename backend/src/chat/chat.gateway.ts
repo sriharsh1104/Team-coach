@@ -456,7 +456,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
 
     const channelKey = body?.channelKey?.trim() || ORG_CHANNEL;
     const text = (body?.text ?? '').trim();
-    if (text.length > 2000)
+    const textLimit = body?.encrypted ? 34000 : 8000;
+    if (text.length > textLimit)
       return { ok: false as const, error: 'Message too long' };
     if (!text && !body?.mediaUrl) {
       return { ok: false as const, error: 'Message text or media is required' };
@@ -476,6 +477,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
           mediaType: body.mediaType,
           replyToId: body.replyToId,
           clientId,
+          viewOnce: body.viewOnce,
+          encrypted: body.encrypted,
         },
       ));
     } catch (err) {
@@ -501,6 +504,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       'message:new',
       {
         ...message,
+        ...(message.viewOnce ? { mediaUrl: null } : {}),
         ...(clientId ? { clientId } : {}),
       },
     );

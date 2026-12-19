@@ -802,6 +802,9 @@ export class ChatService {
       userId,
     );
     const nickByTarget = await this.loadNicknames(userId, orgId);
+    const viewOnceOpens = await this.loadViewOnceOpens(
+      messages.filter((m) => m.viewOnce).map((m) => m.id),
+    );
 
     const chronological = afterCreatedAt ? messages : messages.reverse();
     return this.rescopeForViewer(
@@ -826,6 +829,8 @@ export class ChatService {
             gameByUserId?.get(m.senderId) ?? null,
             creatorIds.has(m.senderId),
           staffRoles.get(m.senderId) ?? null,
+            userId,
+            this.viewOnceOpenedFor(m, userId, viewOnceOpens),
           ),
           starred: starSet.has(m.id),
           pinned: pinSet.has(m.id),
@@ -848,6 +853,7 @@ export class ChatService {
         channelKey,
         mediaUrl: { not: null },
         deletedAt: null,
+        viewOnce: false,
       },
       include: { sender: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
@@ -873,6 +879,7 @@ export class ChatService {
           undefined,
           creatorIds.has(m.senderId),
           staffRoles.get(m.senderId) ?? null,
+          userId,
         ),
       ),
       userId,
@@ -907,6 +914,7 @@ export class ChatService {
         channelKey,
         deletedAt: null,
         text: { contains: query, mode: 'insensitive' },
+        encrypted: false,
         ...(historyCutoff ? { createdAt: { gte: historyCutoff } } : {}),
       },
       include: { sender: { select: { name: true } } },
@@ -933,6 +941,7 @@ export class ChatService {
           undefined,
           creatorIds.has(m.senderId),
           staffRoles.get(m.senderId) ?? null,
+          userId,
         ),
       ),
       userId,
@@ -951,6 +960,7 @@ export class ChatService {
         orgId,
         channelKey,
         text: { contains: 'http', mode: 'insensitive' },
+        encrypted: false,
       },
       include: { sender: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
@@ -995,6 +1005,8 @@ export class ChatService {
       skipPush?: boolean;
       /** Set by forwardMessage() — client renders a "Forwarded" label. */
       forwarded?: boolean;
+      viewOnce?: boolean;
+      encrypted?: boolean;
     },
   ) {
     const channelKey = input.channelKey?.trim() || ORG_CHANNEL;
@@ -1022,6 +1034,40 @@ export class ChatService {
     const clientId = input.clientId?.trim() || null;
     if (!text && !input.mediaUrl) {
       throw new BadRequestException('Message text or media is required');
+    }
+    const encrypted = !!input.encrypted;
+    const textLimit = encrypted ? 34000 : 8000;
+    if (text && text.length > textLimit) {
+      throw new BadRequestException('Message too long');
+    }
+
+    const viewOnce = !!input.viewOnce;
+    if (viewOnce) {
+      if (input.forwarded) {
+        throw new BadRequestException('View-once photos cannot be forwarded');
+      }
+      if (input.mediaType !== 'IMAGE' || !input.mediaUrl) {
+        throw new BadRequestException('View once is only available for photos');
+      }
+    }
+
+    if (encrypted) {
+      if (!dmPeer) {
+        throw new BadRequestException('Encryption is only available in direct chats');
+      }
+      if (text && !text.startsWith('e2e.v1.')) {
+        throw new BadRequestException('Encrypted messages must use the e2e.v1 payload');
+      }
+    }
+    if (dmPeer) {
+      const enc = await this.prisma.chatDmEncryption.findUnique({
+        where: { orgId_channelKey: { orgId, channelKey } },
+      });
+      if (enc?.enabled && text && !encrypted) {
+        throw new BadRequestException(
+          'This chat is encrypted — send an encrypted message',
+        );
+      }
     }
 
     if (clientId) {
@@ -1078,6 +1124,8 @@ export class ChatService {
           replyToId,
           forwarded: input.forwarded ?? false,
           clientId,
+          viewOnce,
+          encrypted,
         },
       });
     } catch (err) {
@@ -1102,9 +1150,10 @@ export class ChatService {
     // Sender has obviously read up through this message.
     await this.markRead(userId, channelKey);
 
-    const mentionedIds = text
-      ? await this.resolveMentionedUserIds(orgId, channelKey, text, userId)
-      : [];
+    const mentionedIds =
+      text && !encrypted
+        ? await this.resolveMentionedUserIds(orgId, channelKey, text, userId)
+        : [];
 
     // @IGN mentions get a dedicated push; everyone else gets unread + preview.
     if (!input.skipPush) {
@@ -1127,8 +1176,12 @@ export class ChatService {
         channelKey,
         userId,
         mentionedIds,
-        text,
-        input.mediaType,
+        encrypted
+          ? 'Encrypted message'
+          : viewOnce
+            ? 'View once photo'
+            : text,
+        viewOnce ? 'IMAGE' : input.mediaType,
         message.id,
       ).catch((err) =>
         this.logger.warn(`Chat push failed: ${(err as Error).message}`),
@@ -1155,6 +1208,8 @@ export class ChatService {
       replyToId?: string | null;
       forwarded?: boolean;
       clientId?: string | null;
+      viewOnce?: boolean;
+      encrypted?: boolean;
     },
   ) {
     const orgId = message.orgId;
@@ -1188,6 +1243,12 @@ export class ChatService {
       senderGame,
       senderIsCreator,
       staffRoles.get(userId) ?? null,
+      userId,
+      message.viewOnce
+        ? (await this.prisma.chatViewOnceOpen.count({
+            where: { messageId: message.id },
+          })) > 0
+        : false,
     );
     response.mediaUrl = await this.rescopeMediaUrlForViewer(
       response.mediaUrl,
@@ -1265,6 +1326,12 @@ export class ChatService {
     if (source.deletedAt) {
       throw new BadRequestException('Deleted messages cannot be forwarded');
     }
+    if (source.viewOnce) {
+      throw new BadRequestException('View-once photos cannot be forwarded');
+    }
+    if (source.encrypted) {
+      throw new BadRequestException('Encrypted messages cannot be forwarded');
+    }
     await this.assertChannelAccess(userId, source.orgId, source.channelKey);
     if (!source.text && !source.mediaUrl) {
       throw new BadRequestException('Nothing to forward');
@@ -1337,6 +1404,9 @@ export class ChatService {
     }
     if (message.deletedAt) {
       throw new BadRequestException('Deleted messages cannot be edited');
+    }
+    if (message.encrypted) {
+      throw new BadRequestException('Encrypted messages cannot be edited');
     }
     if (!message.text && !trimmed) {
       throw new BadRequestException('Only text messages can be edited');
@@ -1988,8 +2058,12 @@ export class ChatService {
     text: string | null;
     mediaType: string | null;
     deletedAt?: Date | null;
+    encrypted?: boolean;
+    viewOnce?: boolean;
   }) {
     if (message.deletedAt) return 'This message has been deleted';
+    if (message.encrypted) return 'Encrypted message';
+    if (message.viewOnce) return 'View once photo';
     if (message.text) return message.text.slice(0, 80);
     if (message.mediaType === 'IMAGE') return '📷 Photo';
     if (message.mediaType === 'VIDEO') return '🎬 Video';
@@ -2413,11 +2487,15 @@ export class ChatService {
       },
       orderBy: { createdAt: 'desc' },
       take: limit,
-      select: { text: true, mediaType: true },
+      select: { text: true, mediaType: true, encrypted: true, viewOnce: true },
     });
     return rows.reverse().map((r) => {
       const line =
-        truncatePushBody(r.text, 80) ||
+        (r.encrypted
+          ? 'Encrypted message'
+          : r.viewOnce
+            ? 'View once photo'
+            : truncatePushBody(r.text, 80)) ||
         (r.mediaType === 'VIDEO'
           ? 'Sent a video'
           : r.mediaType === 'IMAGE'
@@ -2620,7 +2698,13 @@ export class ChatService {
       map.set(row.id, {
         id: row.id,
         senderId: row.senderId,
-        text: deleted ? null : row.text,
+        text: deleted
+          ? null
+          : row.encrypted
+            ? 'Encrypted message'
+            : row.viewOnce
+              ? 'View once photo'
+              : row.text,
         senderName: row.sender.name,
         mediaType: deleted ? null : row.mediaType,
         deleted,
@@ -2643,6 +2727,8 @@ export class ChatService {
       replyToId?: string | null;
       forwarded?: boolean;
       clientId?: string | null;
+      viewOnce?: boolean;
+      encrypted?: boolean;
     },
     senderName: string,
     senderMembership?: {
@@ -2662,8 +2748,14 @@ export class ChatService {
     senderGame?: string | null,
     senderIsCreator = false,
     senderStaffRole: 'MANAGER' | 'EDITOR' | null = null,
+    viewerId?: string,
+    viewOnceOpened = false,
   ) {
     const deleted = !!message.deletedAt;
+    const viewOnce = !deleted && !!message.viewOnce;
+    const hideViewOnceMedia =
+      viewOnce &&
+      (viewOnceOpened || !viewerId || viewerId !== message.senderId);
     return {
       id: message.id,
       channelKey: message.channelKey ?? ORG_CHANNEL,
@@ -2681,8 +2773,11 @@ export class ChatService {
       /** FREE_FIRE | BGMI | … — Organization Chat uses this for F / B tags. */
       senderGame: senderGame ?? null,
       text: deleted ? null : message.text,
-      mediaUrl: deleted ? null : message.mediaUrl,
+      mediaUrl: deleted || hideViewOnceMedia ? null : message.mediaUrl,
       mediaType: deleted ? null : message.mediaType,
+      viewOnce,
+      viewOnceOpened: viewOnce ? viewOnceOpened : false,
+      encrypted: deleted ? false : !!message.encrypted,
       createdAt: message.createdAt,
       editedAt: deleted ? null : (message.editedAt ?? null),
       deletedAt: message.deletedAt ?? null,
@@ -2901,6 +2996,228 @@ export class ChatService {
       });
     }
     return map;
+  }
+}
+
+  private async loadViewOnceOpens(messageIds: string[]) {
+    const map = new Map<string, Set<string>>();
+    if (messageIds.length === 0) return map;
+    const rows = await this.prisma.chatViewOnceOpen.findMany({
+      where: { messageId: { in: messageIds } },
+      select: { messageId: true, userId: true },
+    });
+    for (const row of rows) {
+      let set = map.get(row.messageId);
+      if (!set) {
+        set = new Set();
+        map.set(row.messageId, set);
+      }
+      set.add(row.userId);
+    }
+    return map;
+  }
+
+  private viewOnceOpenedFor(
+    message: { id: string; senderId: string; viewOnce?: boolean },
+    viewerId: string,
+    opens: Map<string, Set<string>>,
+  ) {
+    if (!message.viewOnce) return false;
+    const set = opens.get(message.id);
+    if (!set || set.size === 0) return false;
+    if (viewerId === message.senderId) return true;
+    return set.has(viewerId);
+  }
+
+  async openViewOnce(userId: string, messageId: string) {
+    const message = await this.prisma.chatMessage.findUnique({
+      where: { id: messageId },
+    });
+    if (!message || message.deletedAt || !message.viewOnce || !message.mediaUrl) {
+      throw new NotFoundException('Photo not found');
+    }
+    await this.assertChannelAccess(userId, message.orgId, message.channelKey);
+
+    if (message.senderId === userId) {
+      const opened = await this.prisma.chatViewOnceOpen.count({
+        where: { messageId },
+      });
+      if (opened > 0) {
+        return { opened: true, mediaUrl: null, mediaType: 'IMAGE' as const };
+      }
+      const mediaUrl = await this.mintViewOnceUrl(message.mediaUrl, userId);
+      return { opened: false, mediaUrl, mediaType: 'IMAGE' as const };
+    }
+
+    const existing = await this.prisma.chatViewOnceOpen.findUnique({
+      where: { messageId_userId: { messageId, userId } },
+    });
+    if (existing) {
+      throw new ForbiddenException('This photo was already opened');
+    }
+    await this.prisma.chatViewOnceOpen.create({
+      data: { messageId, userId },
+    });
+    const mediaUrl = await this.mintViewOnceUrl(message.mediaUrl, userId);
+    return { opened: true, mediaUrl, mediaType: 'IMAGE' as const };
+  }
+
+  private fileKeyFromStoredMediaUrl(mediaUrl: string | null): string | null {
+    if (!mediaUrl) return null;
+    const local = mediaUrl.match(LOCAL_CHAT_FILE_URL_RE);
+    if (local) return decodeURIComponent(local[1]);
+    const cloud = mediaUrl.match(CLOUDINARY_DELIVERY_RE);
+    if (cloud) {
+      const resourceType = cloud[1];
+      const publicId = decodeURIComponent(cloud[2].replace(/\/$/, ''));
+      return `${resourceType}:${publicId}`;
+    }
+    return null;
+  }
+
+  private async mintViewOnceUrl(mediaUrl: string, viewerId: string) {
+    const fileKey = this.fileKeyFromStoredMediaUrl(mediaUrl);
+    if (!fileKey) {
+      return this.rescopeMediaUrlForViewer(mediaUrl, viewerId);
+    }
+    const token = await this.jwtService.signAsync(
+      { sub: viewerId, fileKey, purpose: 'chat-file' },
+      { expiresIn: '90s' },
+    );
+    return `/chat/files/${encodeURIComponent(fileKey)}?token=${token}`;
+  }
+
+  async assertChatFileDownload(userId: string, fileKey: string) {
+    const candidates = await this.prisma.chatMessage.findMany({
+      where: {
+        viewOnce: true,
+        deletedAt: null,
+        mediaUrl: { contains: encodeURIComponent(fileKey) },
+      },
+      select: {
+        id: true,
+        senderId: true,
+        mediaUrl: true,
+        orgId: true,
+        channelKey: true,
+      },
+      take: 20,
+    });
+    const hits = candidates.filter(
+      (row) => this.fileKeyFromStoredMediaUrl(row.mediaUrl) === fileKey,
+    );
+    if (hits.length === 0) {
+      const loose = await this.prisma.chatMessage.findMany({
+        where: {
+          viewOnce: true,
+          deletedAt: null,
+          mediaUrl: { contains: fileKey },
+        },
+        select: {
+          id: true,
+          senderId: true,
+          mediaUrl: true,
+          orgId: true,
+          channelKey: true,
+        },
+        take: 20,
+      });
+      hits.push(
+        ...loose.filter(
+          (row) => this.fileKeyFromStoredMediaUrl(row.mediaUrl) === fileKey,
+        ),
+      );
+    }
+    if (hits.length === 0) return;
+
+    for (const message of hits) {
+      await this.assertChannelAccess(userId, message.orgId, message.channelKey);
+      if (message.senderId === userId) {
+        const opened = await this.prisma.chatViewOnceOpen.count({
+          where: { messageId: message.id },
+        });
+        if (opened === 0) return;
+        throw new NotFoundException('File not found');
+      }
+      const open = await this.prisma.chatViewOnceOpen.findUnique({
+        where: {
+          messageId_userId: { messageId: message.id, userId },
+        },
+      });
+      if (
+        open &&
+        Date.now() - open.openedAt.getTime() <= 2 * 60 * 1000
+      ) {
+        return;
+      }
+    }
+    throw new NotFoundException('File not found');
+  }
+
+  async getDmEncryption(userId: string, channelKey: string) {
+    if (!channelKey.startsWith('dm:')) {
+      return { channelKey, enabled: false };
+    }
+    const { orgId } = await this.resolveChannel(userId, channelKey);
+    const row = await this.prisma.chatDmEncryption.findUnique({
+      where: { orgId_channelKey: { orgId, channelKey } },
+    });
+    const peerId = this.parseDmPeer(channelKey, userId);
+    const [mine, peer] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { chatPublicKey: true },
+      }),
+      peerId
+        ? this.prisma.user.findUnique({
+            where: { id: peerId },
+            select: { chatPublicKey: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    return {
+      channelKey,
+      enabled: !!row?.enabled,
+      myPublicKey: mine?.chatPublicKey ?? null,
+      peerPublicKey: peer?.chatPublicKey ?? null,
+    };
+  }
+
+  async setDmEncryption(userId: string, channelKey: string, enabled: boolean) {
+    if (!channelKey.startsWith('dm:')) {
+      throw new BadRequestException('Encryption is only available in direct chats');
+    }
+    const { orgId } = await this.resolveChannel(userId, channelKey);
+    if (enabled) {
+      const peerId = this.parseDmPeer(channelKey, userId);
+      if (!peerId) throw new BadRequestException('Invalid direct chat');
+      const [mine, peer] = await Promise.all([
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { chatPublicKey: true },
+        }),
+        this.prisma.user.findUnique({
+          where: { id: peerId },
+          select: { chatPublicKey: true },
+        }),
+      ]);
+      if (!mine?.chatPublicKey) {
+        throw new BadRequestException(
+          'Turn on encryption after this device publishes its chat key',
+        );
+      }
+      if (!peer?.chatPublicKey) {
+        throw new BadRequestException(
+          'The other person needs to open chat once so their device can publish a key',
+        );
+      }
+    }
+    const row = await this.prisma.chatDmEncryption.upsert({
+      where: { orgId_channelKey: { orgId, channelKey } },
+      create: { orgId, channelKey, enabled },
+      update: { enabled },
+    });
+    return { channelKey, enabled: row.enabled };
   }
 }
 

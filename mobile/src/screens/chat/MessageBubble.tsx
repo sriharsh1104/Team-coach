@@ -43,6 +43,7 @@ type Props = {
   onPress: (message: ChatMessage) => void;
   onLongPress: (message: ChatMessage) => void;
   onOpenMedia: (media: { type: 'IMAGE' | 'VIDEO'; uri: string }) => void;
+  onOpenViewOnce?: (message: ChatMessage) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onShowInfo: (messageId: string) => void;
   onAddMatch: (parsed: ParsedSummary) => void;
@@ -75,6 +76,7 @@ function MessageBubbleInner({
   onPress,
   onLongPress,
   onOpenMedia,
+  onOpenViewOnce,
   onToggleReaction,
   onShowInfo,
   onAddMatch,
@@ -242,7 +244,41 @@ function MessageBubbleInner({
                 </Text>
               </View>
             ) : null}
-            {message.mediaType === 'IMAGE' && mediaUri ? (
+            {message.viewOnce && !isDeleted && (!mediaUri || message.viewOnceOpened) ? (
+              <Pressable
+                onPress={() => {
+                  if (pending || selectMode) {
+                    onPress(message);
+                    return;
+                  }
+                  if (message.viewOnceOpened && !isMine) return;
+                  onOpenViewOnce?.(message);
+                }}
+                accessibilityLabel={
+                  message.viewOnceOpened && !isMine
+                    ? 'Opened view once photo'
+                    : 'Open view once photo'
+                }
+                style={styles.voiceUploading}
+              >
+                <AppIcon
+                  name="eye-off-outline"
+                  size={18}
+                  color={isMine ? colors.chromeInk : colors.chrome}
+                />
+                <Text
+                  style={[
+                    styles.voiceUploadingText,
+                    isMine && styles.voiceUploadingTextMine,
+                  ]}
+                >
+                  {message.viewOnceOpened && !isMine
+                    ? 'Opened'
+                    : 'View once photo'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {message.mediaType === 'IMAGE' && mediaUri && !(message.viewOnce && message.viewOnceOpened && !isMine) ? (
               <Pressable
                 onPress={() => {
                   if (pending || selectMode) {

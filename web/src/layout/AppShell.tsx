@@ -17,7 +17,10 @@ import { SidebarSection, pathMatchesSection } from './SidebarSection';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
 
-const CHAT_NAV: NavItem[] = [{ to: '/app', label: 'Chats', end: true }];
+const CHAT_NAV: NavItem[] = [
+  { to: '/app', label: 'Chats', end: true },
+  { to: '/status', label: 'Updates' },
+];
 
 const ROSTER_NAV_BASE: NavItem[] = [
   { to: '/app/voice', label: 'Team Voice' },
@@ -88,6 +91,7 @@ export function AppShell() {
     ? [{ to: '/guild', label: 'Guild Roster', end: true }]
     : [
         { to: '/guild/chat', label: 'Guild Chat' },
+        { to: '/status', label: 'Updates' },
         { to: '/guild', label: 'Guild Roster', end: true },
       ];
 

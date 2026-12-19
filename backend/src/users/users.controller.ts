@@ -24,6 +24,7 @@ import { CreateDeviceDto } from './dto/create-device.dto';
 import { UpsertPersonalLinkDto } from './dto/upsert-personal-link.dto';
 import { SetPushTokenDto } from './dto/set-push-token.dto';
 import { ConfirmAccountActionDto } from './dto/confirm-account-action.dto';
+import { SetChatKeyDto } from './dto/set-chat-key.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('users')
@@ -33,6 +34,27 @@ export class UsersController {
   @Get('me')
   getMyProfile(@CurrentUser() user: { userId: string }) {
     return this.usersService.getMyProfile(user.userId);
+  }
+
+  @Get('me/chat-key')
+  getMyChatKey(@CurrentUser() user: { userId: string }) {
+    return this.usersService.getChatPublicKey(user.userId);
+  }
+
+  @Put('me/chat-key')
+  setMyChatKey(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: SetChatKeyDto,
+  ) {
+    return this.usersService.setChatPublicKey(user.userId, dto.publicKey);
+  }
+
+  @Get(':id/chat-key')
+  getPeerChatKey(
+    @CurrentUser() user: { userId: string },
+    @Param('id') targetUserId: string,
+  ) {
+    return this.usersService.getChatPublicKey(targetUserId, user.userId);
   }
 
   @Post('me/deactivate')
