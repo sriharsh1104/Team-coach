@@ -2997,7 +2997,6 @@ export class ChatService {
     }
     return map;
   }
-}
 
   private async loadViewOnceOpens(messageIds: string[]) {
     const map = new Map<string, Set<string>>();

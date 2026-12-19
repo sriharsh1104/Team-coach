@@ -899,7 +899,16 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async groupBundles(
-    rows: Array<Parameters<StatusService['toItemView']>[0]>,
+    rows: Array<
+      Parameters<StatusService['toItemView']>[0] & {
+        user: {
+          id: string;
+          name: string;
+          avatarUrl: string | null;
+          avatarFileKey: string | null;
+        };
+      }
+    >,
     viewerId: string,
     viewedIds: Set<string>,
     muted: Set<string>,
