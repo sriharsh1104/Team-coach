@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { GlassSurface } from './glass';
 
 interface Props {
   visible: boolean;
@@ -24,12 +25,13 @@ export function ExitConfirmModal({ visible, onStay, onExit }: Props) {
       statusBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View
+        <GlassSurface
+          tone="strong"
+          intensity={40}
           style={[
             styles.card,
             {
-              backgroundColor: colors.bg,
-              borderColor: colors.border,
+              borderColor: colors.glassBorder,
             },
           ]}
         >
@@ -70,7 +72,7 @@ export function ExitConfirmModal({ visible, onStay, onExit }: Props) {
               <Text style={styles.btnExitLabel}>Exit</Text>
             </Pressable>
           </View>
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );

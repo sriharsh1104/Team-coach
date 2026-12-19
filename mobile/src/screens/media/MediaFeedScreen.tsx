@@ -434,9 +434,9 @@ function mediaFeedStyles(c: ThemeColors) {
     filterBar: {
       zIndex: 2,
       elevation: 4,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFill,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(255,255,255,0.08)',
+      borderBottomColor: c.glassBorder,
       paddingTop: 8,
       paddingBottom: 10,
       paddingHorizontal: 16,

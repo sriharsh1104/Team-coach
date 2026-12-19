@@ -113,7 +113,7 @@ function makeStyles(c: ThemeColors) {
       justifyContent: 'flex-end' as const,
     },
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 18,
       borderTopRightRadius: 18,
       borderWidth: 1,

@@ -17,6 +17,7 @@ import {
   isMaintenanceActive,
   subscribeMaintenance,
 } from './maintenanceBus';
+import { GlassBackdrop } from './glass';
 
 const sacredLogo = require('../../assets/sacred-logo-transparent.png');
 
@@ -83,6 +84,7 @@ export function MaintenanceLock() {
         accessibilityViewIsModal
         accessibilityLabel="Server Under Maintenance"
       >
+        <GlassBackdrop />
         <Image source={sacredLogo} style={styles.logo} resizeMode="contain" />
         <Text style={styles.title}>Server Under Maintenance</Text>
         <Text style={styles.body}>

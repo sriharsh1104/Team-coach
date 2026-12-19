@@ -505,7 +505,7 @@ function leaderboardStyles(c: ThemeColors) {
 
     sheet: {
       maxHeight: '82%' as const,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       borderWidth: 1,

@@ -115,7 +115,7 @@ export function ConversationOptionsSheet({
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { backgroundColor: colors.bg }]}
+          style={[styles.sheet, { backgroundColor: colors.glassFillStrong }]}
           onPress={(e) => e.stopPropagation()}
         >
           <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
@@ -218,7 +218,7 @@ export function ConversationOptionsSheet({
                     {
                       color: colors.text,
                       borderColor: colors.border,
-                      backgroundColor: colors.bg,
+                      backgroundColor: colors.surface,
                     },
                   ]}
                 />

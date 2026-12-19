@@ -88,7 +88,7 @@ const sheetStyles = (c: ThemeColors) => ({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.border,
-    backgroundColor: c.bg,
+    backgroundColor: c.glassFillStrong,
     overflow: 'hidden' as const,
     alignSelf: 'stretch' as const,
   },

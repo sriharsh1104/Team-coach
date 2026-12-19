@@ -707,7 +707,7 @@ export function GoLiveScreen(_props: Props) {
           <Pressable
             style={[
               styles.modalCard,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: colors.glassFillStrong, borderColor: colors.glassBorder },
             ]}
             onPress={(e) => e.stopPropagation?.()}
           >

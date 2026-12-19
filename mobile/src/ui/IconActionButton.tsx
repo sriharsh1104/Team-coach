@@ -88,7 +88,7 @@ export function IconActionButton({
           <View
             style={[
               staticStyles.tip,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: colors.glassFillStrong, borderColor: colors.glassBorder },
             ]}
           >
             <Text style={[staticStyles.tipText, { color: colors.text }]}>

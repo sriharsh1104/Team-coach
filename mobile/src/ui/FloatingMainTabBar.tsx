@@ -9,6 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { AppIcon, AppIconName } from './AppIcon';
 import { SoftPressable } from './SoftPressable';
+import { GlassSurface } from './glass';
 
 export type MainTabKey = 'chat' | 'status' | 'games' | 'goLive' | 'call';
 
@@ -100,7 +101,10 @@ export function FloatingMainTabBar({
         { paddingBottom: bottomPad },
       ]}
     >
-      <View style={[styles.pill, { borderColor: colors.border }]}>
+      <GlassSurface
+        intensity={42}
+        style={[styles.pill, { borderColor: colors.glassBorder }]}
+      >
         {TABS.map((tab) => {
           const selected = tab.key === active;
           const iconColor = selected ? colors.chromeInk : colors.icon;
@@ -129,7 +133,7 @@ export function FloatingMainTabBar({
             </SoftPressable>
           );
         })}
-      </View>
+      </GlassSurface>
     </View>
   );
 }
@@ -175,8 +179,7 @@ function makeStyles(c: ThemeColors) {
       maxWidth: 420,
       borderRadius: 999,
       borderWidth: 1.5,
-      // Theme surface + border so black / white / lavender each look native.
-      backgroundColor: c.bg,
+      overflow: 'hidden' as const,
       paddingHorizontal: 4,
       paddingVertical: 4,
       shadowColor: '#000',

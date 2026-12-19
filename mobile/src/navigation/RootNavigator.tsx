@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, View } from 'react-native';
 import { SesLoader } from '../ui/SesLoader';
+import { GlassBackdrop } from '../ui/glass';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
@@ -204,6 +205,7 @@ export function RootNavigator() {
     // Same branded Sacred logo pulse as the global SesLoader (not a tiny spinner).
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        <GlassBackdrop />
         <SesLoader visible />
       </View>
     );

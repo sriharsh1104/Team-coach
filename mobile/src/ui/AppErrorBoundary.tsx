@@ -2,6 +2,7 @@ import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ThemeColors } from '../theme';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { GlassBackdrop } from './glass';
 
 type Props = { children: ReactNode };
 type State = { error: Error | null };
@@ -15,6 +16,7 @@ function ErrorFallback({ error }: { error: Error }) {
 
   return (
     <View style={styles.root}>
+      <GlassBackdrop />
       <Text style={styles.title}>Something went wrong</Text>
       <Text style={styles.hint}>
         Restart the app. If this keeps happening, send this message:

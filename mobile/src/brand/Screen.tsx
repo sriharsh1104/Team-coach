@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BrandWatermark } from './BrandWatermark';
 import { useTheme } from '../theme/ThemeContext';
+import { GlassBackdrop } from '../ui/glass';
 
-/** Sacred shell with watermark — wrap any in-app screen content. */
+/** Sacred shell with glass atmosphere — wrap any in-app screen content. */
 export function Screen({
   children,
   style,
@@ -30,7 +30,7 @@ export function Screen({
         style,
       ]}
     >
-      <BrandWatermark variant="subtle" />
+      <GlassBackdrop variant="subtle" />
       <View style={styles.content}>{children}</View>
     </View>
   );

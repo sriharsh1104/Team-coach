@@ -750,7 +750,7 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
       marginRight: 4,
     },
     banner: {
@@ -882,7 +882,7 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 999,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
     },
     badgeChipEarned: {
       borderColor: c.border,
@@ -946,7 +946,7 @@ function makeStyles(c: ThemeColors) {
     },
     // Opaque `bg` — translucent `surface` lets the page bleed through the dialog.
     modalCard: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,

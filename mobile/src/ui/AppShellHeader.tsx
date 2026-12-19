@@ -5,6 +5,7 @@ import { MenuButton } from './SideDrawer';
 import { SoftPressable } from './SoftPressable';
 import { useTheme } from '../theme/ThemeContext';
 import { PingLabel } from './PingLabel';
+import { GlassSurface } from './glass';
 
 type Props = {
   title: string;
@@ -32,12 +33,12 @@ export function AppShellHeader({
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   return (
-    <View
+    <GlassSurface
+      intensity={32}
       style={[
         styles.topBar,
         {
-          backgroundColor: colors.bg,
-          borderBottomColor: colors.border,
+          borderBottomColor: colors.glassBorder,
           paddingTop: includeSafeArea ? insets.top + 6 : 6,
         },
       ]}
@@ -80,7 +81,7 @@ export function AppShellHeader({
       ) : (
         <View style={styles.settingsBtn} />
       )}
-    </View>
+    </GlassSurface>
   );
 }
 

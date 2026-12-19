@@ -329,7 +329,7 @@ const staticStyles = StyleSheet.create({
 function calcStyles(c: ThemeColors) {
   return {
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       padding: 16,

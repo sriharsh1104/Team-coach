@@ -231,7 +231,7 @@ export function ContentCreatorsScreen({ navigation }: Props) {
           <Pressable
             style={[
               styles.filterSheet,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: colors.glassFillStrong, borderColor: colors.glassBorder },
             ]}
             onPress={(e) => e.stopPropagation?.()}
           >
@@ -556,7 +556,7 @@ function screenStyles(c: ThemeColors) {
     statLabel: { color: c.textDim, fontSize: 10, textTransform: 'uppercase' as const },
     empty: { color: c.textMuted, fontSize: 13, textAlign: 'center' as const, paddingVertical: 24 },
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       padding: 20,

@@ -24,6 +24,16 @@ export type ThemeColors = {
   icon: string;
   watermarkOpacity: number;
   statusBar: 'light' | 'dark';
+  /** Frosted chrome fill — headers, tab pill, drawer. */
+  glassFill: string;
+  /** Stronger frost for sheets/modals so type stays readable. */
+  glassFillStrong: string;
+  /** Hairline rim on glass panels. */
+  glassBorder: string;
+  /** Soft atmospheric orb behind the shell. */
+  glassOrbA: string;
+  glassOrbB: string;
+  blurTint: 'dark' | 'light' | 'default';
 };
 
 /** Fixed palettes only — used by style tests that need a real color map. */
@@ -59,8 +69,8 @@ export function resolveThemeId(
 const PALETTES: Record<ThemeId, ThemeColors> = {
   black: {
     bg: '#0a0a0c',
-    surface: 'rgba(255,255,255,0.06)',
-    border: '#3a3d44',
+    surface: 'rgba(255,255,255,0.08)',
+    border: 'rgba(255,255,255,0.14)',
     text: '#f2f3f5',
     textMuted: '#9aa0a6',
     textDim: '#8b8f97',
@@ -74,13 +84,19 @@ const PALETTES: Record<ThemeId, ThemeColors> = {
     bubbleTheirs: '#1e2124',
     bubbleTextMine: '#e8ecf0',
     icon: '#f2f3f5',
-    watermarkOpacity: 0.18,
+    watermarkOpacity: 0.16,
     statusBar: 'light',
+    glassFill: 'rgba(16,18,24,0.58)',
+    glassFillStrong: 'rgba(12,14,20,0.82)',
+    glassBorder: 'rgba(255,255,255,0.18)',
+    glassOrbA: 'rgba(88,110,220,0.20)',
+    glassOrbB: 'rgba(168,120,255,0.12)',
+    blurTint: 'dark',
   },
   white: {
     bg: '#f4f4f7',
-    surface: 'rgba(0,0,0,0.05)',
-    border: '#d0d3da',
+    surface: 'rgba(255,255,255,0.62)',
+    border: 'rgba(22,23,28,0.12)',
     text: '#16171c',
     textMuted: '#5c616b',
     textDim: '#7a808c',
@@ -92,13 +108,19 @@ const PALETTES: Record<ThemeId, ThemeColors> = {
     bubbleTheirs: 'rgba(0,0,0,0.07)',
     bubbleTextMine: '#f4f4f7',
     icon: '#16171c',
-    watermarkOpacity: 0.22,
+    watermarkOpacity: 0.18,
     statusBar: 'dark',
+    glassFill: 'rgba(255,255,255,0.58)',
+    glassFillStrong: 'rgba(255,255,255,0.84)',
+    glassBorder: 'rgba(22,23,28,0.12)',
+    glassOrbA: 'rgba(90,110,210,0.16)',
+    glassOrbB: 'rgba(160,140,220,0.12)',
+    blurTint: 'light',
   },
   lavender: {
     bg: '#ebe4f5',
-    surface: 'rgba(70,40,120,0.08)',
-    border: '#c9bdd9',
+    surface: 'rgba(255,255,255,0.48)',
+    border: 'rgba(70,40,120,0.16)',
     text: '#1f1830',
     textMuted: '#5e5474',
     textDim: '#7a7090',
@@ -110,8 +132,14 @@ const PALETTES: Record<ThemeId, ThemeColors> = {
     bubbleTheirs: 'rgba(70,40,120,0.12)',
     bubbleTextMine: '#f6f1fc',
     icon: '#1f1830',
-    watermarkOpacity: 0.2,
+    watermarkOpacity: 0.16,
     statusBar: 'dark',
+    glassFill: 'rgba(246,241,252,0.58)',
+    glassFillStrong: 'rgba(246,241,252,0.86)',
+    glassBorder: 'rgba(70,40,120,0.16)',
+    glassOrbA: 'rgba(120,90,190,0.18)',
+    glassOrbB: 'rgba(180,140,220,0.14)',
+    blurTint: 'light',
   },
 };
 

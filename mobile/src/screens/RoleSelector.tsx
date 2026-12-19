@@ -90,7 +90,7 @@ export function RoleSelector({
           <View
             style={[
               staticStyles.card,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: colors.glassFillStrong, borderColor: colors.glassBorder },
             ]}
           >
             <Text style={[staticStyles.title, { color: colors.text }]}>

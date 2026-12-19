@@ -12,7 +12,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as orgApi from '../api/org';
 import { useAuth } from '../auth/AuthContext';
 import { BrandMark } from '../brand/BrandMark';
-import { BrandWatermark } from '../brand/BrandWatermark';
+import { GlassBackdrop } from '../ui/glass';
 import { OrgSetupStackParamList } from '../navigation/types';
 import { useSharedStyles } from './shared';
 import { ChannelAvatar } from './chat/ChannelAvatar';
@@ -186,10 +186,14 @@ export function OrgChoiceScreen({ navigation }: Props) {
       key={user?.id ?? 'choice'}
       style={[
         styles.root,
-        { paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          backgroundColor: colors.bg,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        },
       ]}
     >
-      <BrandWatermark variant="auth" />
+      <GlassBackdrop variant="auth" />
       <FlatList
         data={guilds}
         keyExtractor={(item) => item.id}
@@ -339,7 +343,7 @@ export function OrgChoiceScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0a0a0c' },
+  root: { flex: 1 },
   listContent: {
     paddingHorizontal: 24,
     paddingBottom: 32,

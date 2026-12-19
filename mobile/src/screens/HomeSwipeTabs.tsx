@@ -6,8 +6,6 @@ import { StatusScreen } from './StatusScreen';
 import { GamesHubScreen } from './games/GamesHubScreen';
 import { GoLiveScreen } from './live/GoLiveScreen';
 import { VoiceChannelScreen, GuildVoiceScreen } from './voice/VoiceChannelScreen';
-import { useTheme } from '../theme/ThemeContext';
-
 // A local param list, independent of MainStackParamList — every screen
 // hosted here (GamesHubScreen, GoLiveScreen, VoiceChannelScreen/
 // GuildVoiceScreen) ignores its own typed stack props in favour of
@@ -35,7 +33,6 @@ type Props = {
  * it does not leave a leftover indicator line under the header.
  */
 export function HomeSwipeTabs({ voiceKind, onChatLoadError }: Props) {
-  const { colors } = useTheme();
   // Open conversation must not swipe away to Games / Go Live / Call.
   const chatOpen = useFloatingTabChatOpen();
   return (
@@ -49,7 +46,7 @@ export function HomeSwipeTabs({ voiceKind, onChatLoadError }: Props) {
           overflow: 'hidden',
           elevation: 0,
           shadowOpacity: 0,
-          backgroundColor: colors.bg,
+          backgroundColor: 'transparent',
         },
         tabBarItemStyle: { height: 0 },
         tabBarLabelStyle: { height: 0, fontSize: 0 },

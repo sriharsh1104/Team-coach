@@ -107,7 +107,7 @@ function messageInfoStyles(c: ThemeColors) {
     // Was a fixed '#121216' panel while every label inside it is themed —
     // dark-on-dark, i.e. unreadable, once the white / lavender theme is on.
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
       paddingTop: 16,

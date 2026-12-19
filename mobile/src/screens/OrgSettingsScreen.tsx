@@ -300,7 +300,7 @@ export function OrgSettingsScreen({ navigation }: Props) {
           <View
             style={[
               staticStyles.modalCard,
-              { backgroundColor: colors.bg, borderColor: colors.border },
+              { backgroundColor: colors.glassFillStrong, borderColor: colors.glassBorder },
             ]}
           >
             <Text style={[staticStyles.modalTitle, { color: colors.text }]}>

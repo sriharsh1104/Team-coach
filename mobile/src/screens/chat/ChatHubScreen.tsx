@@ -1500,7 +1500,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
               styles.newChatSheet,
               // Opaque page bg — theme.surface is translucent and let the
               // inbox list bleed through the sheet (unreadable overlap).
-              { backgroundColor: theme.bg, borderColor: theme.border },
+              { backgroundColor: theme.glassFillStrong, borderColor: theme.glassBorder },
             ]}
           >
             <Text style={[styles.newChatTitle, { color: theme.text }]}>

@@ -15,6 +15,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen } from '../brand/Screen';
+import { GlassBackdrop } from '../ui/glass';
 import {
   clearMyStatusRemote,
   listOrgStatuses,
@@ -370,6 +371,7 @@ export function StatusScreen() {
           ]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
+          <GlassBackdrop />
           <View style={styles.composerHead}>
             <SoftPressable
               onPress={closeComposer}

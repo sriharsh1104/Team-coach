@@ -21,6 +21,7 @@ import {
   SocialOpenPlatform,
 } from '../../lib/openSocialUrl';
 import { ChatFlowHeader } from './ChatFlowHeader';
+import { GlassBackdrop } from '../../ui/glass';
 import { ChannelAvatar } from './ChannelAvatar';
 import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '../../ui/GameBadge';
 import { visibleNameBadges } from '../../ui/nameBadges';
@@ -94,6 +95,7 @@ export function ChatMemberProfilePanel({
 
   return (
     <View style={styles.root}>
+      <GlassBackdrop />
       <ChatFlowHeader
         title={displayName}
         onBack={onBack}

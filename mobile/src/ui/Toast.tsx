@@ -11,6 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../theme';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { setToastListener } from './toastBus';
+import { GlassSurface } from './glass';
+import { useTheme } from '../theme/ThemeContext';
 
 interface Props {
   message: string | null;
@@ -24,6 +26,7 @@ interface Props {
 export function Toast({ message }: Props) {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(toastStyles);
+  const { colors } = useTheme();
   if (!message) return null;
 
   return (
@@ -39,11 +42,15 @@ export function Toast({ message }: Props) {
       pointerEvents="none"
       accessibilityLiveRegion="polite"
     >
-      <View style={styles.banner}>
+      <GlassSurface
+        tone="strong"
+        intensity={36}
+        style={[styles.banner, { borderColor: colors.glassBorder }]}
+      >
         <Text style={styles.text} numberOfLines={4}>
           {message}
         </Text>
-      </View>
+      </GlassSurface>
     </View>
   );
 }
@@ -139,10 +146,10 @@ function toastStyles(c: ThemeColors) {
     banner: {
       maxWidth: '100%' as const,
       width: '100%' as const,
-      backgroundColor: '#1c1c20',
       borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: 10,
+      borderColor: c.glassBorder,
+      borderRadius: 14,
+      overflow: 'hidden' as const,
       paddingVertical: 10,
       paddingHorizontal: 14,
       shadowColor: '#000',

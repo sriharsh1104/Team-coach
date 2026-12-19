@@ -18,6 +18,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
 import { SkeletonGrid } from '../../ui/Skeleton';
 import { MediaViewerModal } from './MediaViewerModal';
+import { GlassBackdrop } from '../../ui/glass';
 
 type GalleryTab = 'media' | 'docs' | 'links';
 
@@ -88,6 +89,7 @@ export function ChatMediaModal({ visible, channelKey, title, onClose }: Props) {
       <Animated.View
         style={[styles.root, { transform: [{ translateX: slide }] }]}
       >
+        <GlassBackdrop />
         <View style={staticStyles.header}>
           <Pressable onPress={onClose} hitSlop={8}>
             <Text style={styles.closeText}>Close</Text>

@@ -610,7 +610,7 @@ function statsStyles(c: ThemeColors) {
       paddingVertical: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFill,
     },
     pendingRow: {
       flexDirection: 'row' as const,

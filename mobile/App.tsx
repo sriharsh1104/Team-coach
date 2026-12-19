@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { BrandWatermark } from './src/brand/BrandWatermark';
+import { GlassBackdrop } from './src/ui/glass';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { OrgRealtimeProvider } from './src/realtime/OrgRealtimeProvider';
 import { useChatSocketSession } from './src/realtime/useChatSocketSession';
@@ -73,7 +73,7 @@ function AppShell() {
   const { colors } = useTheme();
   return (
     <View style={[styles.shell, { backgroundColor: colors.bg }]}>
-      <BrandWatermark variant="subtle" />
+      <GlassBackdrop variant="subtle" />
       <View style={styles.foreground}>
         <ToastProvider>
           <ConfirmModalHost />

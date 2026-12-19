@@ -459,7 +459,7 @@ function makeStyles(c: ThemeColors) {
       width: '100%' as const,
       height: 220,
       borderRadius: 10,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
     },
   };
 }

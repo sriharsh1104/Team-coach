@@ -309,7 +309,7 @@ function lifecycleStyles(c: ThemeColors) {
     input: {
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
       borderRadius: 12,
       paddingHorizontal: 12,
       paddingVertical: 12,

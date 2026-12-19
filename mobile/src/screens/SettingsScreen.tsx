@@ -553,7 +553,7 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       paddingVertical: 8,
       overflow: 'hidden' as const,
     },

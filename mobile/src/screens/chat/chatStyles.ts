@@ -15,7 +15,7 @@ export const chatStyles = (c: ThemeColors) => ({
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.border,
-    backgroundColor: c.bg,
+    backgroundColor: c.glassFill,
   },
   searchGlyph: { color: c.textDim, fontSize: 16, fontWeight: '700' as const },
   searchInput: {
@@ -168,7 +168,7 @@ export const chatStyles = (c: ThemeColors) => ({
     minHeight: 48,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.border,
-    backgroundColor: c.bg,
+    backgroundColor: c.glassFill,
   },
   selectBarCount: {
     color: c.text,
@@ -380,7 +380,7 @@ export const chatStyles = (c: ThemeColors) => ({
     marginHorizontal: 12,
     marginBottom: 4,
     borderRadius: 10,
-    backgroundColor: c.bg,
+    backgroundColor: c.glassFillStrong,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.border,
     overflow: 'hidden' as const,

@@ -288,7 +288,7 @@ function makeStyles(c: ThemeColors) {
       justifyContent: 'center' as const,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
     },
     rowBody: {
       flex: 1,
@@ -328,7 +328,7 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       padding: 16,
     },
     modalHeading: {

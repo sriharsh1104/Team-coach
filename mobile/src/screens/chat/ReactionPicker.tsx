@@ -57,7 +57,7 @@ const staticStyles = StyleSheet.create({
 function pickerStyles(c: ThemeColors) {
   return {
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderRadius: 18,
       padding: 18,
       borderWidth: 1,

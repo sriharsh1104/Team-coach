@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FloatingMainTabBar } from '../ui/FloatingMainTabBar';
+import { GlassBackdrop } from '../ui/glass';
+import { useTheme } from '../theme/ThemeContext';
 import { navigationRef, subscribeToFocusedRoute } from './navigationRef';
 import {
   floatingTabActiveForRoute,
@@ -40,9 +42,11 @@ export function FloatingTabBarHost({
   }, []);
 
   const hide = chatOpen || !showFloatingTabForRoute(leaf);
+  const { colors } = useTheme();
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <GlassBackdrop />
       <View style={styles.body}>{children}</View>
       {!hide ? (
         <FloatingMainTabBar

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { setConfirmHandler, ConfirmRequest } from './confirmAsync';
+import { GlassSurface } from './glass';
 
 /**
  * App-wide themed confirm dialog — replaces Android's unthemed Alert.alert
@@ -37,10 +38,12 @@ export function ConfirmModalHost() {
       statusBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View
+        <GlassSurface
+          tone="strong"
+          intensity={40}
           style={[
             styles.card,
-            { backgroundColor: colors.bg, borderColor: colors.border },
+            { borderColor: colors.glassBorder },
           ]}
         >
           <Text style={[styles.title, { color: colors.text }]}>{req.title}</Text>
@@ -81,7 +84,7 @@ export function ConfirmModalHost() {
               </Text>
             </Pressable>
           </View>
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );

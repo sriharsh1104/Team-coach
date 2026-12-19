@@ -807,7 +807,7 @@ function makeStyles(c: ThemeColors) {
       borderRadius: 10,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFill,
       marginRight: 4,
     },
     bottomBar: {
@@ -816,7 +816,7 @@ function makeStyles(c: ThemeColors) {
       paddingBottom: 12,
       borderTopWidth: 1,
       borderTopColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFill,
     },
     dayNav: {
       flexDirection: 'row' as const,
@@ -986,7 +986,7 @@ function makeStyles(c: ThemeColors) {
       ...({ position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 }),
     },
     modalCard: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,

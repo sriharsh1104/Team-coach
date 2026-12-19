@@ -70,7 +70,7 @@ function segmentedStyles(c: ThemeColors) {
       borderRadius: 14,
       backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: c.border,
+      borderColor: c.glassBorder,
     },
     tabActive: { backgroundColor: c.chrome },
     tabText: { color: c.textMuted, fontWeight: '600' as const, fontSize: 13 },

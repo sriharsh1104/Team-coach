@@ -15,6 +15,7 @@ import { AppIcon } from './AppIcon';
 import { ThemeId } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { SoftPressable } from './SoftPressable';
+import { GlassSurface } from './glass';
 
 const WINDOW = Dimensions.get('window');
 const DRAWER_WIDTH = Math.min(300, WINDOW.width * 0.82);
@@ -292,11 +293,17 @@ export function SideDrawer({
               paddingTop: topPad,
               paddingBottom: bottomPad,
               transform: [{ translateX: slide }],
-              backgroundColor: theme.bg,
-              borderRightColor: theme.border,
+              backgroundColor: 'transparent',
+              borderRightColor: theme.glassBorder,
             },
           ]}
         >
+          <GlassSurface
+            pointerEvents="none"
+            tone="strong"
+            intensity={48}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={styles.header}>
             <View style={{ flex: 1, minWidth: 0 }}>
               {title ? (
@@ -450,6 +457,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderRightWidth: 1,
+    overflow: 'hidden',
     paddingHorizontal: 14,
     zIndex: 2,
     // Explicit column + stretch so ScrollView gets a bounded height.

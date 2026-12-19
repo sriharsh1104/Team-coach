@@ -441,7 +441,7 @@ function screenStyles(c: ThemeColors) {
       paddingVertical: 24,
     },
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       padding: 20,

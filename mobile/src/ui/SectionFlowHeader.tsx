@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from './AppIcon';
 import { SoftPressable } from './SoftPressable';
 import { useTheme } from '../theme/ThemeContext';
+import { GlassSurface } from './glass';
 
 type Props = {
   title: string;
@@ -14,6 +15,8 @@ type Props = {
   /** Sits in front of the title, same row. */
   titleAdornment?: ReactNode;
   trailing?: ReactNode;
+  /** False when nested inside SectionStackHeader, which already frosts the chrome. */
+  frosted?: boolean;
 };
 
 /**
@@ -29,19 +32,16 @@ export function SectionFlowHeader({
   leading,
   titleAdornment,
   trailing,
+  frosted = true,
 }: Props) {
   const { colors } = useTheme();
+  const chrome = [
+    styles.header,
+    { borderBottomColor: colors.glassBorder },
+  ];
 
-  return (
-    <View
-      style={[
-        styles.header,
-        {
-          backgroundColor: colors.bg,
-          borderBottomColor: colors.border,
-        },
-      ]}
-    >
+  const body = (
+    <>
       <SoftPressable
         onPress={onBack}
         style={styles.backBtn}
@@ -107,7 +107,17 @@ export function SectionFlowHeader({
       {trailing ? (
         <View style={styles.trailing}>{trailing}</View>
       ) : null}
-    </View>
+    </>
+  );
+
+  if (!frosted) {
+    return <View style={chrome}>{body}</View>;
+  }
+
+  return (
+    <GlassSurface intensity={32} style={chrome}>
+      {body}
+    </GlassSurface>
   );
 }
 

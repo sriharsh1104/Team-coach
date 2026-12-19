@@ -182,7 +182,7 @@ function panelStyles(c: ThemeColors) {
       flexDirection: 'row' as const,
       alignItems: 'center' as const,
       gap: 6,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
       borderRadius: 16,
       paddingHorizontal: 10,
       minHeight: 34,

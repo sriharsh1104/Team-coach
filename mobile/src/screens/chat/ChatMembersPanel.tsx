@@ -25,6 +25,7 @@ import {
   usePagedSearch,
 } from '../../ui/usePagedSearch';
 import { ChatFlowHeader } from './ChatFlowHeader';
+import { GlassBackdrop } from '../../ui/glass';
 import { ChannelAvatar } from './ChannelAvatar';
 
 type MemberRow = {
@@ -196,6 +197,7 @@ export function ChatMembersPanel({
 
   return (
     <View style={styles.root}>
+      <GlassBackdrop />
       <ChatFlowHeader
         title={title}
         subtitle={

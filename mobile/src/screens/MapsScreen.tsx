@@ -982,7 +982,7 @@ function mapsStyles(c: ThemeColors) {
     formSheet: {
       borderRadius: 16,
       padding: 16,
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderWidth: 1,
       borderColor: c.border,
       gap: 10,

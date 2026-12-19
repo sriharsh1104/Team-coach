@@ -521,7 +521,7 @@ function socialHandlesStyles(c: ThemeColors) {
     },
     // Opaque `bg` — `surface` is a glass tint and lets the list bleed through.
     modalCard: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: c.border,
@@ -541,7 +541,7 @@ function socialHandlesStyles(c: ThemeColors) {
       paddingVertical: 10,
       color: c.text,
       fontSize: 15,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
     },
     cancelBtn: {
       paddingHorizontal: 14,

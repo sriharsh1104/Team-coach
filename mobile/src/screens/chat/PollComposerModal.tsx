@@ -16,6 +16,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
 import { AppIcon } from '../../ui/AppIcon';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
+import { GlassBackdrop } from '../../ui/glass';
 
 type Props = {
   visible: boolean;
@@ -102,6 +103,7 @@ export function PollComposerModal({ visible, onClose, onSubmit }: Props) {
           { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 },
         ]}
       >
+        <GlassBackdrop />
         <View style={styles.header}>
           <Pressable onPress={close} hitSlop={10} accessibilityLabel="Close">
             <AppIcon name="close" size={22} color={colors.text} />

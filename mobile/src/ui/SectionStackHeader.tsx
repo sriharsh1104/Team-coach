@@ -6,6 +6,7 @@ import { HeaderSettingsButton } from './HeaderSettingsButton';
 import { MenuButton } from './SideDrawer';
 import { SectionFlowHeader } from './SectionFlowHeader';
 import { useTheme } from '../theme/ThemeContext';
+import { GlassSurface } from './glass';
 
 type Props = {
   navigation: { canGoBack: () => boolean; goBack: () => void };
@@ -29,16 +30,16 @@ export function SectionStackHeader({
   const canPop = navigation.canGoBack();
 
   return (
-    <View
+    <GlassSurface
+      intensity={32}
       style={[
         styles.root,
         {
-          backgroundColor: colors.bg,
           paddingTop: insets.top,
         },
       ]}
     >
-      <View style={[styles.topRow, { borderBottomColor: colors.border }]}>
+      <View style={[styles.topRow, { borderBottomColor: colors.glassBorder }]}>
         <MenuButton onPress={() => openWith(navigation)} />
         <View style={styles.titleWrap}>
           <HeaderOrgInfo fallbackTitle={sectionTitle} />
@@ -49,9 +50,10 @@ export function SectionStackHeader({
         <SectionFlowHeader
           title={sectionTitle}
           onBack={() => navigation.goBack()}
+          frosted={false}
         />
       ) : null}
-    </View>
+    </GlassSurface>
   );
 }
 

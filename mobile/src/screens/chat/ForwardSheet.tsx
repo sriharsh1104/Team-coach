@@ -155,7 +155,7 @@ const staticStyles = StyleSheet.create({
 function sheetStyles(c: ThemeColors) {
   return {
     sheet: {
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
       paddingTop: 16,

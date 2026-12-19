@@ -80,7 +80,7 @@ export function sharedStylesFactory(c: ThemeColors) {
       padding: 16,
       backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: c.border,
+      borderColor: c.glassBorder,
     },
     listRow: {
       flexDirection: 'row' as const,
@@ -91,7 +91,7 @@ export function sharedStylesFactory(c: ThemeColors) {
       borderRadius: 12,
       backgroundColor: c.surface,
       borderWidth: 1,
-      borderColor: c.border,
+      borderColor: c.glassBorder,
     },
     link: {
       marginTop: 16,

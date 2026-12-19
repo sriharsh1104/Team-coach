@@ -17,6 +17,7 @@ import { SoftPressable } from './SoftPressable';
 import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { ThemeColors } from '../theme';
+import { GlassBackdrop } from './glass';
 
 const sacredLogo = require('../../assets/sacred-logo-transparent.png');
 
@@ -142,6 +143,7 @@ export function InviteQr({
         onRequestClose={() => setOpen(false)}
       >
         <View style={styles.modalRoot}>
+          <GlassBackdrop />
           <View style={[styles.modalBar, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
             <Pressable
               onPress={() => setOpen(false)}
@@ -296,8 +298,7 @@ function qrStyles(c: ThemeColors) {
       borderRadius: 26,
       borderWidth: 1,
       borderColor: c.border,
-      // Opaque sheet — `surface` is glass and content shows through.
-      backgroundColor: c.bg,
+      backgroundColor: c.glassFillStrong,
       shadowColor: '#000',
       shadowOpacity: 0.16,
       shadowRadius: 18,

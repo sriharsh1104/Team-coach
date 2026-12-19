@@ -230,7 +230,7 @@ function aboutStyles(c: ThemeColors) {
       justifyContent: 'center' as const,
       borderWidth: 1,
       borderColor: c.border,
-      backgroundColor: c.bg,
+      backgroundColor: c.surface,
     },
     rowBody: {
       flex: 1,
