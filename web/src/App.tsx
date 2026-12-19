@@ -24,6 +24,7 @@ import {
   ContentCreatorsPage,
   ContentCreatorProfilePage,
   EmployeesPage,
+  TryoutsPage,
   GuildSpacePage,
   GuildVoicePage,
   HelpSupportPage,
@@ -272,6 +273,14 @@ function PlayerApp() {
           element={
             <RequireProfileComplete>
               <EmployeesPage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/app/tryouts"
+          element={
+            <RequireProfileComplete>
+              <TryoutsPage />
             </RequireProfileComplete>
           }
         />

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { isDesktopApp } from '../lib/platform';
 import { startDirectionalTransition } from '../lib/viewTransition';
@@ -60,9 +61,18 @@ function BrowserHome() {
   // state) — that's what makes refresh, deep-links, and the browser
   // back/forward buttons land on the right tab instead of always resetting
   // to Home. See TAB_PATHS in homeTabs.ts for the id <-> path mapping.
-  const tab = pathToTab(location.pathname);
+  const routeTab = pathToTab(location.pathname);
+  // React Router commits navigations in a transition, which lands after
+  // startViewTransition snapshots. Flush the destination tab first so the
+  // snapshot matches the page the user is switching to.
+  const [pendingTab, setPendingTab] = useState<HomeTabId | null>(null);
+  const tab = pendingTab ?? routeTab;
   const stageRef = useRef<HTMLElement>(null);
   const skipFocusRef = useRef(true);
+
+  useEffect(() => {
+    if (pendingTab && routeTab === pendingTab) setPendingTab(null);
+  }, [pendingTab, routeTab]);
 
   useEffect(() => {
     // Skip the first paint so refresh doesn't yank focus into the stage.
@@ -77,6 +87,9 @@ function BrowserHome() {
     if (next === tab) return;
     const direction = tabIndex(next) > tabIndex(tab) ? 'forward' : 'backward';
     startDirectionalTransition(() => {
+      flushSync(() => {
+        setPendingTab(next);
+      });
       navigate(TAB_PATHS[next]);
     }, direction);
   }

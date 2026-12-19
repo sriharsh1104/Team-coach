@@ -1428,3 +1428,27 @@ model HelpFaq {
 
   @@index([createdAt])
 }
+
+enum TryoutApplicationStatus {
+  PENDING
+  REVIEWED
+}
+
+/// Public "Apply for tryouts" form. Anyone can submit; the Sacred org owner
+/// reads the inbox. Applicants are not accounts — these rows stand alone.
+model TryoutApplication {
+  id         String                   @id @default(cuid())
+  ign        String
+  realName   String
+  email      String
+  contact    String
+  uid        String
+  role       String
+  clipsUrl   String
+  status     TryoutApplicationStatus  @default(PENDING)
+  createdAt  DateTime                 @default(now())
+  reviewedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([email])
+}

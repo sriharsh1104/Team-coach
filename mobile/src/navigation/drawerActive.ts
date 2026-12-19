@@ -46,6 +46,8 @@ export function drawerItemKeyForRoute(
       return 'pointsTable';
     case 'OrgSettings':
       return 'orgSettings';
+    case 'TryoutRequests':
+      return 'tryoutRequests';
     case 'Guild':
       return 'guildHome';
     case 'Profile':

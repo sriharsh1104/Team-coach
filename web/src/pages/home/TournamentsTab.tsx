@@ -1,4 +1,9 @@
+import { useState } from 'react';
+import { TryoutApplyForm } from './TryoutApplyForm';
+
 export function TournamentsTab() {
+  const [applyOpen, setApplyOpen] = useState(false);
+
   return (
     <section className="landing-section landing-tab-panel tour-section">
       <div className="tour-grid">
@@ -49,14 +54,14 @@ export function TournamentsTab() {
         </article>
       </div>
 
-      <a
+      <button
+        type="button"
         className="landing-cta"
-        href="https://discord.gg/mUES4kcAE"
-        target="_blank"
-        rel="noopener noreferrer"
+        onClick={() => setApplyOpen(true)}
       >
         Apply for tryouts
-      </a>
+      </button>
+      <TryoutApplyForm open={applyOpen} onClose={() => setApplyOpen(false)} />
     </section>
   );
 }

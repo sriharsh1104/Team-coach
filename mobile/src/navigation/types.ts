@@ -37,6 +37,8 @@ export type MainStackParamList = {
   GuildHome: undefined;
   Guild: undefined;
   OrgSettings: undefined;
+  /** Public tryout applications — org owner only. */
+  TryoutRequests: undefined;
   /** Unified settings hub (gear) — profile, security, theme, logout. */
   Settings: undefined;
   /** Hub when `section` omitted; each section is a pushed stack entry. */

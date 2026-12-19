@@ -179,6 +179,15 @@ export function OrgHomeScreen({ navigation }: Props) {
           ...(isOwner
             ? [
                 {
+                  key: 'tryoutRequests',
+                  label: 'Tryout requests',
+                  icon: 'person-add' as const,
+                  onPress: () =>
+                    goToSection(navigation, 'OrgHome', {
+                      screen: 'TryoutRequests',
+                    }),
+                },
+                {
                   key: 'orgSettings',
                   label: 'Org Settings',
                   icon: 'settings-outline' as const,

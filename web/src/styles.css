@@ -205,6 +205,7 @@ a:hover {
 .landing-tab {
   position: relative;
   z-index: 1;
+  overflow: hidden;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -291,6 +292,20 @@ a:hover {
   }
 }
 
+/* Keep the tab bar, watermark, and footer still. Only the stage slides.
+   The default root crossfade snapshots the chrome mid-update and reads as a flicker. */
+::view-transition-group(root) {
+  animation: none;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
 ::view-transition-group(landing-stage) {
   animation-duration: 0.4s;
   animation-timing-function: ease-in-out;
@@ -314,6 +329,9 @@ html:active-view-transition-type(backward)::view-transition-new(landing-stage) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root),
   ::view-transition-group(landing-stage),
   ::view-transition-old(landing-stage),
   ::view-transition-new(landing-stage) {
@@ -11761,5 +11779,185 @@ h2.name-with-badge {
   margin: 0;
   text-align: center;
   max-width: 420px;
+}
+
+.tryout-form {
+  display: grid;
+}
+
+.tryout-lead,
+.tryout-hint {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.tryout-hint {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.tryout-error {
+  display: none;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.tryout-form input:user-invalid {
+  border-color: var(--danger);
+}
+
+.tryout-form input:user-invalid ~ .tryout-error,
+.tryout-roles .tryout-error {
+  display: block;
+}
+
+.tryout-roles {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.tryout-roles legend {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+
+.tryout-role {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 2.5rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tryout-success {
+  display: grid;
+  gap: 16px;
+}
+
+.tryout-success p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.tryout-inbox {
+  display: grid;
+  gap: 14px;
+}
+
+.tryout-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.tryout-card.reviewed {
+  opacity: 0.78;
+}
+
+.tryout-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.tryout-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.tryout-card header p {
+  margin: 4px 0 0;
+}
+
+.tryout-status {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tryout-card dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.tryout-card dl > div {
+  display: grid;
+  gap: 2px;
+}
+
+.tryout-card dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.tryout-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Press ripple: ink expands from the tap point, clipped to the control. */
+   Layers live on a body overlay so React re-renders and view transitions
+   cannot tear the ink out of the host mid-animation. */
+.ripple-overlay-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.ripple-layer {
+  position: fixed;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ripple-ink {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.28;
+  transform: translate(-50%, -50%) scale(0);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ripple-ink {
+    animation: ripple-expand 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes ripple-expand {
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .ripple-ink {
+    background: CanvasText;
+  }
 }
 

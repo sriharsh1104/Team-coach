@@ -674,6 +674,15 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="TryoutRequests"
+              getComponent={() =>
+                require('../screens/TryoutRequestsScreen').TryoutRequestsScreen
+              }
+              options={sectionOptions(orgDrawer.openWith, () => ({
+                title: 'Tryout requests',
+              }))}
+            />
+            <MainStack.Screen
               name="Settings"
               getComponent={() =>
                 require('../screens/SettingsScreen').SettingsScreen

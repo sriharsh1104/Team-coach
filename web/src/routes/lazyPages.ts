@@ -36,6 +36,7 @@ const loaders = {
   goLive: () => import('../pages/live/GoLivePage'),
   contentCreators: () => import('../pages/ContentCreatorsPage'),
   employees: () => import('../pages/EmployeesPage'),
+  tryouts: () => import('../pages/TryoutsPage'),
   contentCreatorProfile: () => import('../pages/ContentCreatorProfilePage'),
   admin: () => import('../pages/admin/AdminPage'),
   orgSetup: () => import('../pages/OrgSetupPages'),
@@ -81,6 +82,7 @@ export const ContentCreatorsPage = lazyNamed(
   'ContentCreatorsPage',
 );
 export const EmployeesPage = lazyNamed(loaders.employees, 'EmployeesPage');
+export const TryoutsPage = lazyNamed(loaders.tryouts, 'TryoutsPage');
 export const ContentCreatorProfilePage = lazyNamed(
   loaders.contentCreatorProfile,
   'ContentCreatorProfilePage',
@@ -152,6 +154,7 @@ export function prefetchByPath(path: string) {
     [/^\/app\/go-live/, loaders.goLive],
     [/^\/app\/content-creators/, loaders.contentCreators],
     [/^\/app\/employees/, loaders.employees],
+    [/^\/app\/tryouts/, loaders.tryouts],
     [/^\/admin/, loaders.admin],
     [/^\/social|^\/profile/, loaders.profile],
     [/^\/guild/, loaders.guildSpace],

@@ -25,6 +25,7 @@ import { GamesModule } from './games/games.module';
 import { LiveModule } from './live/live.module';
 import { TrackerModule } from './tracker/tracker.module';
 import { StatusModule } from './status/status.module';
+import { TryoutsModule } from './tryouts/tryouts.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { StatusModule } from './status/status.module';
     LiveModule,
     TrackerModule,
     StatusModule,
+    TryoutsModule,
   ],
   controllers: [AppController, AppUpdateController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

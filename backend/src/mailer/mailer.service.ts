@@ -221,4 +221,19 @@ export class MailerService implements OnModuleInit {
     });
     return this.send(to, 'Verify recovery email — Sacred Esports', html);
   }
+
+  sendTryoutReceived(to: string, realName: string): Promise<void> {
+    const safeName = escapeHtml(realName);
+    const html = sacredEmailLayout({
+      logoUrl: this.logoUrl(),
+      preheader: 'Thank you for applying to Sacred Esports tryouts',
+      title: 'Thank You for Applying',
+      bodyHtml: `
+        <p style="margin:0 0 14px;color:#c9ccd1;">Hi ${safeName},</p>
+        <p style="margin:0 0 14px;color:#9aa0a6;">Thank you for applying for Sacred Esports tryouts. We have received your IGN, UID, role, and gameplay clips.</p>
+        <p style="margin:0;color:#c9ccd1;">For further connection you will receive an email regarding this.</p>
+      `,
+    });
+    return this.send(to, 'Thank you for applying — Sacred Esports', html);
+  }
 }

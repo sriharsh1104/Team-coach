@@ -124,13 +124,16 @@ describe('OrgHomeScreen', () => {
     expect(screen.queryByText(/^Roster$/)).toBeNull();
     expect(screen.queryByText('Org Links')).toBeNull();
     expect(screen.queryByText('Org Settings')).toBeNull();
+    expect(screen.queryByText('Tryout requests')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.getAllByText('Org Links').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Content Creators').length).toBeGreaterThan(0);
+    expect(screen.getByText('Tryout requests')).toBeTruthy();
     expect(screen.getByText('Org Settings')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('Organization section'));
     expect(screen.queryByText('Org Settings')).toBeNull();
+    expect(screen.queryByText('Tryout requests')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('Esports Arena section'));
     expect(screen.getByText(/^Roster$/)).toBeTruthy();

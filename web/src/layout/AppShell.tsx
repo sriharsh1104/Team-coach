@@ -129,7 +129,10 @@ export function AppShell() {
         contentCreatorsNav,
         employeesNav,
         ...(org?.isOwner
-          ? [{ to: '/org-settings', label: 'Org Settings' }]
+          ? [
+              { to: '/app/tryouts', label: 'Tryout requests' },
+              { to: '/org-settings', label: 'Org Settings' },
+            ]
           : []),
       ]
     : [];
