@@ -112,7 +112,8 @@ export type MainStackParamList = {
       | 'colorstack'
       | 'pool'
       | 'carrom'
-      | 'tictactoe';
+      | 'tictactoe'
+      | 'sudoku';
   };
   GoLive: undefined;
   /** Placeholder under Streaming & Content Tools — feature TBD. */

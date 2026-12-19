@@ -223,6 +223,10 @@ export function useGamesSocket(listener: Listener) {
       call<RoomView>('carrom:powder', { roomId, x, y }),
     tictactoePlace: (roomId: string, cell: number) =>
       call<RoomView>('tictactoe:place', { roomId, cell }),
+    sudokuPlace: (roomId: string, cell: number, value: number) =>
+      call<RoomView>('sudoku:place', { roomId, cell, value }),
+    sudokuHint: (roomId: string, cell: number) =>
+      call<RoomView>('sudoku:hint', { roomId, cell }),
     /** Play one card. `color` is required for a wild, `callUno` is the shout. */
     unoPlay: (
       roomId: string,

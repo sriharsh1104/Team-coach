@@ -65,6 +65,8 @@ function api(overrides: Partial<ReturnType<typeof useGamesSocket>> = {}) {
     poolShoot: jest.fn(),
     carromStrike: jest.fn(),
     tictactoePlace: jest.fn(),
+    sudokuPlace: jest.fn(),
+    sudokuHint: jest.fn(),
     unoPlay: jest.fn(),
     unoDraw: jest.fn(),
     unoPass: jest.fn(),
@@ -100,6 +102,7 @@ function lobbyRoom(overrides: Partial<RoomView> = {}): RoomView {
     pool: null,
     carrom: null,
     tictactoe: null,
+    sudoku: null,
     bootsFleet: null,
     deadline: null,
     voiceCount: 0,
@@ -552,5 +555,61 @@ describe('GameRoomScreen', () => {
     await screen.findByText('Your Turn');
     fireEvent.press(screen.getByLabelText('Cell 5 Empty'));
     await waitFor(() => expect(tictactoePlace).toHaveBeenCalledWith('r1', 4));
+  });
+
+  it('Sudoku: asks for 2–4 players then creates the room', async () => {
+    const createRoom = jest
+      .fn()
+      .mockResolvedValue(lobbyRoom({ game: 'sudoku', title: 'Sudoku', maxPlayers: 4 }));
+    mockedSocket.mockReturnValue(api({ createRoom }));
+    render(<GamesHubScreen />);
+    fireEvent.press(screen.getByLabelText('Create Sudoku room'));
+    await screen.findByText('How many players?');
+    fireEvent.press(screen.getByLabelText('3 players'));
+    await waitFor(() => expect(createRoom).toHaveBeenCalledWith('sudoku', 3));
+  });
+
+  it('playing Sudoku: places a number on your turn', async () => {
+    mockRouteParams = { roomId: 'r1', game: 'sudoku' };
+    const sudokuPlace = jest.fn().mockResolvedValue(null);
+    const grid = Array(81).fill(0);
+    grid[0] = 5;
+    const playing = lobbyRoom({
+      game: 'sudoku',
+      title: 'Sudoku',
+      status: 'playing',
+      spectatable: true,
+      maxPlayers: 2,
+      players: [
+        { userId: 'me', name: 'Me', avatarUrl: null, seat: 0, connected: true },
+        { userId: 'u2', name: 'Arjun', avatarUrl: null, seat: 1, connected: true },
+      ],
+      sudoku: {
+        playerIds: ['me', 'u2'],
+        phase: 'play',
+        winnerId: null,
+        lastEvent: 'Game started. Fill the board with correct numbers.',
+        version: 1,
+        grid,
+        given: grid.map((v) => v !== 0),
+        filledBy: Array(81).fill(null),
+        scores: { me: 0, u2: 0 },
+        lives: { me: 3, u2: 3 },
+        hintsLeft: { me: 3, u2: 3 },
+        out: { me: false, u2: false },
+        turnId: 'me',
+        isTie: false,
+        remaining: [9, 9, 9, 9, 8, 9, 9, 9, 9],
+        endReason: null,
+      },
+    });
+    mockedSocket.mockReturnValue(
+      api({ joinRoom: jest.fn().mockResolvedValue(playing), sudokuPlace }),
+    );
+    render(<GameRoomScreen />);
+    await screen.findByText('Your Turn');
+    fireEvent.press(screen.getByLabelText('Row 1 Column 2 Empty'));
+    fireEvent.press(screen.getByLabelText('Place 7'));
+    await waitFor(() => expect(sudokuPlace).toHaveBeenCalledWith('r1', 1, 7));
   });
 });

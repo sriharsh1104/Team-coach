@@ -454,6 +454,28 @@ describe('GamesService — several rooms at once', () => {
     expect(games.roomOf('b')?.tictactoe?.endReason).toBe('forfeit');
   });
 
+  it('Sudoku starts a shared puzzle, hides the solution, and passes the turn', () => {
+    const room = games.createRoom('org', p('a'), 'sudoku');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    const forA = games.roomOf('a')?.sudoku;
+    expect(forA?.turnId).toBe('a');
+    expect(forA?.grid).toHaveLength(81);
+    expect(forA).not.toHaveProperty('solution');
+    expect(() => games.sudokuPlace(room.id, 'b', 0, 1)).toThrow(/Not your turn|Cell already filled|Invalid/);
+  });
+
+  it('Sudoku: forfeiting hands the win to whoever is left', () => {
+    const room = games.createRoom('org', p('a'), 'sudoku');
+    games.joinRoom(room.id, 'org', p('b'));
+    games.startGame(room.id, 'a');
+
+    games.leaveRoom('a');
+    expect(games.roomOf('b')?.sudoku?.winnerId).toBe('b');
+    expect(games.roomOf('b')?.sudoku?.endReason).toBe('forfeit');
+  });
+
   it('lets a non-player watch Tic Tac Toe, which hides nothing', () => {
     const room = games.createRoom('org', p('a'), 'tictactoe');
     games.joinRoom(room.id, 'org', p('b'));

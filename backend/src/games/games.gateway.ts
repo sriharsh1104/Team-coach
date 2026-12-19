@@ -869,6 +869,35 @@ export class GamesGateway implements OnGatewayInit, OnGatewayDisconnect {
     );
   }
 
+  @SubscribeMessage('sudoku:place')
+  onSudokuPlace(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; cell?: number; value?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.sudokuPlace(
+        this.roomIdOf(body, data),
+        data.userId,
+        body?.cell,
+        body?.value,
+      ),
+    );
+  }
+
+  @SubscribeMessage('sudoku:hint')
+  onSudokuHint(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { roomId?: string; cell?: number },
+  ) {
+    return this.run(client, (data) =>
+      this.games.sudokuHint(
+        this.roomIdOf(body, data),
+        data.userId,
+        body?.cell,
+      ),
+    );
+  }
+
   @SubscribeMessage('tictactoe:place')
   onTicTacToePlace(
     @ConnectedSocket() client: Socket,

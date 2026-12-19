@@ -27,7 +27,13 @@ function stripMultipartContentType(data: unknown, headers?: unknown) {
 }
 
 export function listOrgStatuses() {
-  return apiClient.get<StatusFeed>('/status').then((res) => res.data);
+  return apiClient.get<StatusFeed>('/status').then((res) => {
+    const data = res.data ?? ({} as StatusFeed);
+    return {
+      mine: data.mine ?? null,
+      others: Array.isArray(data.others) ? data.others : [],
+    };
+  });
 }
 
 export async function saveMyStatus(input: {

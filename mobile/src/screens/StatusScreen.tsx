@@ -35,25 +35,28 @@ import { setFloatingTabModalHide } from '../navigation/floatingTabVisibility';
 import { SoftPressable } from '../ui/SoftPressable';
 import { emitToast } from '../ui/toastBus';
 
+type DraftImage = {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+};
+
 /**
  * Org-only 24h Status hub. Members of the same org (roster + guild) see
  * each other's live statuses. Media is image-only for now.
+ *
+ * Compose lives behind the + on "You" — the hub itself stays a feed.
  */
 export function StatusScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(statusStyles);
   const insets = useSafeAreaInsets();
-  const hydrated = React.useRef(false);
-  const dirty = React.useRef(false);
   const [mine, setMine] = useState<OrgStatus | null>(null);
   const [others, setOthers] = useState<OrgStatus[]>([]);
+  const [composerOpen, setComposerOpen] = useState(false);
   const [text, setText] = useState('');
-  const [localImage, setLocalImage] = useState<{
-    uri: string;
-    fileName: string;
-    mimeType: string;
-  } | null>(null);
+  const [localImage, setLocalImage] = useState<DraftImage | null>(null);
   const [keepRemoteImage, setKeepRemoteImage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -62,22 +65,16 @@ export function StatusScreen() {
   const previewUri = localImage?.uri
     ?? (keepRemoteImage ? resolveMediaUrl(mine?.imageUrl) : null);
 
-  const applyFeed = useCallback((feed: { mine: OrgStatus | null; others: OrgStatus[] }, hydrateDraft: boolean) => {
+  const applyFeed = useCallback((feed: { mine: OrgStatus | null; others: OrgStatus[] }) => {
     setMine(feed.mine);
     setOthers(feed.others);
     setNow(Date.now());
-    if (!hydrateDraft) return;
-    setText(feed.mine?.text ?? '');
-    setLocalImage(null);
-    setKeepRemoteImage(!!feed.mine?.imageUrl);
-    dirty.current = false;
-    hydrated.current = true;
   }, []);
 
-  const reload = useCallback(async (hydrateDraft = false) => {
+  const reload = useCallback(async () => {
     try {
       const feed = await listOrgStatuses();
-      applyFeed(feed, hydrateDraft || !hydrated.current);
+      applyFeed(feed);
     } catch (err) {
       emitToast(apiErrorMessage(err, 'Could not load status'));
     }
@@ -85,10 +82,7 @@ export function StatusScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      // Refresh the org feed, but keep an in-progress draft / picked photo.
-      // Returning from the gallery refocuses this screen — wiping then
-      // would drop the image the user just chose.
-      void reload(!dirty.current);
+      void reload();
     }, [reload]),
   );
 
@@ -96,16 +90,31 @@ export function StatusScreen() {
     const timer = setInterval(() => {
       setNow(Date.now());
       void listOrgStatuses()
-        .then((feed) => applyFeed(feed, false))
+        .then(applyFeed)
         .catch(() => undefined);
     }, 30_000);
     return () => clearInterval(timer);
   }, [applyFeed]);
 
   useEffect(() => {
-    setFloatingTabModalHide(!!viewer);
+    setFloatingTabModalHide(composerOpen || !!viewer);
     return () => setFloatingTabModalHide(false);
-  }, [viewer]);
+  }, [composerOpen, viewer]);
+
+  const openComposer = () => {
+    setText(mine?.text ?? '');
+    setLocalImage(null);
+    setKeepRemoteImage(!!mine?.imageUrl);
+    setComposerOpen(true);
+  };
+
+  const closeComposer = () => {
+    if (busy) return;
+    setComposerOpen(false);
+    setText('');
+    setLocalImage(null);
+    setKeepRemoteImage(false);
+  };
 
   const pickImage = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -124,7 +133,6 @@ export function StatusScreen() {
       emitToast('Status photos only — no video or audio');
       return;
     }
-    dirty.current = true;
     setLocalImage({
       uri: asset.uri,
       fileName: asset.fileName ?? `status-${Date.now()}.jpg`,
@@ -143,8 +151,11 @@ export function StatusScreen() {
         keepImage: !localImage && keepRemoteImage,
       });
       emitToast('Status live for 24 hours');
-      dirty.current = false;
-      await reload(true);
+      setComposerOpen(false);
+      setText('');
+      setLocalImage(null);
+      setKeepRemoteImage(false);
+      await reload();
     } catch (err) {
       emitToast(apiErrorMessage(err, 'Could not set status'));
     } finally {
@@ -164,10 +175,10 @@ export function StatusScreen() {
     try {
       await clearMyStatusRemote();
       setMine(null);
+      setComposerOpen(false);
       setText('');
       setLocalImage(null);
       setKeepRemoteImage(false);
-      dirty.current = false;
       emitToast('Status deleted');
     } catch (err) {
       emitToast(apiErrorMessage(err, 'Could not delete status'));
@@ -179,184 +190,267 @@ export function StatusScreen() {
 
   return (
     <Screen padBottom={false}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.kicker}>ORG · 24H</Text>
+        <Text style={styles.title}>Status</Text>
+        <Text style={styles.blurb}>
+          Only your org sees this. Photo or a short line — gone in a day.
+        </Text>
+
         <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
+          horizontal
+          nestedScrollEnabled
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.rings}
         >
-          <Text style={styles.kicker}>ORG · 24H</Text>
-          <Text style={styles.title}>Status</Text>
-          <Text style={styles.blurb}>
-            Only your org sees this. Photo or a short line — gone in a day.
-          </Text>
-
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.rings}
-          >
-            <SoftPressable
-              style={styles.ringItem}
-              onPress={() => (mine ? setViewer(mine) : undefined)}
-              pressScale={0.96}
-              accessibilityRole="button"
-              accessibilityLabel="My status"
-            >
-              <View
-                style={[
-                  styles.ring,
-                  { borderColor: mine ? colors.chrome : colors.border },
-                ]}
-              >
-                <ChannelAvatar
-                  uri={user?.avatarUrl}
-                  size={58}
-                  fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
-                  previewable={false}
-                />
-                {!mine ? (
-                  <View style={[styles.plus, { backgroundColor: colors.chrome }]}>
-                    <AppIcon name="add-circle" size={16} color={colors.chromeInk} />
-                  </View>
-                ) : null}
-              </View>
-              <Text style={styles.ringName} numberOfLines={1}>
-                You
-              </Text>
-            </SoftPressable>
-
-            {rings.map((row) => (
+          <View style={styles.ringItem}>
+            <View>
               <SoftPressable
-                key={row.userId}
-                style={styles.ringItem}
-                onPress={() => setViewer(row)}
+                onPress={() => (mine ? setViewer(mine) : openComposer())}
                 pressScale={0.96}
                 accessibilityRole="button"
-                accessibilityLabel={`${row.name} status`}
+                accessibilityLabel="My status"
               >
-                <View style={[styles.ring, { borderColor: colors.link }]}>
+                <View
+                  style={[
+                    styles.ring,
+                    { borderColor: mine ? colors.chrome : colors.border },
+                  ]}
+                >
                   <ChannelAvatar
-                    uri={row.avatarUrl}
+                    uri={user?.avatarUrl}
                     size={58}
-                    fallback={(row.name.trim()[0] ?? '?').toUpperCase()}
+                    fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
                     previewable={false}
                   />
                 </View>
-                <Text style={styles.ringName} numberOfLines={1}>
-                  {row.name}
-                </Text>
               </SoftPressable>
-            ))}
-          </ScrollView>
+              <SoftPressable
+                style={[styles.plus, { backgroundColor: colors.chrome }]}
+                onPress={openComposer}
+                pressScale={0.92}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Add status"
+              >
+                <AppIcon name="add-circle" size={16} color={colors.chromeInk} />
+              </SoftPressable>
+            </View>
+            <Text style={styles.ringName} numberOfLines={1}>
+              You
+            </Text>
+          </View>
 
-          {mine ? (
+          {rings.map((row) => (
             <SoftPressable
-              style={styles.liveCard}
-              onPress={() => setViewer(mine)}
-              pressScale={0.99}
+              key={row.userId}
+              style={styles.ringItem}
+              onPress={() => setViewer(row)}
+              pressScale={0.96}
+              accessibilityRole="button"
+              accessibilityLabel={`${row.name} status`}
             >
-              <View style={styles.liveHead}>
-                <Text style={styles.liveLabel}>Your Status</Text>
-                <Text style={styles.liveTime}>{statusTimeLeft(mine.expiresAt, now)}</Text>
+              <View style={[styles.ring, { borderColor: colors.link }]}>
+                <ChannelAvatar
+                  uri={row.avatarUrl}
+                  size={58}
+                  fallback={(row.name.trim()[0] ?? '?').toUpperCase()}
+                  previewable={false}
+                />
               </View>
-              {mine.imageUrl ? (
+              <Text style={styles.ringName} numberOfLines={1}>
+                {row.name}
+              </Text>
+            </SoftPressable>
+          ))}
+        </ScrollView>
+
+        {mine ? (
+          <SoftPressable
+            style={styles.liveCard}
+            onPress={() => setViewer(mine)}
+            pressScale={0.99}
+          >
+            <View style={styles.liveHead}>
+              <Text style={styles.liveLabel}>Your Status</Text>
+              <Text style={styles.liveTime}>{statusTimeLeft(mine.expiresAt, now)}</Text>
+            </View>
+            {mine.imageUrl ? (
+              <Image
+                source={{ uri: resolveMediaUrl(mine.imageUrl) ?? undefined }}
+                style={styles.liveImage}
+                contentFit="cover"
+              />
+            ) : null}
+            {mine.text ? <Text style={styles.liveText}>{mine.text}</Text> : null}
+          </SoftPressable>
+        ) : (
+          <SoftPressable
+            style={styles.emptyCard}
+            onPress={openComposer}
+            pressScale={0.99}
+            accessibilityRole="button"
+            accessibilityLabel="Add your status"
+          >
+            <AppIcon name="status-outline" size={26} color={colors.icon} />
+            <Text style={styles.emptyText}>Tap + To Add Your Status</Text>
+          </SoftPressable>
+        )}
+
+        {mine ? (
+          <SoftPressable
+            style={styles.deleteBtn}
+            onPress={() => void remove()}
+            pressScale={0.98}
+            accessibilityRole="button"
+            accessibilityLabel="Delete status"
+          >
+            <AppIcon name="trash-outline" size={18} color={colors.danger} />
+            <Text style={styles.deleteLabel}>Delete Status</Text>
+          </SoftPressable>
+        ) : null}
+
+        <Text style={styles.section}>Org Updates</Text>
+        {others.length ? (
+          others.map((row) => (
+            <SoftPressable
+              key={row.userId}
+              style={styles.otherCard}
+              onPress={() => setViewer(row)}
+              pressScale={0.99}
+              accessibilityRole="button"
+              accessibilityLabel={`${row.name} status`}
+            >
+              <ChannelAvatar
+                uri={row.avatarUrl}
+                size={44}
+                fallback={(row.name.trim()[0] ?? '?').toUpperCase()}
+                previewable={false}
+              />
+              <View style={styles.otherCopy}>
+                <View style={styles.liveHead}>
+                  <Text style={styles.liveLabel} numberOfLines={1}>
+                    {row.name}
+                  </Text>
+                  <Text style={styles.liveTime}>{statusTimeLeft(row.expiresAt, now)}</Text>
+                </View>
+                {row.text ? (
+                  <Text style={styles.otherText} numberOfLines={2}>
+                    {row.text}
+                  </Text>
+                ) : (
+                  <Text style={styles.otherHint}>Photo status</Text>
+                )}
+              </View>
+              {row.imageUrl ? (
                 <Image
-                  source={{ uri: resolveMediaUrl(mine.imageUrl) ?? undefined }}
-                  style={styles.liveImage}
+                  source={{ uri: resolveMediaUrl(row.imageUrl) ?? undefined }}
+                  style={styles.otherThumb}
                   contentFit="cover"
                 />
               ) : null}
-              {mine.text ? <Text style={styles.liveText}>{mine.text}</Text> : null}
             </SoftPressable>
-          ) : (
-            <View style={styles.emptyCard}>
-              <AppIcon name="status-outline" size={26} color={colors.icon} />
-              <Text style={styles.emptyText}>No status from you yet</Text>
-            </View>
-          )}
+          ))
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No Org Status Yet</Text>
+          </View>
+        )}
+      </ScrollView>
 
-          <Text style={styles.section}>Drop A Status</Text>
-          <TextInput
-            value={text}
-            onChangeText={(next) => {
-              dirty.current = true;
-              setText(next);
-            }}
-            placeholder="Leave a line for the squad"
-            placeholderTextColor={colors.textMuted}
-            maxLength={STATUS_MAX_TEXT}
-            multiline
-            style={styles.input}
-            accessibilityLabel="Status text"
-          />
-          <Text style={styles.counter}>
-            {text.trim().length}/{STATUS_MAX_TEXT}
-          </Text>
-
-          {previewUri ? (
-            <View style={styles.previewWrap}>
-              <Image source={{ uri: previewUri }} style={styles.preview} contentFit="cover" />
-              <SoftPressable
-                style={styles.removePhoto}
-                onPress={() => {
-                  dirty.current = true;
-                  setLocalImage(null);
-                  setKeepRemoteImage(false);
-                }}
-                pressScale={0.96}
-                accessibilityRole="button"
-                accessibilityLabel="Remove photo"
-              >
-                <AppIcon name="close" size={16} color="#fff" />
-              </SoftPressable>
-            </View>
-          ) : (
+      <Modal
+        visible={composerOpen}
+        animationType="slide"
+        onRequestClose={closeComposer}
+      >
+        <KeyboardAvoidingView
+          style={[
+            styles.composer,
+            { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 },
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.composerHead}>
             <SoftPressable
-              style={styles.pickBtn}
-              onPress={() => void pickImage()}
-              pressScale={0.98}
+              onPress={closeComposer}
+              pressScale={0.94}
               accessibilityRole="button"
-              accessibilityLabel="Add photo"
+              accessibilityLabel="Close status composer"
             >
-              <AppIcon name="image-outline" size={20} color={colors.icon} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pickLabel}>Add Photo</Text>
-                <Text style={styles.pickHint}>Image only · no video or audio</Text>
-              </View>
+              <AppIcon name="close" size={22} color={colors.text} />
             </SoftPressable>
-          )}
-
-          <SoftPressable
-            style={[styles.saveBtn, !canSave || busy ? styles.saveBtnDisabled : null]}
-            onPress={() => void save()}
-            pressScale={0.98}
-            disabled={!canSave || busy}
-            accessibilityRole="button"
-            accessibilityLabel={mine ? 'Update status' : 'Set status'}
-          >
-            <Text style={styles.saveLabel}>
-              {busy ? 'Sharing…' : mine ? 'Update Status' : 'Share Status'}
+            <Text style={styles.composerTitle}>
+              {mine ? 'Update Status' : 'Add Status'}
             </Text>
-          </SoftPressable>
+            <View style={{ width: 22 }} />
+          </View>
 
-          {mine ? (
+          <ScrollView
+            contentContainerStyle={styles.composerBody}
+            keyboardShouldPersistTaps="handled"
+          >
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder="Leave a line for the squad"
+              placeholderTextColor={colors.textMuted}
+              maxLength={STATUS_MAX_TEXT}
+              multiline
+              autoFocus
+              style={styles.input}
+              accessibilityLabel="Status text"
+            />
+            <Text style={styles.counter}>
+              {text.trim().length}/{STATUS_MAX_TEXT}
+            </Text>
+
+            {previewUri ? (
+              <View style={styles.previewWrap}>
+                <Image source={{ uri: previewUri }} style={styles.preview} contentFit="cover" />
+                <SoftPressable
+                  style={styles.removePhoto}
+                  onPress={() => {
+                    setLocalImage(null);
+                    setKeepRemoteImage(false);
+                  }}
+                  pressScale={0.96}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove photo"
+                >
+                  <AppIcon name="close" size={16} color="#fff" />
+                </SoftPressable>
+              </View>
+            ) : (
+              <SoftPressable
+                style={styles.pickBtn}
+                onPress={() => void pickImage()}
+                pressScale={0.98}
+                accessibilityRole="button"
+                accessibilityLabel="Add photo"
+              >
+                <AppIcon name="image-outline" size={20} color={colors.icon} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pickLabel}>Add Photo</Text>
+                  <Text style={styles.pickHint}>Image only · no video or audio</Text>
+                </View>
+              </SoftPressable>
+            )}
+
             <SoftPressable
-              style={styles.deleteBtn}
-              onPress={() => void remove()}
+              style={[styles.saveBtn, !canSave || busy ? styles.saveBtnDisabled : null]}
+              onPress={() => void save()}
               pressScale={0.98}
+              disabled={!canSave || busy}
               accessibilityRole="button"
-              accessibilityLabel="Delete status"
+              accessibilityLabel={mine ? 'Update status' : 'Set status'}
             >
-              <AppIcon name="trash-outline" size={18} color={colors.danger} />
-              <Text style={styles.deleteLabel}>Delete Status</Text>
+              <Text style={styles.saveLabel}>
+                {busy ? 'Sharing…' : mine ? 'Update Status' : 'Share Status'}
+              </Text>
             </SoftPressable>
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
 
       <Modal
         visible={!!viewer}
@@ -410,8 +504,7 @@ export function StatusScreen() {
 
 function statusStyles(c: ThemeColors) {
   return StyleSheet.create({
-    flex: { flex: 1 },
-    content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 36, gap: 8 },
+    content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 108, gap: 8 },
     kicker: {
       color: c.link,
       fontSize: 11,
@@ -453,8 +546,9 @@ function statusStyles(c: ThemeColors) {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      gap: 8,
     },
-    liveLabel: { color: c.text, fontWeight: '800', fontSize: 14 },
+    liveLabel: { color: c.text, fontWeight: '800', fontSize: 14, flexShrink: 1 },
     liveTime: { color: c.link, fontWeight: '700', fontSize: 13 },
     liveImage: { width: '100%', height: 188, borderRadius: 14 },
     liveText: { color: c.text, fontSize: 16, fontWeight: '600', lineHeight: 22 },
@@ -476,6 +570,20 @@ function statusStyles(c: ThemeColors) {
       textTransform: 'uppercase',
       marginTop: 14,
     },
+    otherCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+      padding: 12,
+    },
+    otherCopy: { flex: 1, gap: 4 },
+    otherText: { color: c.text, fontSize: 14, fontWeight: '600', lineHeight: 19 },
+    otherHint: { color: c.textMuted, fontSize: 13, fontWeight: '600' },
+    otherThumb: { width: 52, height: 52, borderRadius: 12 },
     input: {
       minHeight: 84,
       borderWidth: 1,
@@ -533,6 +641,16 @@ function statusStyles(c: ThemeColors) {
       paddingVertical: 12,
     },
     deleteLabel: { color: c.danger, fontWeight: '800', fontSize: 15 },
+    composer: { flex: 1, backgroundColor: c.bg },
+    composerHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+    },
+    composerTitle: { color: c.text, fontSize: 17, fontWeight: '800' },
+    composerBody: { paddingHorizontal: 18, paddingBottom: 24, gap: 10 },
     viewer: { flex: 1, backgroundColor: '#050507' },
     viewerTop: {
       flexDirection: 'row',

@@ -8960,6 +8960,11 @@ input[type='checkbox'][switch]:focus-visible {
   width: 100%;
   max-width: 620px;
   margin: 0 auto;
+  padding: 12px 10px 20px;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(139, 21, 21, 0.35), transparent 55%),
+    linear-gradient(180deg, #0a2f29 0%, #041816 100%);
 }
 
 .chess-topbar {
@@ -9042,9 +9047,10 @@ input[type='checkbox'][switch]:focus-visible {
   grid-template-rows: repeat(8, 1fr);
   width: min(560px, 100%);
   aspect-ratio: 1;
-  border-radius: 8px;
+  border-radius: 6px;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 7px solid #d4541a;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.45);
 }
 
 .chess-cell {
@@ -9059,11 +9065,11 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 .chess-cell.light {
-  background: #e8d9bd;
+  background: #f3e6cc;
 }
 
 .chess-cell.dark {
-  background: #8b6b4a;
+  background: #1a1a1a;
 }
 
 .chess-cell.selected {
@@ -11572,5 +11578,188 @@ h2.name-with-badge {
   .admin-shell > .sidebar > .sidebar-foot {
     display: none;
   }
+}
+
+.sudoku-board-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+.sudoku-status {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.sudoku-status.mine {
+  color: var(--ok);
+}
+
+.sudoku-players {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sudoku-player {
+  min-width: 96px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sudoku-player.turn {
+  border-color: var(--ok);
+}
+
+.sudoku-player.out {
+  opacity: 0.4;
+}
+
+.sudoku-player span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.sudoku-hearts {
+  color: var(--danger) !important;
+  min-height: 1em;
+}
+
+.sudoku-grid {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  aspect-ratio: 1;
+  border: 2px solid var(--chrome);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+
+.sudoku-row {
+  display: flex;
+  flex: 1;
+}
+
+.sudoku-cell {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  font-size: clamp(14px, 3.4vw, 22px);
+  cursor: pointer;
+  padding: 0;
+}
+
+.sudoku-cell:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.sudoku-cell.box-r {
+  border-right: 2px solid var(--chrome);
+}
+
+.sudoku-cell.box-b {
+  border-bottom: 2px solid var(--chrome);
+}
+
+.sudoku-cell.peer {
+  background: rgba(168, 176, 255, 0.12);
+}
+
+.sudoku-cell.same {
+  background: rgba(96, 165, 250, 0.22);
+}
+
+.sudoku-cell.selected {
+  background: rgba(43, 79, 133, 0.85);
+}
+
+.sudoku-cell.given {
+  color: var(--text);
+}
+
+.sudoku-cell.mine {
+  color: #60a5fa;
+}
+
+.sudoku-cell.theirs {
+  color: #f472b6;
+}
+
+.sudoku-notes {
+  font-size: 0.55em;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.15;
+  padding: 2px;
+}
+
+.sudoku-tools {
+  display: flex;
+  gap: 12px;
+}
+
+.sudoku-pad {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sudoku-pad-key {
+  min-width: 40px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--link);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.sudoku-pad-key span {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.sudoku-pad-key:disabled,
+.sudoku-tools .btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sudoku-event {
+  margin: 0;
+  text-align: center;
+  max-width: 420px;
 }
 

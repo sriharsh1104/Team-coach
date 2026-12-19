@@ -39,7 +39,8 @@ export type MiniGameKind =
   | 'COLORSTACK'
   | 'POOL'
   | 'CARROM'
-  | 'TICTACTOE';
+  | 'TICTACTOE'
+  | 'SUDOKU';
 
 export type GameBreakdownRow = {
   game: MiniGameKind;

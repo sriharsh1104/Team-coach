@@ -38,36 +38,41 @@ import {
 } from '../../games/chessThemeUnlocks';
 import { getMyGameStats } from '../../api/gameStats';
 import { emitToast } from '../../ui/toastBus';
+import { AppIcon } from '../../ui/AppIcon';
+import { ChannelAvatar } from '../chat/ChannelAvatar';
 
 /**
- * The "Grandmaster" chess shell.
+ * Tournament chess shell.
  *
- * Layout and palette come from the reference design: a branded bar on top,
- * an opponent strip, the board floating in a dark arena with the turn state
- * on a glass pill above it, your own strip, the move tape, and a toolbar.
+ * Red crown header, teal arena, cream/ink board in a copper frame, and
+ * gold-ring tools along the bottom. Opponent and you still sit above and
+ * below the board, with the move tape kept for live multiplayer.
  * It owns the whole screen rather than sitting in a scroll view, which is
  * what lets the board take every pixel the chrome isn't using.
  */
 
-/** Slate/amber tokens, shared by every panel so the screen reads as one set. */
+/** Tournament tokens — red crown, teal arena, gold trim. */
 const C = {
-  abyss: '#020617',
-  deep: '#0f172a',
-  panel: 'rgba(15,23,42,0.85)',
-  surface: 'rgba(30,41,59,0.9)',
-  line: '#1e293b',
-  lineSoft: 'rgba(51,65,85,0.8)',
-  frame: '#334155',
-  amber: '#f59e0b',
-  amberText: '#fbbf24',
-  amberSoft: 'rgba(245,158,11,0.15)',
-  amberEdge: 'rgba(245,158,11,0.4)',
+  abyss: '#041816',
+  deep: '#06241f',
+  panel: 'rgba(6,36,31,0.92)',
+  surface: 'rgba(10,48,42,0.92)',
+  line: '#0d3a34',
+  lineSoft: 'rgba(212,175,55,0.28)',
+  frame: '#c2410c',
+  amber: '#e8c547',
+  amberText: '#f5d76e',
+  amberSoft: 'rgba(232,197,71,0.16)',
+  amberEdge: 'rgba(232,197,71,0.55)',
   emerald: '#34d399',
-  sky: '#38bdf8',
+  sky: '#7dd3fc',
   rose: '#fb7185',
-  text: '#f1f5f9',
-  muted: '#94a3b8',
-  dim: '#64748b',
+  text: '#f8f1d8',
+  muted: '#c4b896',
+  dim: '#8a7d5c',
+  header: '#8b1515',
+  headerDeep: '#6d1010',
+  gold: '#e0b84a',
 };
 
 const DISPLAY_FONT = Platform.select({ ios: 'Georgia', default: 'serif' });
@@ -80,7 +85,7 @@ const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' });
  * a wrapping flex container never resolve a height in Yoga, which used to
  * collapse the empty ranks to nothing.
  */
-const BOARD_PAD = 12;
+const BOARD_PAD = 18;
 function fitBoard(maxWidth: number, maxHeight: number): { cell: number; board: number } {
   const cell = Math.floor(Math.min(maxWidth, maxHeight) / 8);
   return { cell, board: cell * 8 };
@@ -172,10 +177,11 @@ function LineIcon({
 }
 
 const PATH_FLIP = 'M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4';
-const PATH_INFO = 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z';
-const PATH_EXIT = 'M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1';
 const PATH_CLOSE = 'M6 18L18 6M6 6l12 12';
 const PATH_CHECK = 'M20 6L9 17l-5-5';
+const PATH_LEAVE = 'M15 19l-7-7 7-7';
+const PATH_HINT = 'M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z';
+const PATH_ROOK = 'M7 21h10M8 17h8l1-3H7l1 3zM8 8h2v3h4V8h2v3h2V6l-2-2H8L6 6v5h2V8z';
 
 /**
  * One player's line above / below the board: who they are, which colour they
@@ -265,6 +271,8 @@ export function ChessBoard({
   );
   const [chessWins, setChessWins] = useState(0);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hintOn, setHintOn] = useState(false);
   const boardTheme = chessBoardThemeById(
     resolvePlayableChessTheme(boardThemeId, chessWins),
   );
@@ -318,6 +326,7 @@ export function ChessBoard({
   }, [chess.legalMoves]);
 
   const targets = selected ? (movesFrom.get(selected) ?? []) : [];
+  const hintSquares = hintOn && myTurn ? [...movesFrom.keys()] : [];
 
   // Black sees the board from their own side, like sitting across a table —
   // and the Flip button swaps that round for anyone who wants the other view.
@@ -394,7 +403,7 @@ export function ChessBoard({
   // Only the 2D board uses these — in 3D the whole arena is the GL canvas,
   // which the scene taps directly via raycasting instead.
   const { cell: cellPx, board: boardPx } = useMemo(
-    () => fitBoard(winW - BOARD_PAD * 2, winH * 0.52),
+    () => fitBoard(winW - BOARD_PAD * 2, winH * 0.46),
     [winW, winH],
   );
   const cellSize = useMemo(() => ({ width: cellPx, height: cellPx }), [cellPx]);
@@ -423,6 +432,14 @@ export function ChessBoard({
     }
     if (movesFrom.has(square)) setSelected(square);
     else setSelected(null);
+  };
+
+  const toggleHint = () => {
+    if (!myTurn) {
+      emitToast('Hint works on your turn');
+      return;
+    }
+    setHintOn((on) => !on);
   };
 
   const status = chess.winnerId
@@ -499,6 +516,7 @@ export function ChessBoard({
   const canSwitchView = !!onModeChange && supports3D();
   const showResult = chess.phase === 'done' && !resultDismissed;
   const iAmPlaying = !!chess.yourColor;
+  const mySeat = room.players?.find((p) => p.userId === meId);
   const resultTitle = chess.winnerId
     ? chess.winnerId === meId
       ? 'You won'
@@ -506,57 +524,54 @@ export function ChessBoard({
         ? 'You lost'
         : 'Game over'
     : 'Draw';
+  const headerTitle = chess.phase === 'done'
+    ? resultTitle.toUpperCase()
+    : myTurn
+      ? 'YOUR MOVE'
+      : chess.yourColor
+        ? 'WAITING'
+        : 'WATCHING';
+  const headerSub = chess.yourColor
+    ? `YOU PLAY ${chess.yourColor === 'w' ? 'WHITE' : 'BLACK'}`
+    : (subtitle ?? 'SPECTATING').toUpperCase();
 
   return (
     <View style={styles.root}>
-      {/* ── BRAND BAR ───────────────────────────────────────────────── */}
       <View style={styles.header}>
-        <View style={styles.brand}>
-          <View style={styles.brandBadge}>
-            <CrownIcon size={18} />
-          </View>
-          <View style={styles.brandText}>
-            <Text style={styles.wordmark}>GRANDMASTER</Text>
-            <Text style={styles.wordmarkSub} numberOfLines={1}>
-              {subtitle ??
-                (chess.yourColor
-                  ? `You play ${chess.yourColor === 'w' ? 'White' : 'Black'}`
-                  : 'Spectating')}
-            </Text>
-          </View>
+        <View style={styles.avatarRing}>
+          <ChannelAvatar
+            uri={mySeat?.avatarUrl}
+            size={42}
+            fallback={(mySeat?.name?.trim()?.[0] ?? 'Y').toUpperCase()}
+            previewable={false}
+          />
         </View>
-
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => setThemePickerOpen(true)}
-            style={styles.boardThemeBtn}
-            accessibilityRole="button"
-            accessibilityLabel={`Change board — ${boardTheme.name}`}
-          >
-            <View style={styles.boardThemeSwatch}>
-              <View style={[styles.boardThemeSwatchHalf, { backgroundColor: boardTheme.squareLight }]} />
-              <View style={[styles.boardThemeSwatchHalf, { backgroundColor: boardTheme.squareDark }]} />
-            </View>
-          </Pressable>
-          {canSwitchView ? (
-            <View style={styles.segment}>
-              {(['3d', '2d'] as const).map((option) => (
-                <Pressable
-                  key={option}
-                  onPress={() => onModeChange?.(option)}
-                  style={[styles.segmentBtn, mode === option && styles.segmentBtnOn]}
-                  accessibilityRole="button"
-                  accessibilityLabel={option === '3d' ? 'Switch to 3D view' : 'Switch to 2D board'}
-                >
-                  <Text style={[styles.segmentText, mode === option && styles.segmentTextOn]}>
-                    {option === '3d' ? '3D View' : '2D Board'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerKicker}>{headerTitle}</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {headerSub}
+          </Text>
         </View>
+        <Pressable
+          onPress={() => setSettingsOpen(true)}
+          style={styles.gearBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Chess settings"
+        >
+          <AppIcon name="settings-outline" size={20} color="#ffd36a" />
+        </Pressable>
       </View>
+      <View style={styles.headerGold} />
+
+      <Pressable
+        onPress={onLeave}
+        disabled={!onLeave}
+        style={styles.backBtn}
+        accessibilityRole="button"
+        accessibilityLabel="Back to games"
+      >
+        <AppIcon name="chevron-back" size={22} color="#ff9a2e" />
+      </Pressable>
 
       {/* ── OPPONENT STRIP ──────────────────────────────────────────── */}
       <PlayerStrip {...seats.top} position="top" />
@@ -610,6 +625,7 @@ export function ChessBoard({
                 const rank = Math.floor(index / 8);
                 const light = (file + rank) % 2 === 0;
                 const isTarget = targets.includes(square);
+                const isHint = hintSquares.includes(square);
                 const isSelected = selected === square;
                 const isLast =
                   chess.lastMove?.from === square || chess.lastMove?.to === square;
@@ -636,6 +652,7 @@ export function ChessBoard({
                     {/* Translucent washes rather than flat replacement colours —
                         the squares keep reading as a board underneath them. */}
                     {isLast ? <View style={styles.washLast} /> : null}
+                    {isHint ? <View style={styles.washHint} /> : null}
                     {isSelected ? <View style={styles.washSelected} /> : null}
                     {index === checkIndex ? (
                       <Animated.View
@@ -668,7 +685,9 @@ export function ChessBoard({
                       </Text>
                     ) : null}
                     {piece && !hideForSlide ? (
-                      <ChessPieceSvg type={piece.type} color={piece.color} size={pieceSize} />
+                      <View style={styles.pieceLift}>
+                        <ChessPieceSvg type={piece.type} color={piece.color} size={pieceSize} />
+                      </View>
                     ) : null}
                     {isTarget ? (
                       piece ? (
@@ -731,26 +750,33 @@ export function ChessBoard({
         </ScrollView>
       </View>
 
-      {/* ── TOOLBAR ─────────────────────────────────────────────────── */}
       <View style={styles.footer}>
-        <ToolbarButton
-          label="Flip"
+        <RoundTool
+          label={chess.phase === 'done' && onRematch ? 'REMATCH' : 'LEAVE'}
+          path={chess.phase === 'done' && onRematch ? PATH_FLIP : PATH_LEAVE}
+          onPress={
+            chess.phase === 'done' && onRematch
+              ? onRematch
+              : onLeave
+          }
+          disabled={chess.phase === 'done' ? !onRematch : !onLeave}
+        />
+        <RoundTool
+          label="PIECES"
+          path={PATH_ROOK}
+          onPress={() => setThemePickerOpen(true)}
+        />
+        <RoundTool
+          label="FLIP"
           path={PATH_FLIP}
-          tint={C.sky}
           onPress={() => setManualFlip((v) => !v)}
         />
-        <ToolbarButton
-          label="Rules"
-          path={PATH_INFO}
-          tint={C.emerald}
-          onPress={() => setRulesOpen(true)}
-        />
-        <ToolbarButton
-          label="Leave"
-          path={PATH_EXIT}
-          tint={C.rose}
-          onPress={onLeave}
-          disabled={!onLeave}
+        <RoundTool
+          label="HINT"
+          path={PATH_HINT}
+          active={hintOn}
+          badge={hintOn ? hintSquares.length : 0}
+          onPress={toggleHint}
         />
       </View>
 
@@ -874,6 +900,68 @@ export function ChessBoard({
       </Modal>
 
       <Modal
+        visible={settingsOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSettingsOpen(false)}
+      >
+        <View style={styles.scrim}>
+          <View style={styles.card}>
+            <View style={styles.cardHead}>
+              <Text style={styles.cardTitle}>Chess Settings</Text>
+              <Pressable
+                onPress={() => setSettingsOpen(false)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close settings"
+              >
+                <LineIcon d={PATH_CLOSE} size={18} />
+              </Pressable>
+            </View>
+            {canSwitchView ? (
+              <View style={styles.segment}>
+                {(['3d', '2d'] as const).map((option) => (
+                  <Pressable
+                    key={option}
+                    onPress={() => onModeChange?.(option)}
+                    style={[styles.segmentBtn, mode === option && styles.segmentBtnOn]}
+                    accessibilityRole="button"
+                    accessibilityLabel={option === '3d' ? 'Switch to 3D view' : 'Switch to 2D board'}
+                  >
+                    <Text style={[styles.segmentText, mode === option && styles.segmentTextOn]}>
+                      {option === '3d' ? '3D View' : '2D Board'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            <Pressable
+              style={styles.ghostBtn}
+              onPress={() => {
+                setSettingsOpen(false);
+                setThemePickerOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Change board — ${boardTheme.name}`}
+            >
+              <Text style={styles.ghostBtnText}>Board · {boardTheme.name}</Text>
+            </Pressable>
+            <Pressable
+              style={styles.ghostBtn}
+              onPress={() => {
+                setSettingsOpen(false);
+                setRulesOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Rules"
+            >
+              <Text style={styles.ghostBtnText}>Rules</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
         visible={themePickerOpen}
         transparent
         animationType="fade"
@@ -948,33 +1036,42 @@ export function ChessBoard({
   );
 }
 
-function ToolbarButton({
+function RoundTool({
   label,
   path,
-  tint,
   onPress,
   disabled,
+  active,
+  badge,
 }: {
   label: string;
   path: string;
-  tint: string;
   onPress?: () => void;
   disabled?: boolean;
+  active?: boolean;
+  badge?: number;
 }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
-        styles.toolBtn,
-        pressed && styles.toolBtnPressed,
+        styles.roundTool,
+        pressed && styles.roundToolPressed,
         disabled && styles.toolBtnDisabled,
       ]}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <LineIcon d={path} size={16} color={tint} />
-      <Text style={styles.toolBtnText}>{label}</Text>
+      <View style={[styles.roundBtn, active && styles.roundBtnOn]}>
+        <LineIcon d={path} size={22} color={C.gold} />
+        {badge ? (
+          <View style={styles.hintBadge}>
+            <Text style={styles.hintBadgeText}>{badge}</Text>
+          </View>
+        ) : null}
+      </View>
+      <Text style={styles.roundLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -1021,39 +1118,62 @@ function SlidingPiece({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.abyss },
+  root: { flex: 1, backgroundColor: C.deep },
 
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: C.panel,
-    borderBottomWidth: 1,
-    borderBottomColor: C.line,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    backgroundColor: C.header,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  brandBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  avatarRing: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 2.5,
+    borderColor: C.gold,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.amberSoft,
-    borderWidth: 1,
-    borderColor: C.amberEdge,
+    backgroundColor: C.headerDeep,
   },
-  brandText: { flexShrink: 1 },
-  wordmark: {
-    fontFamily: DISPLAY_FONT,
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 1.2,
+  headerCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  headerKicker: {
     color: C.amberText,
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 1.6,
   },
-  wordmarkSub: { fontSize: 10, color: C.muted, fontWeight: '500', marginTop: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerSub: {
+    marginTop: 2,
+    color: C.gold,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  gearBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#c81d1d',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,211,106,0.45)',
+  },
+  headerGold: { height: 4, backgroundColor: '#f0c43a' },
+  backBtn: {
+    position: 'absolute',
+    top: 78,
+    left: 10,
+    zIndex: 20,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   segment: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1068,21 +1188,6 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 11, fontWeight: '700', color: C.muted },
   segmentTextOn: { color: C.abyss },
 
-  boardThemeBtn: {
-    padding: 4,
-    borderRadius: 8,
-    backgroundColor: C.deep,
-    borderWidth: 1,
-    borderColor: C.lineSoft,
-  },
-  boardThemeSwatch: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
-    overflow: 'hidden',
-    flexDirection: 'row',
-  },
-  boardThemeSwatchHalf: { width: '50%', height: '100%' },
   themeOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1122,11 +1227,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: 'rgba(15,23,42,0.7)',
+    backgroundColor: 'rgba(6,36,31,0.72)',
     gap: 10,
   },
-  playerBarTop: { borderBottomWidth: 1, borderBottomColor: 'rgba(30,41,59,0.8)' },
-  playerBarBottom: { borderTopWidth: 1, borderTopColor: 'rgba(30,41,59,0.8)' },
+  playerBarTop: { borderBottomWidth: 1, borderBottomColor: 'rgba(232,197,71,0.16)' },
+  playerBarBottom: { borderTopWidth: 1, borderTopColor: 'rgba(232,197,71,0.16)' },
   playerLeft: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 },
   turnDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#475569' },
   // The side to move glows — whose turn it is should be readable without
@@ -1153,7 +1258,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     // Near-black so the 3D clear colour + opaque canvas hide the screen
     // watermark; avoids the Sacred logo reading as a sticker on the board.
-    backgroundColor: '#0e0b08',
+    backgroundColor: C.deep,
     overflow: 'hidden',
   },
   statusPill: {
@@ -1182,14 +1287,14 @@ const styles = StyleSheet.create({
   // A thick slate frame with a deep drop shadow, so the board sits on the
   // dark arena like a physical set rather than a flat sprite.
   boardFrame: {
-    borderWidth: 6,
-    borderColor: C.frame,
-    borderRadius: 10,
+    borderWidth: 7,
+    borderColor: '#d4541a',
+    borderRadius: 6,
     overflow: 'hidden',
     shadowColor: '#000',
-    shadowOpacity: 0.65,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.55,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
     elevation: 12,
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
@@ -1201,6 +1306,10 @@ const styles = StyleSheet.create({
   washSelected: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(245,158,11,0.72)',
+  },
+  washHint: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(232,197,71,0.38)',
   },
   washCheck: {
     ...StyleSheet.absoluteFillObject,
@@ -1228,8 +1337,15 @@ const styles = StyleSheet.create({
   coord: { position: 'absolute', fontSize: 9, fontWeight: '800' },
   coordRank: { top: 2, left: 3 },
   coordFile: { bottom: 1, right: 3 },
-  coordOnLight: { color: '#7c583c' },
-  coordOnDark: { color: '#e2d5c1' },
+  coordOnLight: { color: '#6b4a28' },
+  coordOnDark: { color: '#f3e6cc' },
+  pieceLift: {
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
   slidingPiece: {
     position: 'absolute',
     top: 0,
@@ -1246,7 +1362,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: C.abyss,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(30,41,59,0.8)',
+    borderTopColor: 'rgba(232,197,71,0.16)',
   },
   tapeLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1, color: C.dim },
   tapeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 },
@@ -1265,29 +1381,46 @@ const styles = StyleSheet.create({
 
   footer: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: C.panel,
-    borderTopWidth: 1,
-    borderTopColor: C.line,
+    alignItems: 'flex-start',
+    justifyContent: 'space-evenly',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 14,
+    backgroundColor: C.deep,
   },
-  toolBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  roundTool: { alignItems: 'center', gap: 6, minWidth: 64 },
+  roundToolPressed: { transform: [{ scale: 0.96 }] },
+  roundBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: C.surface,
-    borderWidth: 1,
-    borderColor: C.lineSoft,
+    backgroundColor: '#5a1212',
+    borderWidth: 2.5,
+    borderColor: C.gold,
   },
-  toolBtnPressed: { backgroundColor: '#334155', transform: [{ scale: 0.97 }] },
+  roundBtnOn: { backgroundColor: '#7a1a12' },
+  roundLabel: {
+    color: C.amberText,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  hintBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#ef4444',
+  },
+  hintBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   toolBtnDisabled: { opacity: 0.4 },
-  toolBtnText: { fontSize: 12, fontWeight: '700', color: '#e2e8f0' },
 
   scrim: {
     flex: 1,
@@ -1301,9 +1434,9 @@ const styles = StyleSheet.create({
     maxWidth: 360,
     padding: 20,
     borderRadius: 16,
-    backgroundColor: 'rgba(15,23,42,0.97)',
+    backgroundColor: 'rgba(8,28,24,0.98)',
     borderWidth: 1,
-    borderColor: C.frame,
+    borderColor: C.amberEdge,
     gap: 10,
   },
   cardAmber: { borderColor: C.amberEdge },
@@ -1356,13 +1489,15 @@ const styles = StyleSheet.create({
     backgroundColor: C.amber,
     marginTop: 6,
   },
-  primaryBtnText: { fontSize: 13, fontWeight: '800', color: C.abyss },
+  primaryBtnText: { fontSize: 13, fontWeight: '800', color: '#3b0d0d' },
   ghostBtn: {
     width: '100%',
     paddingVertical: 10,
     borderRadius: 12,
     alignItems: 'center',
-    backgroundColor: 'rgba(30,41,59,0.9)',
+    backgroundColor: 'rgba(10,48,42,0.95)',
+    borderWidth: 1,
+    borderColor: C.lineSoft,
   },
   ghostBtnText: { fontSize: 12, fontWeight: '700', color: '#cbd5e1' },
 });

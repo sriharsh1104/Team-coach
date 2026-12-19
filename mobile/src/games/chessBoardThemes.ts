@@ -19,12 +19,12 @@ export const CHESS_BOARD_THEMES: ChessBoardTheme[] = [
   {
     id: 'classic',
     name: 'Classic',
-    squareLight: '#e2d5c1',
-    squareDark: '#7c583c',
-    // 3D — maple / mahogany tournament contrast under ACES + clearcoat key.
-    squareLight3d: '#f0dfc0',
-    squareDark3d: '#6e3a28',
-    frame3d: '#1c1008',
+    squareLight: '#f3e6cc',
+    squareDark: '#1a1a1a',
+    // 3D — cream / ink tournament contrast under ACES + clearcoat key.
+    squareLight3d: '#f6ead0',
+    squareDark3d: '#141414',
+    frame3d: '#8f2218',
   },
   {
     id: 'walnut',

@@ -555,7 +555,7 @@ export function ChessScene3D({
       {/* ── Table felt ───────────────────────────────────────────────────── */}
       <mesh position={[0, -0.27, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[20, 20]} />
-        <meshStandardMaterial color="#0c0907" roughness={0.98} metalness={0} />
+        <meshStandardMaterial color="#06241f" roughness={0.98} metalness={0} />
       </mesh>
       {/* Soft vignette ring — darker outer felt so the eye stays on the board */}
       <mesh position={[0, -0.265, 0]} rotation={[-Math.PI / 2, 0, 0]}>

@@ -11,9 +11,10 @@ import { LudoBoard } from './LudoBoard';
 import { PoolBoard } from './PoolBoard';
 import { CarromBoard } from './CarromBoard';
 import { UnoBoard } from './UnoBoard';
+import { SudokuBoard } from './SudokuBoard';
 import { ListSkeleton } from '../../ui/ListSkeleton';
 
-const WEB_GAMES = new Set(['chess', 'ludo', 'pool', 'carrom', 'uno']);
+const WEB_GAMES = new Set(['chess', 'ludo', 'pool', 'carrom', 'uno', 'sudoku']);
 
 /**
  * One room, all three phases: lobby (players + invite + start), playing
@@ -269,6 +270,18 @@ export function GameRoomPage() {
               void act(() => games.carromStrike(room.id, angle, power))
             }
             onPowder={(x, y) => void act(() => games.carromPowder(room.id, x, y))}
+            onRematch={() => void act(() => games.rematch(room.id))}
+          />
+        ) : room.game === 'sudoku' ? (
+          <SudokuBoard
+            room={room}
+            meId={meId}
+            busy={busy}
+            isSpectating={isSpectating}
+            onPlace={(cell, value) =>
+              void act(() => games.sudokuPlace(room.id, cell, value))
+            }
+            onHint={(cell) => void act(() => games.sudokuHint(room.id, cell))}
             onRematch={() => void act(() => games.rematch(room.id))}
           />
         ) : room.game === 'uno' ? (

@@ -32,8 +32,14 @@ export class StatusService {
   async list(viewerId: string): Promise<{ mine: StatusView | null; others: StatusView[] }> {
     const orgId = await this.requireOrgId(viewerId);
     await this.purgeExpired();
+    // Visible to everyone currently in the same org (roster + guild), even if
+    // a status row still has a stale orgId from an earlier seat.
+    const memberIds = await this.orgMemberIds(orgId, viewerId);
     const rows = await this.prisma.userStatus.findMany({
-      where: { orgId, expiresAt: { gt: new Date() } },
+      where: {
+        userId: { in: memberIds },
+        expiresAt: { gt: new Date() },
+      },
       include: {
         user: {
           select: { id: true, name: true, avatarUrl: true, avatarFileKey: true },
@@ -165,6 +171,23 @@ export class StatusService {
       throw new ForbiddenException('Join an org to use Status');
     }
     return orgId;
+  }
+
+  private async orgMemberIds(orgId: string, viewerId: string): Promise<string[]> {
+    const [roster, guild] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { orgId },
+        select: { userId: true },
+      }),
+      this.prisma.guildMembership.findMany({
+        where: { orgId },
+        select: { userId: true },
+      }),
+    ]);
+    const ids = new Set<string>([viewerId]);
+    for (const row of roster) ids.add(row.userId);
+    for (const row of guild) ids.add(row.userId);
+    return [...ids];
   }
 
   private async signFile(fileKey: string, viewerId: string): Promise<string> {

@@ -47,6 +47,7 @@ const SHORT_LABEL: Record<GameKind, string> = {
   pool: '8-Ball Pool',
   carrom: 'Carrom',
   tictactoe: 'Tic Tac Toe',
+  sudoku: 'Sudoku',
 };
 
 type Filter = 'all' | GameKind;

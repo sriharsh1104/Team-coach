@@ -115,6 +115,15 @@ import {
   tictactoePlaceMark,
   tictactoePublicState,
 } from './engines/tictactoe.engine';
+import {
+  SudokuPublicState,
+  SudokuState,
+  createSudokuState,
+  sudokuForfeit,
+  sudokuHint as applySudokuHint,
+  sudokuPlace as applySudokuPlace,
+  sudokuPublicState,
+} from './engines/sudoku.engine';
 
 /**
  * Taunts players can throw at each other mid-game. A closed set on purpose:
@@ -135,7 +144,8 @@ export type GameKind =
   | 'colorstack'
   | 'pool'
   | 'carrom'
-  | 'tictactoe';
+  | 'tictactoe'
+  | 'sudoku';
 
 export const GAME_CATALOG: Record<
   GameKind,
@@ -174,6 +184,8 @@ export const GAME_CATALOG: Record<
   // hidden either, same as Pool and Cut.
   carrom: { title: 'Carrom', minPlayers: 2, maxPlayers: 4, spectatable: true },
   tictactoe: { title: 'Tic Tac Toe', minPlayers: 2, maxPlayers: 2, spectatable: true },
+  // Shared puzzle, hidden solution — spectators see the same public grid.
+  sudoku: { title: 'Sudoku', minPlayers: 2, maxPlayers: 4, spectatable: true },
 };
 
 /** Games that can no longer be started from the hub. */
@@ -192,6 +204,7 @@ const GAME_KIND_DB: Record<GameKind, MiniGameKind> = {
   pool: MiniGameKind.POOL,
   carrom: MiniGameKind.CARROM,
   tictactoe: MiniGameKind.TICTACTOE,
+  sudoku: MiniGameKind.SUDOKU,
 };
 
 export interface RoomPlayer {
@@ -232,6 +245,7 @@ interface Room {
   pool: PoolState | null;
   carrom: CarromState | null;
   tictactoe: TicTacToeState | null;
+  sudoku: SudokuState | null;
   /** Host-chosen boot lengths for Boots (e.g. [5,3,2]). */
   bootsFleet: number[] | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -285,6 +299,8 @@ export interface RoomView {
   carrom: CarromPublicState | null;
   /** Fully public — Tic Tac Toe hides nothing from anyone. */
   tictactoe: TicTacToePublicState | null;
+  /** Viewer-safe — the solution never leaves the server. */
+  sudoku: SudokuPublicState | null;
   /** Lobby preview of the Boots fleet sizes. */
   bootsFleet: number[] | null;
   /** Server time when the current action auto-resolves (Ludo turn timer). */
@@ -458,6 +474,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       pool: null,
       carrom: null,
       tictactoe: null,
+      sudoku: null,
       bootsFleet: game === 'boots' ? normalizeFleet(bootsFleet) : null,
       timer: null,
       matchPlayers: [],
@@ -525,6 +542,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       if (room.pool) poolForfeit(room.pool, userId);
       if (room.carrom) carromForfeit(room.carrom, userId);
       if (room.tictactoe) tictactoeForfeit(room.tictactoe, userId);
+      if (room.sudoku) sudokuForfeit(room.sudoku, userId);
       if (
         room.rps?.phase === 'done' ||
         room.ludo?.phase === 'done' ||
@@ -536,7 +554,8 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
         room.colorstack?.phase === 'done' ||
         room.pool?.phase === 'done' ||
         room.carrom?.phase === 'done' ||
-        room.tictactoe?.phase === 'done'
+        room.tictactoe?.phase === 'done' ||
+        room.sudoku?.phase === 'done'
       ) {
         // Tell survivors who left before the finished snapshot lands so the
         // client can show "X left — you win" instead of a silent forfeit.
@@ -692,6 +711,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     if (room.game === 'tictactoe') {
       room.tictactoe = createTicTacToeState([ids[0], ids[1]]);
     }
+    if (room.game === 'sudoku') room.sudoku = createSudokuState(ids);
     room.status = 'playing';
     this.emit(room, { type: 'started' });
     this.onOrg(room.orgId);
@@ -718,6 +738,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     room.pool = null;
     room.carrom = null;
     room.tictactoe = null;
+    room.sudoku = null;
     room.matchPlayers = [];
     room.status = 'lobby';
     this.deadlines.delete(room.id);
@@ -1206,6 +1227,34 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
     return this.view(room, userId);
   }
 
+  // ─── Sudoku ───────────────────────────────────────────────────────────
+
+  sudokuPlace(roomId: string, userId: string, cell: unknown, value: unknown): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.sudoku || room.status !== 'playing')
+      throw new Error('No Sudoku match in progress');
+    applySudokuPlace(room.sudoku, userId, Number(cell), Number(value));
+    this.emit(room, {
+      type: 'sudoku:place',
+      payload: { userId, cell, value },
+    });
+    if (room.sudoku.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
+  sudokuHint(roomId: string, userId: string, cell: unknown): RoomView {
+    const room = this.rooms.get(roomId);
+    if (!room?.sudoku || room.status !== 'playing')
+      throw new Error('No Sudoku match in progress');
+    applySudokuHint(room.sudoku, userId, Number(cell));
+    this.emit(room, {
+      type: 'sudoku:hint',
+      payload: { userId, cell },
+    });
+    if (room.sudoku.phase === 'done') this.finish(room);
+    return this.view(room, userId);
+  }
+
   // ─── RPS ──────────────────────────────────────────────────────────────
 
   rpsPick(roomId: string, userId: string, choice: unknown): RoomView {
@@ -1394,6 +1443,10 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
         winnerId = room.tictactoe?.winnerId ?? null;
         endReason = room.tictactoe?.endReason ?? null;
         break;
+      case 'sudoku':
+        winnerId = room.sudoku?.winnerId ?? null;
+        endReason = room.sudoku?.endReason ?? null;
+        break;
       default:
         break;
     }
@@ -1521,6 +1574,7 @@ export class GamesService implements OnModuleInit, OnModuleDestroy {
       pool: room.pool ? poolPublicState(room.pool) : null,
       carrom: room.carrom ? carromPublicState(room.carrom) : null,
       tictactoe: room.tictactoe ? tictactoePublicState(room.tictactoe) : null,
+      sudoku: room.sudoku ? sudokuPublicState(room.sudoku) : null,
       bootsFleet: room.bootsFleet ? [...room.bootsFleet] : null,
       deadline:
         room.ludo && room.ludo.phase !== 'done'

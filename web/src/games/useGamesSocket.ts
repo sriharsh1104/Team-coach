@@ -179,6 +179,10 @@ export function useGamesSocket(listener: Listener) {
     unoDraw: (roomId: string) => call<RoomView>('uno:draw', { roomId }),
     unoPass: (roomId: string) => call<RoomView>('uno:pass', { roomId }),
     unoCall: (roomId: string) => call<RoomView>('uno:call', { roomId }),
+    sudokuPlace: (roomId: string, cell: number, value: number) =>
+      call<RoomView>('sudoku:place', { roomId, cell, value }),
+    sudokuHint: (roomId: string, cell: number) =>
+      call<RoomView>('sudoku:hint', { roomId, cell }),
   };
 }
 

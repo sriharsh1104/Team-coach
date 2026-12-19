@@ -3,8 +3,8 @@ import { StatusService } from './status.service';
 
 describe('StatusService', () => {
   const prisma = {
-    membership: { findUnique: jest.fn() },
-    guildMembership: { findUnique: jest.fn() },
+    membership: { findUnique: jest.fn(), findMany: jest.fn() },
+    guildMembership: { findUnique: jest.fn(), findMany: jest.fn() },
     userStatus: {
       findMany: jest.fn(),
       findUnique: jest.fn(),
@@ -24,6 +24,8 @@ describe('StatusService', () => {
     jest.clearAllMocks();
     prisma.membership.findUnique.mockResolvedValue({ orgId: 'org-1' });
     prisma.guildMembership.findUnique.mockResolvedValue(null);
+    prisma.membership.findMany.mockResolvedValue([{ userId: 'u1' }, { userId: 'u2' }]);
+    prisma.guildMembership.findMany.mockResolvedValue([]);
     prisma.userStatus.findMany.mockResolvedValue([]);
     service = new StatusService(prisma as any, storage as any, jwt as any);
   });
@@ -59,7 +61,9 @@ describe('StatusService', () => {
     const feed = await service.list('u1');
     expect(prisma.userStatus.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ orgId: 'org-1' }),
+        where: expect.objectContaining({
+          userId: { in: expect.arrayContaining(['u1', 'u2']) },
+        }),
       }),
     );
     expect(feed.mine?.text).toBe('Mine');

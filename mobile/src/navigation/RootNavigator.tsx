@@ -550,7 +550,9 @@ export function RootNavigator() {
                                       ? 'Carrom'
                                       : route.params?.game === 'tictactoe'
                                         ? 'Tic Tac Toe'
-                                        : 'Game',
+                                        : route.params?.game === 'sudoku'
+                                          ? 'Sudoku'
+                                          : 'Game',
               }))}
             />
             <MainStack.Screen
@@ -922,7 +924,9 @@ export function RootNavigator() {
                                       ? 'Carrom'
                                       : route.params?.game === 'tictactoe'
                                         ? 'Tic Tac Toe'
-                                        : 'Game',
+                                        : route.params?.game === 'sudoku'
+                                          ? 'Sudoku'
+                                          : 'Game',
               }))}
             />
             <MainStack.Screen

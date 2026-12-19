@@ -1230,6 +1230,7 @@ enum MiniGameKind {
   POOL
   CARROM
   TICTACTOE
+  SUDOKU
 }
 
 // One finished mini-game match. Written once, from GamesService.finish(),

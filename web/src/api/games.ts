@@ -14,7 +14,8 @@ export type GameKind =
   | 'colorstack'
   | 'pool'
   | 'carrom'
-  | 'tictactoe';
+  | 'tictactoe'
+  | 'sudoku';
 
 export const GAME_CATALOG: Array<{
   id: GameKind;
@@ -69,6 +70,15 @@ export const GAME_CATALOG: Array<{
     minPlayers: 2,
     maxPlayers: 4,
     emoji: '🃏',
+  },
+  {
+    id: 'sudoku',
+    title: 'Sudoku',
+    tagline: 'Shared 9×9 — correct fills score, misses cost a life',
+    players: '2–4 players',
+    minPlayers: 2,
+    maxPlayers: 4,
+    emoji: '🧩',
   },
 ];
 
@@ -344,6 +354,29 @@ export type CarromPublicState = {
 export const CARROM_POWDER_PER_PLAYER = 5;
 export const CARROM_POWDER_RADIUS = 28;
 
+/* ---------------- Sudoku ---------------- */
+
+export type SudokuEndReason = 'complete' | 'eliminated' | 'forfeit';
+
+export type SudokuPublicState = {
+  playerIds: string[];
+  phase: 'play' | 'done';
+  winnerId: string | null;
+  lastEvent: string;
+  version: number;
+  grid: number[];
+  given: boolean[];
+  filledBy: (string | null)[];
+  scores: Record<string, number>;
+  lives: Record<string, number>;
+  hintsLeft: Record<string, number>;
+  out: Record<string, boolean>;
+  turnId: string | null;
+  isTie: boolean;
+  remaining: number[];
+  endReason: SudokuEndReason | null;
+};
+
 /** Cosmetic only — ids 2-10 render white, 11-19 black. */
 export function carromCoinHex(id: number): string {
   return id <= 10 ? '#f8fafc' : '#1f2937';
@@ -385,6 +418,7 @@ export interface RoomView {
   uno: UnoPublicState | null;
   pool: PoolPublicState | null;
   carrom: CarromPublicState | null;
+  sudoku: SudokuPublicState | null;
   bootsFleet: number[] | null;
   deadline: number | null;
   voiceCount: number;
