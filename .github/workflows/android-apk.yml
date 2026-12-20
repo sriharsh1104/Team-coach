@@ -47,7 +47,10 @@ jobs:
         run: npm ci
 
       - name: Version code
-        run: echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+        run: |
+          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+          # Version name grows with every build so installed apps can tell a newer APK exists.
+          echo "ANDROID_VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Prebuild Android
         env:
@@ -84,7 +87,9 @@ jobs:
           APK="$(find mobile/android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
           test -n "$APK"
           cp "$APK" SacredTeamCoach.apk
-          NOTES="Android build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA:0:7}). Download: SacredTeamCoach.apk"
+          # "Version:" is read by the backend to offer this build in the in-app update popup.
+          # Write it only after the APK upload succeeds, so users are not sent to an older file.
+          NOTES="Android build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA:0:7}). Version: 1.0.${GITHUB_RUN_NUMBER}. Download: SacredTeamCoach.apk"
           if gh release view mobile-latest >/dev/null 2>&1; then
             gh release upload mobile-latest SacredTeamCoach.apk --clobber
             gh release edit mobile-latest --prerelease --notes "$NOTES"

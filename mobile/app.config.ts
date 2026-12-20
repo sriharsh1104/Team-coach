@@ -21,7 +21,9 @@ if (process.env.WEB_API_BASE_URL) {
 const expoConfig: ExpoConfig = {
   name: 'Sacred Team Coach',
   slug: 'sacred-esports',
-  version: '1.0.0',
+  // CI sets ANDROID_VERSION_NAME to 1.0.<build number> so each published APK
+  // reports a newer version to the in-app update check.
+  version: process.env.ANDROID_VERSION_NAME?.trim() || '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',

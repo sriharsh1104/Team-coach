@@ -1,22 +1,29 @@
 import { Controller, Get, Header, Query } from '@nestjs/common';
+import { newerVersion, publishedApkVersion } from './published-release';
 import { compareVersions } from './version';
 
 /**
  * Tells the Android APK whether a newer build exists (testing phase: the app
- * is shared as an APK, not through Play Store). Configured purely by env, so a
- * release is: upload the APK, set APP_LATEST_VERSION + APP_APK_URL, restart.
+ * is shared as an APK, not through Play Store).
  *
- *   APP_LATEST_VERSION  newest version, e.g. 1.0.3 (unset = never prompt)
+ * The latest version follows the APK published on the mobile-latest GitHub
+ * release, whose notes include "Version: 1.0.<build>". APP_LATEST_VERSION is
+ * used when it is newer, or when the release does not publish a version.
+ *
+ *   APP_LATEST_VERSION  optional manual version, e.g. 1.0.3
  *   APP_MIN_VERSION     builds older than this must update (blocks the app)
  *   APP_APK_URL         direct https download link of the newest APK
  *   APP_UPDATE_NOTES    short "what's new" text
+ *   APP_RELEASE_LOOKUP  set to false to ignore the GitHub release
  */
 @Controller('app')
 export class AppUpdateController {
   @Get('update')
   @Header('Cache-Control', 'no-store')
-  check(@Query('version') version?: string) {
-    const latest = process.env.APP_LATEST_VERSION?.trim() || null;
+  async check(@Query('version') version?: string) {
+    const configured = process.env.APP_LATEST_VERSION?.trim() || null;
+    const published = await publishedApkVersion();
+    const latest = newerVersion(configured, published);
     const min = process.env.APP_MIN_VERSION?.trim() || null;
     const apkUrl = process.env.APP_APK_URL?.trim() || null;
     const notes = process.env.APP_UPDATE_NOTES?.trim() || null;
