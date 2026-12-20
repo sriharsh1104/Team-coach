@@ -9,7 +9,7 @@ import { MainStackParamList } from '../navigation/types';
 import { Screen } from '../brand/Screen';
 import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
 import { AppShellHeader } from '../ui/AppShellHeader';
-import { HeaderCopyChip } from '../ui/HeaderOrgInfo';
+import { HeaderCopyChip, updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
 import { Toast, useToast } from '../ui/Toast';
 import { goToSection } from '../navigation/goToSection';
 import {
@@ -39,12 +39,13 @@ export function GuildHomeScreen({ navigation }: Props) {
   const { exitModalVisible, confirmExit, cancelExit } = useBlockExitOnRoot(navigation);
   const { startRecording } = useRecording();
 
-  // Guild-only members had a bare "Guild · Chat" subtitle while roster
-  // members got their org identity on Home. Same block here: the guild code
-  // (when this member is allowed to share it) and the head count.
+  // Guild-only members see the same top identity as roster members:
+  // the org code and guild UID, for every member.
   const loadDetail = useCallback(async () => {
     try {
-      setDetail(await orgApi.getMyGuild());
+      const data = await orgApi.getMyGuild();
+      setDetail(data);
+      updateOrgHeaderCache(data);
     } catch {
       // Header identity is a nicety — the next focus retries.
     }
@@ -133,7 +134,6 @@ export function GuildHomeScreen({ navigation }: Props) {
         subtitle={
           detail ? (
             <View style={styles.subtitleRow}>
-              {/* Plain members get no code from the API (leadership only). */}
               {detail.orgCode ? (
                 <HeaderCopyChip
                   label={`${guildLabel} Code: ${detail.orgCode}`}

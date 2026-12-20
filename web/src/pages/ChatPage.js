@@ -174,7 +174,13 @@ export function ChatPage({ variant = 'roster' }) {
     const voiceTarget = useMemo(() => {
         if (!active)
             return null;
-        if (active.channelKey === 'guild' || variant === 'guild') {
+        if (active.channelKey === 'guild' ||
+            active.channelKey.startsWith('guild:') ||
+            variant === 'guild' ||
+            // Organization Chat includes guild-only members. Team voice only
+            // accepts roster seats and returns "You are not part of an org yet"
+            // for everyone else, so this chat uses guild voice.
+            active.channelKey === 'organization') {
             return { room: 'guild' };
         }
         if (active.channelKey === 'org' || active.type === 'ORG') {

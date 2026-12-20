@@ -36,10 +36,9 @@ import { confirmAsync } from '../../ui/confirmAsync';
 import { emitToast } from '../../ui/toastBus';
 
 function statusAge(createdAt: string) {
-  const min = Math.max(
-    0,
-    Math.round((Date.now() - new Date(createdAt).getTime()) / 60000),
-  );
+  const created = new Date(createdAt).getTime();
+  if (!Number.isFinite(created)) return '';
+  const min = Math.max(0, Math.round((Date.now() - created) / 60000));
   if (min < 1) return 'Just now';
   if (min < 60) return `${min}m`;
   const hours = Math.floor(min / 60);

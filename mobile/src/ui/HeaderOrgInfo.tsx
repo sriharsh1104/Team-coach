@@ -88,9 +88,9 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
 
   useEffect(() => {
     const unsub = subscribeOrgHeaderCache(setInfo);
-    if (org) ensureOrgHeaderFetched();
+    if (org || guild) ensureOrgHeaderFetched(org ? 'org' : 'guild');
     return unsub;
-  }, [org]);
+  }, [org, guild]);
 
   const identity = org?.name ?? guild?.name ?? fallbackTitle ?? '';
 
@@ -102,17 +102,19 @@ export function HeaderOrgInfo({ fallbackTitle }: { fallbackTitle?: string }) {
         </Text>
         {identity ? <PingLabel style={styles.ping} /> : null}
       </View>
-      {org && info ? (
+      {(org || guild) && info && (info.orgCode || info.freeFireGuildId) ? (
         <View style={styles.subtitleRow}>
-          <HeaderCopyChip
-            label={`Org Code: ${info.orgCode}`}
-            value={info.orgCode}
-            accessibilityLabel="Copy Org Code"
-          />
+          {info.orgCode ? (
+            <HeaderCopyChip
+              label={`Org Code: ${info.orgCode}`}
+              value={info.orgCode}
+              accessibilityLabel="Copy Org Code"
+            />
+          ) : null}
           {info.freeFireGuildId ? (
             <View style={styles.uidChip}>
               <HeaderCopyChip
-                label={`· UID ${info.freeFireGuildId}`}
+                label={`${info.orgCode ? '· ' : ''}UID ${info.freeFireGuildId}`}
                 value={info.freeFireGuildId}
                 accessibilityLabel="Copy Guild UID"
               />

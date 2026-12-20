@@ -4137,6 +4137,55 @@ button.invite-qr-open:hover {
   margin-bottom: 0;
 }
 
+.chat-filter-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 16px 4px;
+}
+
+.chat-filter-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 7px 14px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chat-filter-chip.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg, #0a0a0c);
+}
+
+.chat-favourite-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-favourite-row > .list-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-favourite-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 8px;
+}
+
+.chat-favourite-btn.is-active {
+  color: #a8b0ff;
+}
+
 .chat-inbox-search {
   display: block;
   margin: 0 0 4px;
@@ -12144,10 +12193,29 @@ h2.name-with-badge {
   height: 28px;
 }
 
+.status-tile .status-corner-ring {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 28px;
+  height: 28px;
+  border-width: 2px;
+  font-size: 12px;
+}
+
+.status-mine-bg {
+  background: #20242c;
+}
+
 .status-plus {
   position: absolute;
-  right: 8px;
-  bottom: 36px;
+  top: 27px;
+  left: 27px;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  line-height: 14px;
+  font-size: 14px;
   width: 26px;
   height: 26px;
   border-radius: 50%;

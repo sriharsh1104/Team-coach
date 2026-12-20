@@ -197,6 +197,50 @@ beforeEach(() => {
 });
 
 describe('ChatHubScreen', () => {
+  it('filters the inbox with All, Unread, Favourites, and Groups', async () => {
+    mockedChatApi.getChatChannels.mockResolvedValue({
+      ...channelsResponse,
+      channels: [
+        channelsResponse.channels[0],
+        {
+          channelKey: 'dm:user-1:user-2',
+          type: 'DM',
+          title: 'Teammate',
+          peerUserId: 'user-2',
+          peerAvatarUrl: null,
+          unreadCount: 0,
+          lastMessageAt: '2026-01-02T00:00:00.000Z',
+          lastPreview: 'hello',
+        },
+      ],
+    } as any);
+    render(<ChatHubScreen />);
+    await screen.findByText('Team Chat');
+    expect(screen.getByLabelText('All chats').props.accessibilityState.selected).toBe(true);
+
+    fireEvent.press(screen.getByLabelText('Unread chats'));
+    expect(screen.getByText('Team Chat')).toBeTruthy();
+    expect(screen.queryByText('hello')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Favourites chats'));
+    expect(
+      screen.getByText(
+        'No favourite chats. Long-press a chat to add it to Favourites.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Groups chats'));
+    expect(screen.getByText('Team Chat')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('All chats'));
+    await screen.findByText('hello');
+    fireEvent(screen.getByText('hello'), 'longPress');
+    fireEvent.press(await screen.findByLabelText('Add To Favourites'));
+    fireEvent.press(screen.getByLabelText('Favourites chats'));
+    expect(await screen.findByText('hello')).toBeTruthy();
+    expect(screen.queryByText('Team Chat')).toBeNull();
+  });
+
   it('shows the Team Chat row with its unread badge and preview', async () => {
     render(<ChatHubScreen />);
 
@@ -359,6 +403,59 @@ describe('ChatHubScreen', () => {
 
     expect(screen.getByText('In-chat search open')).toBeTruthy();
     expect(screen.getByText('Conversation: org')).toBeTruthy();
+  });
+
+  it('uses guild voice in Organization Chat so guild-only members are allowed', async () => {
+    const navigate = jest.fn();
+    const navigation = {
+      navigate,
+      addListener: () => () => undefined,
+      isFocused: () => true,
+      getParent: () => undefined,
+      getState: () => ({ routes: [], index: 0, key: 'hub', routeNames: [], type: 'stack', stale: false }),
+      dispatch: jest.fn(),
+      reset: jest.fn(),
+      goBack: jest.fn(),
+      canGoBack: () => false,
+      getId: () => 'hub',
+      setParams: jest.fn(),
+      setOptions: jest.fn(),
+      removeListener: jest.fn(),
+    } as any;
+
+    mockedChatApi.getChatChannels.mockResolvedValue({
+      ...channelsResponse,
+      channels: [
+        {
+          channelKey: 'organization',
+          type: 'ORG' as const,
+          title: 'Organization Chat',
+          peerUserId: null,
+          peerAvatarUrl: null,
+          memberCount: 3,
+          unreadCount: 0,
+          lastMessageAt: null,
+          lastPreview: null,
+        },
+      ],
+    } as any);
+
+    render(
+      <NavigationContext.Provider value={navigation}>
+        <ChatHubScreen />
+      </NavigationContext.Provider>,
+    );
+    await screen.findByText('Organization Chat');
+    fireEvent.press(screen.getByText('Organization Chat'));
+    await screen.findByLabelText('Join guild voice');
+
+    expect(screen.queryByLabelText('Join team voice')).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Join guild voice'));
+    });
+
+    expect(navigate).toHaveBeenCalledWith('GuildVoice');
   });
 
   it('puts team voice next to the chat settings menu in the header', async () => {

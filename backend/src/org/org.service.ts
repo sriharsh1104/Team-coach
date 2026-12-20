@@ -2333,14 +2333,8 @@ export class OrgService {
     const rosterByUser = new Map(rosterMembers.map((m) => [m.userId, m]));
     // Add/remove roster seats from Guild is owner-only (same as roster invites).
     const canManage = !!roster && roster.isOwner;
-    const leadership =
-      guild.role === GuildRole.LEADER ||
-      guild.role === GuildRole.ELDER ||
-      guild.role === GuildRole.ACTIVE_LEADER;
-
-    // Code is for managers/leadership; every guild member gets a personal
-    // referral link (`?ref=`) so invite totals can be attributed.
-    const canShareCode = canManage || leadership;
+    // Every guild member can see and share the org code. Each member also
+    // gets a personal referral link (`?ref=`) so invite totals can be attributed.
     const myInviteCount = await this.prisma.guildMembership.count({
       where: { orgId, invitedByUserId: userId },
     });
@@ -2348,7 +2342,7 @@ export class OrgService {
     return {
       id: guild.org.id,
       name: guild.org.name,
-      orgCode: canShareCode ? guild.org.orgCode : null,
+      orgCode: guild.org.orgCode,
       freeFireGuildId: guild.org.freeFireGuildId ?? null,
       socialHandles: orgSocialHandles(guild.org),
       isOwner: !!roster?.isOwner,

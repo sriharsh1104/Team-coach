@@ -628,7 +628,15 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     peerName?: string;
   } | null => {
     if (!active) return null;
-    if (active.channelKey === 'guild' || variant === 'guild') {
+    if (
+      active.channelKey === 'guild' ||
+      active.channelKey.startsWith('guild:') ||
+      variant === 'guild' ||
+      // Organization Chat includes guild-only members. Team voice only
+      // accepts roster seats and returns "You are not part of an org yet"
+      // for everyone else, so this chat uses guild voice.
+      active.channelKey === 'organization'
+    ) {
       return { room: 'guild' };
     }
     if (active.channelKey === 'org' || active.type === 'ORG') {
@@ -724,15 +732,71 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   }, [newChatCandidates, newDmQuery]);
 
   const [inboxQuery, setInboxQuery] = useState('');
+  const [inboxFilter, setInboxFilter] = useState<
+    'all' | 'unread' | 'favourites' | 'groups'
+  >('all');
+  const [favoriteKeys, setFavoriteKeys] = useState<Set<string>>(() => new Set());
   const inboxQ = inboxQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!user?.id) {
+      setFavoriteKeys(new Set());
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`team-coach.chat.favourites.${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      setFavoriteKeys(
+        new Set(
+          Array.isArray(parsed)
+            ? parsed.filter((item): item is string => typeof item === 'string')
+            : [],
+        ),
+      );
+    } catch {
+      setFavoriteKeys(new Set());
+    }
+  }, [user?.id]);
+
+  const toggleFavorite = (channelKey: string) => {
+    setFavoriteKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(channelKey)) next.delete(channelKey);
+      else next.add(channelKey);
+      if (user?.id) {
+        try {
+          localStorage.setItem(
+            `team-coach.chat.favourites.${user.id}`,
+            JSON.stringify([...next]),
+          );
+        } catch {
+          // Keep the choice for this session.
+        }
+      }
+      return next;
+    });
+  };
+
+  const passesInboxFilter = (channel: ChatChannel) => {
+    if (inboxFilter === 'unread') return channel.unreadCount > 0;
+    if (inboxFilter === 'favourites') return favoriteKeys.has(channel.channelKey);
+    if (inboxFilter === 'groups') return channel.type === 'ORG';
+    return true;
+  };
+
   const filteredGroupChannels = useMemo(() => {
-    if (!inboxQ) return groupChannels;
-    return groupChannels.filter((c) => c.title.toLowerCase().includes(inboxQ));
-  }, [groupChannels, inboxQ]);
+    return groupChannels.filter((c) => {
+      if (inboxQ && !c.title.toLowerCase().includes(inboxQ)) return false;
+      return passesInboxFilter(c);
+    });
+  }, [groupChannels, inboxQ, inboxFilter, favoriteKeys]);
   const filteredDmChannels = useMemo(() => {
-    if (!inboxQ) return dmChannels;
-    return dmChannels.filter((c) => c.title.toLowerCase().includes(inboxQ));
-  }, [dmChannels, inboxQ]);
+    if (inboxFilter === 'groups') return [];
+    return dmChannels.filter((c) => {
+      if (inboxQ && !c.title.toLowerCase().includes(inboxQ)) return false;
+      return passesInboxFilter(c);
+    });
+  }, [dmChannels, inboxQ, inboxFilter, favoriteKeys]);
 
   const mentionables = useMemo(() => {
     const key = activeKey ?? (variant === 'guild' ? 'guild' : 'org');
@@ -1362,15 +1426,38 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                 spellCheck={false}
               />
             </label>
+            <div className="chat-filter-row" role="tablist" aria-label="Chat filters">
+              {(
+                [
+                  ['all', 'All'],
+                  ['unread', 'Unread'],
+                  ['favourites', 'Favourites'],
+                  ['groups', 'Groups'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={inboxFilter === id}
+                  className={`chat-filter-chip${inboxFilter === id ? ' is-active' : ''}`}
+                  onClick={() => setInboxFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             {!inboxReady ? (
               <ListSkeleton rows={7} />
             ) : (
               <>
+                {inboxFilter !== 'groups' || filteredGroupChannels.length > 0 ? (
                 <h2 className="chat-inbox-section">Group chats</h2>
+                ) : null}
                 <div className="list">
                   {filteredGroupChannels.map((ch) => (
+                    <div className="chat-favourite-row" key={ch.channelKey}>
                     <button
-                      key={ch.channelKey}
                       type="button"
                       className={`list-row${
                         activeKey === ch.channelKey ? ' is-active' : ''
@@ -1395,18 +1482,38 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                         <span className="badge">{ch.unreadCount}</span>
                       ) : null}
                     </button>
+                    <button
+                      type="button"
+                      className={`chat-favourite-btn${favoriteKeys.has(ch.channelKey) ? ' is-active' : ''}`}
+                      aria-pressed={favoriteKeys.has(ch.channelKey)}
+                      aria-label={
+                        favoriteKeys.has(ch.channelKey)
+                          ? `Remove ${ch.title} from favourites`
+                          : `Add ${ch.title} to favourites`
+                      }
+                      onClick={() => toggleFavorite(ch.channelKey)}
+                    >
+                      ♥
+                    </button>
+                    </div>
                   ))}
-                  {filteredGroupChannels.length === 0 ? (
+                  {filteredGroupChannels.length === 0 && inboxFilter === 'all' ? (
                     <p className="muted chat-direct-hint">
                       {inboxQ ? 'No matching group chats.' : 'No group chats.'}
                     </p>
                   ) : null}
+                  {filteredGroupChannels.length === 0 && inboxFilter === 'groups' ? (
+                    <p className="muted chat-direct-hint">No group chats.</p>
+                  ) : null}
                 </div>
+                {inboxFilter === 'groups' ? null : (
                 <h2 className="chat-inbox-section">Direct messages</h2>
+                )}
+                {inboxFilter === 'groups' ? null : (
                 <div className="list">
                   {filteredDmChannels.map((ch) => (
+                    <div className="chat-favourite-row" key={ch.channelKey}>
                     <button
-                      key={ch.channelKey}
                       type="button"
                       className={`list-row${
                         activeKey === ch.channelKey ? ' is-active' : ''
@@ -1431,8 +1538,34 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                         <span className="badge">{ch.unreadCount}</span>
                       ) : null}
                     </button>
+                    <button
+                      type="button"
+                      className={`chat-favourite-btn${favoriteKeys.has(ch.channelKey) ? ' is-active' : ''}`}
+                      aria-pressed={favoriteKeys.has(ch.channelKey)}
+                      aria-label={
+                        favoriteKeys.has(ch.channelKey)
+                          ? `Remove ${ch.title} from favourites`
+                          : `Add ${ch.title} to favourites`
+                      }
+                      onClick={() => toggleFavorite(ch.channelKey)}
+                    >
+                      ♥
+                    </button>
+                    </div>
                   ))}
-                  {filteredDmChannels.length === 0 &&
+                  {inboxFilter !== 'all' &&
+                  filteredDmChannels.length === 0 &&
+                  filteredGroupChannels.length === 0 ? (
+                    <p className="muted chat-direct-hint">
+                      {inboxFilter === 'unread'
+                        ? 'No unread chats.'
+                        : inboxFilter === 'favourites'
+                          ? 'No favourite chats. Use the heart on a chat to add it to Favourites.'
+                          : 'No chats.'}
+                    </p>
+                  ) : null}
+                  {inboxFilter === 'all' &&
+                  filteredDmChannels.length === 0 &&
                   newChatCandidates.length === 0 ? (
                     <p className="muted">
                       {teammates.length === 0
@@ -1442,7 +1575,8 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                           : 'Tap New chat to message someone.'}
                     </p>
                   ) : null}
-                  {filteredDmChannels.length === 0 &&
+                  {inboxFilter === 'all' &&
+                  filteredDmChannels.length === 0 &&
                   newChatCandidates.length > 0 &&
                   !inboxQ ? (
                     <p className="muted chat-direct-hint">
@@ -1450,6 +1584,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                     </p>
                   ) : null}
                 </div>
+                )}
               </>
             )}
           </div>

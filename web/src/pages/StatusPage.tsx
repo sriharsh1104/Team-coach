@@ -23,20 +23,49 @@ import { ListSkeleton } from '../ui/ListSkeleton';
 const BACKGROUNDS = ['#1f2a44', '#0f766e', '#9f1239', '#7c3aed', '#b45309'];
 const IMAGE_MS = 5000;
 
-function timeLeft(expiresAt: string) {
-  const ms = new Date(expiresAt).getTime() - Date.now();
+const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+
+function parseTimestamp(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const direct = new Date(value).getTime();
+  if (Number.isFinite(direct)) return direct;
+  const normalized = new Date(value.trim().replace(' ', 'T')).getTime();
+  return Number.isFinite(normalized) ? normalized : null;
+}
+
+function statusExpiryMs(expiresAt: unknown, createdAt?: unknown): number | null {
+  const expiry = parseTimestamp(expiresAt);
+  if (expiry != null) return expiry;
+  const created = parseTimestamp(createdAt);
+  return created == null ? null : created + STATUS_TTL_MS;
+}
+
+function statusIsExpired(
+  expiresAt: unknown,
+  createdAt: unknown,
+  now: number,
+) {
+  const expiry = statusExpiryMs(expiresAt, createdAt);
+  return expiry != null && expiry <= now;
+}
+
+function timeLeft(expiresAt: unknown, createdAt: unknown, now: number) {
+  const expiry = statusExpiryMs(expiresAt, createdAt);
+  if (expiry == null) return '';
+  const ms = expiry - now;
   if (ms <= 0) return 'Expired';
-  const totalMin = Math.ceil(ms / 60000);
+  const totalMin = Math.max(1, Math.ceil(ms / 60000));
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return h <= 0 ? `${m}m left` : `${h}h ${m}m left`;
 }
 
 function statusAge(createdAt: string) {
-  const min = Math.max(
-    0,
-    Math.round((Date.now() - new Date(createdAt).getTime()) / 60000),
-  );
+  const created = new Date(createdAt).getTime();
+  if (!Number.isFinite(created)) return '';
+  const min = Math.max(0, Math.round((Date.now() - created) / 60000));
   if (min < 1) return 'Just now';
   if (min < 60) return `${min}m`;
   const hours = Math.floor(min / 60);
@@ -60,6 +89,12 @@ export function StatusPage() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [viewerId, setViewerId] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -79,12 +114,64 @@ export function StatusPage() {
     return () => window.clearInterval(timer);
   }, [reload]);
 
+  const liveBundle = (bundle: StatusBundle | null | undefined): StatusBundle | null => {
+    if (!bundle) return null;
+    const items = bundle.items.filter(
+      (item) => !statusIsExpired(item.expiresAt, item.createdAt, now),
+    );
+    if (!items.length) return null;
+    return {
+      ...bundle,
+      items,
+      allViewed: items.every((item) => item.viewed),
+      latestAt: items[items.length - 1]?.createdAt ?? bundle.latestAt,
+    };
+  };
+  const liveRows = (rows: StatusBundle[] | undefined) =>
+    (rows ?? [])
+      .map((row) => liveBundle(row))
+      .filter((row): row is StatusBundle => row != null);
+
+  const uniqueItems = (bundle: StatusBundle): StatusBundle => {
+    const seen = new Set<string>();
+    const items = bundle.items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+    return items.length === bundle.items.length ? bundle : { ...bundle, items };
+  };
+  const takenUsers = new Set<string>();
+  const withoutDuplicates = (rows: StatusBundle[]) => {
+    const out: StatusBundle[] = [];
+    for (const row of rows) {
+      if (takenUsers.has(row.userId)) continue;
+      takenUsers.add(row.userId);
+      out.push(uniqueItems(row));
+    }
+    return out;
+  };
+
+  const mineLive = liveBundle(feed?.mine);
+  const mine = mineLive ? uniqueItems(mineLive) : null;
+  if (mine) takenUsers.add(mine.userId);
+  if (user?.id) takenUsers.add(user.id);
+  const recent = withoutDuplicates(liveRows(feed?.recent));
+  const viewed = withoutDuplicates(liveRows(feed?.viewed));
+  const muted = withoutDuplicates(liveRows(feed?.muted));
+
   const queue = useMemo(() => {
     const list: StatusBundle[] = [];
-    if (feed?.mine) list.push(feed.mine);
-    list.push(...(feed?.recent ?? []), ...(feed?.viewed ?? []), ...(feed?.muted ?? []));
+    if (mine) list.push(mine);
+    list.push(...recent, ...viewed, ...muted);
     return list;
-  }, [feed]);
+  }, [mine, muted, recent, viewed]);
+
+  useEffect(() => {
+    if (viewerId && !queue.some((row) => row.userId === viewerId)) {
+      setViewerId(null);
+    }
+  }, [queue, viewerId]);
 
   return (
     <>
@@ -117,21 +204,22 @@ export function StatusPage() {
               type="button"
               className="status-tile"
               onClick={() =>
-                feed?.mine ? setViewerId(feed.mine.userId) : setComposerOpen(true)
+                mine ? setViewerId(mine.userId) : setComposerOpen(true)
               }
             >
-              {feed?.mine && thumb(feed.mine) ? (
-                <img src={thumb(feed.mine) ?? ''} alt="" />
+              {mine && thumb(mine) ? (
+                <img src={thumb(mine) ?? ''} alt="" />
               ) : (
-                <span className="status-tile-empty">
-                  {user?.avatarUrl ? (
-                    <img src={resolveMediaUrl(user.avatarUrl) ?? ''} alt="" />
-                  ) : (
-                    (user?.name?.[0] ?? '?').toUpperCase()
-                  )}
-                </span>
+                <span className="status-tile-empty status-mine-bg" />
               )}
-              <span className="status-card-name">{feed?.mine ? 'My status' : 'Add status'}</span>
+              <span className={`status-ring status-corner-ring${mine ? '' : ' empty'}`}>
+                {user?.avatarUrl ? (
+                  <img src={resolveMediaUrl(user.avatarUrl) ?? ''} alt="" />
+                ) : (
+                  <span>{(user?.name?.[0] ?? '?').toUpperCase()}</span>
+                )}
+              </span>
+              <span className="status-card-name">{mine ? 'My status' : 'Add status'}</span>
             </button>
             <button
               type="button"
@@ -142,35 +230,40 @@ export function StatusPage() {
               +
             </button>
           </div>
-          {(feed?.recent ?? []).map((row) => (
-            <StatusTile key={row.userId} bundle={row} onOpen={setViewerId} />
+          {recent.map((row) => (
+            <StatusTile key={row.userId} bundle={row} now={now} onOpen={setViewerId} />
           ))}
         </div>
 
-        {(feed?.viewed.length ?? 0) > 0 ? (
+        {viewed.length > 0 ? (
           <>
             <h2 className="status-section">Viewed updates</h2>
             <div className="status-cards">
-              {feed?.viewed.map((row) => (
-                <StatusTile key={row.userId} bundle={row} onOpen={setViewerId} />
+              {viewed.map((row) => (
+                <StatusTile key={row.userId} bundle={row} now={now} onOpen={setViewerId} />
               ))}
             </div>
           </>
         ) : null}
 
-        {(feed?.muted.length ?? 0) > 0 ? (
+        {muted.length > 0 ? (
           <>
             <h2 className="status-section">Muted updates</h2>
             <div className="status-cards">
-              {feed?.muted.map((row) => (
-                <StatusTile key={row.userId} bundle={row} muted onOpen={setViewerId} />
+              {muted.map((row) => (
+                <StatusTile
+                  key={row.userId}
+                  bundle={row}
+                  now={now}
+                  muted
+                  onOpen={setViewerId}
+                />
               ))}
             </div>
           </>
         ) : null}
 
-        {!loading &&
-        !(feed?.recent.length || feed?.viewed.length || feed?.muted.length) ? (
+        {!loading && !(recent.length || viewed.length || muted.length) ? (
           <p className="muted">No recent updates</p>
         ) : null}
       </div>
@@ -216,14 +309,17 @@ export function StatusPage() {
 function StatusTile({
   bundle,
   muted = false,
+  now,
   onOpen,
 }: {
   bundle: StatusBundle;
   muted?: boolean;
+  now: number;
   onOpen: (userId: string) => void;
 }) {
   const src = thumb(bundle);
   const last = bundle.items[bundle.items.length - 1];
+  const timeLabel = timeLeft(last?.expiresAt, last?.createdAt ?? bundle.latestAt, now);
   return (
     <button
       type="button"
@@ -253,7 +349,7 @@ function StatusTile({
           {muted ? ' · Muted' : ''}
         </span>
       </span>
-      <small>{timeLeft(last?.expiresAt ?? bundle.latestAt)}</small>
+      {timeLabel ? <small>{timeLabel}</small> : null}
     </button>
   );
 }

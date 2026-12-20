@@ -48,13 +48,16 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
     () => takePrivateReplyDraft(channelKey),
   );
   const { colors: theme } = useTheme();
-  // team:* / org / organization → Team Voice; guild:* / guild → Guild Voice.
-  // Exact `org`/`guild` only used to miss BGMI (`team:BGMI`) and Organization Chat.
-  const voiceRoom = isGuildChannelKey(channelKey)
-    ? 'guild'
-    : isTeamChannelKey(channelKey) || channelKey === ORGANIZATION_CHANNEL
-      ? 'team'
-      : null;
+  // team:* / org → Team Voice; guild:* / guild → Guild Voice.
+  // Organization Chat includes guild-only members, and team voice rejects
+  // anyone without a roster seat ("You are not part of an org yet").
+  // Guild voice accepts roster and guild-only seats, so Organization Chat uses it.
+  const voiceRoom =
+    isGuildChannelKey(channelKey) || channelKey === ORGANIZATION_CHANNEL
+      ? 'guild'
+      : isTeamChannelKey(channelKey)
+        ? 'team'
+        : null;
   const voiceRoute =
     voiceRoom === 'guild' ? 'GuildVoice' : voiceRoom === 'team' ? 'Voice' : null;
   const isGroup = isGroupChannelKey(channelKey);

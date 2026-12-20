@@ -1,5 +1,4 @@
 import * as orgApi from '../api/org';
-import { OrgDetail } from '../api/types';
 
 export type OrgHeaderInfo = {
   orgCode: string;
@@ -32,9 +31,12 @@ export function subscribeOrgHeaderCache(
   };
 }
 
-export function updateOrgHeaderCache(detail: OrgDetail) {
+export function updateOrgHeaderCache(detail: {
+  orgCode: string | null;
+  freeFireGuildId?: string | null;
+}) {
   cached = {
-    orgCode: detail.orgCode,
+    orgCode: detail.orgCode ?? '',
     freeFireGuildId: detail.freeFireGuildId ?? null,
   };
   listeners.forEach((l) => l(cached!));
@@ -47,15 +49,20 @@ export function clearOrgHeaderCache() {
   inflight = null;
 }
 
-export function ensureOrgHeaderFetched() {
+export function ensureOrgHeaderFetched(source: 'org' | 'guild' = 'org') {
   if (inflight) return;
   // Serves the existing cached value immediately either way (nothing here
   // blocks on the network) — this just decides whether to also kick off a
   // background refresh, so a long-lived section header still picks up a
   // newly set Free Fire guild ID without needing Home remounted.
   if (cached && Date.now() - lastFetchedAt < REFRESH_INTERVAL_MS) return;
-  inflight = orgApi
-    .getMyOrg()
+  // Guild-only members are not on the roster, so /orgs/me returns 404 for
+  // them. Their org code and guild UID come from the guild endpoint.
+  const request =
+    source === 'guild'
+      ? orgApi.getMyGuild()
+      : orgApi.getMyOrg().catch(() => orgApi.getMyGuild());
+  inflight = request
     .then((detail) => {
       lastFetchedAt = Date.now();
       updateOrgHeaderCache(detail);

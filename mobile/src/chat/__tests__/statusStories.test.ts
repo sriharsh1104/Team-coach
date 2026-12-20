@@ -2,6 +2,7 @@ import {
   clearMyStatus,
   getMyStatus,
   setMyStatus,
+  statusIsExpired,
   statusTimeLeft,
 } from '../statusStories';
 
@@ -75,5 +76,24 @@ describe('statusStories', () => {
   it('formats remaining time', () => {
     expect(statusTimeLeft('2026-12-18T18:30:00.000Z')).toBe('6h 30m left');
     expect(statusTimeLeft('2026-12-18T12:10:00.000Z')).toBe('10m left');
+  });
+
+  it('shows Expired after the status time is over', () => {
+    expect(statusTimeLeft('2026-12-18T11:59:00.000Z')).toBe('Expired');
+    expect(statusIsExpired('2026-12-18T11:59:00.000Z')).toBe(true);
+  });
+
+  it('never shows NaN when the expiry time is missing or invalid', () => {
+    expect(statusTimeLeft(undefined)).toBe('');
+    expect(statusTimeLeft('')).toBe('');
+    expect(statusTimeLeft('not-a-date')).toBe('');
+    expect(statusTimeLeft(undefined, Date.now(), '2026-12-17T18:00:00.000Z')).toBe(
+      '6h 0m left',
+    );
+    expect(
+      statusTimeLeft('bad', Date.now(), '2026-12-17T11:00:00.000Z'),
+    ).toBe('Expired');
+    expect(statusTimeLeft(null)).not.toMatch(/nan/i);
+    expect(statusTimeLeft('invalid')).not.toMatch(/nan/i);
   });
 });

@@ -441,7 +441,7 @@ export interface GuildAchievement {
 export interface GuildDetail {
   id: string;
   name: string;
-  // Non-null only for owners / coaches / guild leadership — see GET /orgs/guild/me.
+  /** Visible to every guild member — see GET /orgs/guild/me. */
   orgCode: string | null;
   /** Free Fire in-game guild ID (digits), if the owner set one. */
   freeFireGuildId: string | null;

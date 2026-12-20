@@ -18,6 +18,8 @@ type Props = {
   visible: boolean;
   title: string;
   muted: boolean;
+  favourite?: boolean;
+  onToggleFavourite?: () => void;
   /** DM peer — when set, nickname + delete-for-me are available. */
   peerUserId?: string | null;
   nickname?: string | null;
@@ -77,6 +79,8 @@ export function ConversationOptionsSheet({
   visible,
   title,
   muted,
+  favourite = false,
+  onToggleFavourite,
   peerUserId,
   nickname,
   onClose,
@@ -137,6 +141,20 @@ export function ConversationOptionsSheet({
                   colors={colors}
                   styles={styles}
                 />
+                {onToggleFavourite ? (
+                  <MenuRow
+                    icon="heart-outline"
+                    label={
+                      favourite ? 'Remove From Favourites' : 'Add To Favourites'
+                    }
+                    onPress={() => {
+                      onToggleFavourite();
+                      onClose();
+                    }}
+                    colors={colors}
+                    styles={styles}
+                  />
+                ) : null}
                 {canNickname ? (
                   <MenuRow
                     icon="pencil-outline"

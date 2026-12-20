@@ -8,6 +8,7 @@ import {
   Modal,
   Pressable,
   Alert,
+  ScrollView,
 } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
@@ -54,6 +55,10 @@ import {
 import { prefetchChannelHistory } from '../../chat/prefetchChatHistories';
 import { setPrivateReplyDraft } from '../../chat/privateReplyDraft';
 import { searchLocalMessages } from '../../chat/localDb';
+import {
+  loadFavoriteChats,
+  saveFavoriteChats,
+} from '../../chat/favoriteChats';
 import * as usersApi from '../../api/users';
 import { ChatSettingsSheet } from './ChatSettingsSheet';
 import { ConversationOptionsSheet } from './ConversationOptionsSheet';
@@ -169,6 +174,52 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
+  const [inboxFilter, setInboxFilter] = useState<
+    'all' | 'unread' | 'favourites' | 'groups'
+  >('all');
+  const [favoriteKeys, setFavoriteKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) {
+      setFavoriteKeys(new Set());
+      return;
+    }
+    let cancelled = false;
+    void loadFavoriteChats(userId).then((keys) => {
+      if (!cancelled) setFavoriteKeys(new Set(keys));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const toggleFavorite = useCallback(
+    (channelKey: string) => {
+      setFavoriteKeys((prev) => {
+        const next = new Set(prev);
+        if (next.has(channelKey)) next.delete(channelKey);
+        else next.add(channelKey);
+        if (user?.id) void saveFavoriteChats(user.id, [...next]);
+        return next;
+      });
+    },
+    [user?.id],
+  );
+
+  const passesInboxFilter = useCallback(
+    (channel: ChatChannel) => {
+      if (inboxFilter === 'unread') return channel.unreadCount > 0;
+      if (inboxFilter === 'favourites') {
+        return favoriteKeys.has(channel.channelKey);
+      }
+      if (inboxFilter === 'groups') return channel.type === 'ORG';
+      return true;
+    },
+    [favoriteKeys, inboxFilter],
+  );
   const [chatEpoch, setChatEpoch] = useState(0);
   /** Set when Reply Privately opens a DM — consumed once by ChatScreen. */
   const [pendingPrivateReply, setPendingPrivateReply] =
@@ -889,50 +940,64 @@ export function ChatHubScreen({ onLoadError }: Props) {
 
   const inboxRows = useMemo((): InboxRow[] => {
     const rows: InboxRow[] = [];
-    if (messageHits.length > 0) {
+    const shownHits = inboxFilter === 'all' ? messageHits : [];
+    if (shownHits.length > 0) {
       rows.push({
         key: 'sec-msg',
         kind: 'section',
         label: 'Messages',
         soft: true,
       });
-      for (const hit of messageHits) {
+      for (const hit of shownHits) {
         rows.push({ key: `m:${hit.id}`, kind: 'message', hit });
       }
     }
-    const showGroups =
-      !peopleQuery ||
-      groupChannels.some((c) => c.title.toLowerCase().includes(peopleQuery));
-    if (showGroups && groupChannels.length > 0) {
+    const matchingGroups = groupChannels.filter((ch) => {
+      if (peopleQuery && !ch.title.toLowerCase().includes(peopleQuery)) {
+        return false;
+      }
+      return passesInboxFilter(ch);
+    });
+    if (matchingGroups.length > 0) {
       rows.push({ key: 'sec-group', kind: 'section', label: 'Group Chats' });
-      for (const ch of groupChannels) {
-        if (
-          peopleQuery &&
-          !ch.title.toLowerCase().includes(peopleQuery)
-        ) {
-          continue;
-        }
+      for (const ch of matchingGroups) {
         rows.push({ key: `g:${ch.channelKey}`, kind: 'group', channel: ch });
       }
     }
 
-    const visibleDms = visiblePeople.filter((r) => r.kind === 'dm');
-    if (visibleDms.length > 0 || peopleQuery || startDmTeammates.length > 0) {
+    const visibleDms =
+      inboxFilter === 'groups'
+        ? []
+        : visiblePeople.filter(
+            (r) => r.kind === 'dm' && passesInboxFilter(r.channel),
+          );
+    if (
+      visibleDms.length > 0 ||
+      (inboxFilter === 'all' && (peopleQuery || startDmTeammates.length > 0))
+    ) {
       rows.push({ key: 'sec-dm', kind: 'section', label: 'Direct Messages' });
     }
     for (const row of visibleDms) rows.push(row);
-    if (peopleHasMore) {
+    if (peopleHasMore && inboxFilter !== 'groups') {
       rows.push({ key: 'loadMore', kind: 'loadMore' });
     }
+    const chatCount = matchingGroups.length + visibleDms.length;
     if (isLoadingInbox) {
       rows.push({ key: 'skeleton', kind: 'skeleton' });
-    } else if (teammates.length === 0 && messageHits.length === 0) {
+    } else if (inboxFilter !== 'all') {
+      if (chatCount === 0) {
+        rows.push({
+          key: 'filter-empty',
+          kind: 'empty',
+        });
+      }
+    } else if (teammates.length === 0 && shownHits.length === 0) {
       rows.push({ key: 'empty', kind: 'empty' });
     } else if (
       peopleQuery &&
       peopleTotal === 0 &&
-      !showGroups &&
-      messageHits.length === 0
+      matchingGroups.length === 0 &&
+      shownHits.length === 0
     ) {
       rows.push({ key: 'empty', kind: 'empty' });
     } else if (
@@ -953,6 +1018,8 @@ export function ChatHubScreen({ onLoadError }: Props) {
     teammates.length,
     startDmTeammates.length,
     messageHits,
+    inboxFilter,
+    passesInboxFilter,
   ]);
 
   const blockPeer = useCallback(
@@ -1095,14 +1162,18 @@ export function ChatHubScreen({ onLoadError }: Props) {
           }
           trailing={
             <>
-              {isTeamChannelKey(active.channelKey) ||
-              active.channelKey === ORGANIZATION_CHANNEL ? (
+              {isTeamChannelKey(active.channelKey) ? (
                 <VoiceJoinHeaderButton
                   room="team"
                   onPress={() => (navigation as any)?.navigate('Voice')}
                 />
               ) : null}
-              {isGuildChannelKey(active.channelKey) ? (
+              {/* Organization Chat is open to every org member, including
+                  guild-only seats. Team voice only accepts the roster and
+                  rejects those members with "You are not part of an org yet",
+                  so this room uses guild voice, which accepts both seats. */}
+              {isGuildChannelKey(active.channelKey) ||
+              active.channelKey === ORGANIZATION_CHANNEL ? (
                 <VoiceJoinHeaderButton
                   room="guild"
                   onPress={() => (navigation as any)?.navigate('GuildVoice')}
@@ -1251,6 +1322,49 @@ export function ChatHubScreen({ onLoadError }: Props) {
           accessibilityLabel="Search chats"
         />
       </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+        accessibilityRole="tablist"
+      >
+        {(
+          [
+            ['all', 'All'],
+            ['unread', 'Unread'],
+            ['favourites', 'Favourites'],
+            ['groups', 'Groups'],
+          ] as const
+        ).map(([id, label]) => {
+          const selected = inboxFilter === id;
+          return (
+            <SoftPressable
+              key={id}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: selected ? theme.chrome : 'transparent',
+                  borderColor: selected ? theme.chrome : theme.border,
+                },
+              ]}
+              onPress={() => setInboxFilter(id)}
+              pressScale={0.96}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`${label} chats`}
+            >
+              <Text
+                style={[
+                  styles.filterChipText,
+                  { color: selected ? theme.chromeInk : theme.textMuted },
+                ]}
+              >
+                {label}
+              </Text>
+            </SoftPressable>
+          );
+        })}
+      </ScrollView>
       <OnlineNowStrip
         users={onlineNow}
         onPressUser={startDirectFromContact}
@@ -1354,11 +1468,19 @@ export function ChatHubScreen({ onLoadError }: Props) {
           if (item.kind === 'empty') {
             return (
               <Text style={[styles.empty, { color: theme.textMuted }]}>
-                {peopleQuery
-                  ? 'No matches.'
-                  : teammates.length === 0
-                    ? 'No teammates yet.'
-                    : 'Tap New chat to message someone.'}
+                {item.key === 'filter-empty'
+                  ? inboxFilter === 'unread'
+                    ? 'No unread chats.'
+                    : inboxFilter === 'favourites'
+                      ? 'No favourite chats. Long-press a chat to add it to Favourites.'
+                      : inboxFilter === 'groups'
+                        ? 'No group chats.'
+                        : 'No chats.'
+                  : peopleQuery
+                    ? 'No matches.'
+                    : teammates.length === 0
+                      ? 'No teammates yet.'
+                      : 'Tap New chat to message someone.'}
               </Text>
             );
           }
@@ -1394,6 +1516,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
                       : ' · No messages yet'}
                   </Text>
                 </View>
+                {favoriteKeys.has(ch.channelKey) ? (
+                  <AppIcon name="heart-outline" size={16} color={theme.link} />
+                ) : null}
                 {ch.muted ? (
                   <AppIcon
                     name="notifications-off"
@@ -1463,6 +1588,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
                     </Text>
                   )}
                 </View>
+                {favoriteKeys.has(channel.channelKey) ? (
+                  <AppIcon name="heart-outline" size={16} color={theme.link} />
+                ) : null}
                 {channel.muted ? (
                   <AppIcon
                     name="notifications-off"
@@ -1575,6 +1703,14 @@ export function ChatHubScreen({ onLoadError }: Props) {
         visible={!!optionsChannel}
         title={optionsChannel?.title ?? ''}
         muted={!!optionsChannel?.muted}
+        favourite={
+          !!optionsChannel && favoriteKeys.has(optionsChannel.channelKey)
+        }
+        onToggleFavourite={
+          optionsChannel
+            ? () => toggleFavorite(optionsChannel.channelKey)
+            : undefined
+        }
         peerUserId={
           optionsChannel?.type === 'DM' ? optionsChannel.peerUserId : null
         }
@@ -1647,6 +1783,19 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   newChatBtnText: { fontSize: 13, fontWeight: '700' },
+  filterRow: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 4,
+    gap: 8,
+  },
+  filterChip: {
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  filterChipText: { fontSize: 13, fontWeight: '700' },
   newChatRoot: {
     flex: 1,
     justifyContent: 'flex-end',

@@ -17,7 +17,7 @@ import {
 } from '../api/status';
 import { resolveMediaUrl } from '../api/client';
 import { apiErrorMessage } from '../api/apiErrorMessage';
-import { statusTimeLeft } from '../chat/statusStories';
+import { statusIsExpired, statusTimeLeft } from '../chat/statusStories';
 import { useAuth } from '../auth/AuthContext';
 import { ChannelAvatar } from './chat/ChannelAvatar';
 import { ThemeColors } from '../theme';
@@ -51,6 +51,50 @@ function thumb(bundle: StatusBundle): string | null {
   if (!last) return null;
   if (last.gifUrl) return last.gifUrl;
   return resolveMediaUrl(last.mediaUrl);
+}
+
+function liveBundle(bundle: StatusBundle | null, now: number): StatusBundle | null {
+  if (!bundle) return null;
+  const items = bundle.items.filter(
+    (item) => !statusIsExpired(item.expiresAt, item.createdAt, now),
+  );
+  if (!items.length) return null;
+  return {
+    ...bundle,
+    items,
+    allViewed: items.every((item) => item.viewed),
+    latestAt: items[items.length - 1]?.createdAt ?? bundle.latestAt,
+  };
+}
+
+function liveBundles(rows: StatusBundle[], now: number): StatusBundle[] {
+  return rows
+    .map((row) => liveBundle(row, now))
+    .filter((row): row is StatusBundle => row != null);
+}
+
+/** One card per person, and each status item only once inside that card. */
+function uniqueBundle(bundle: StatusBundle): StatusBundle {
+  const seen = new Set<string>();
+  const items = bundle.items.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+  return items.length === bundle.items.length ? bundle : { ...bundle, items };
+}
+
+function withoutDuplicates(
+  rows: StatusBundle[],
+  taken: Set<string>,
+): StatusBundle[] {
+  const out: StatusBundle[] = [];
+  for (const row of rows) {
+    if (taken.has(row.userId)) continue;
+    taken.add(row.userId);
+    out.push(uniqueBundle(row));
+  }
+  return out;
 }
 
 function tileBg(bundle: StatusBundle): string {
@@ -107,14 +151,23 @@ export function StatusScreen() {
   }, [realtime, reload]);
 
   React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  React.useEffect(() => {
     setFloatingTabModalHide(composerOpen || privacyOpen || !!viewerUserId);
     return () => setFloatingTabModalHide(false);
   }, [composerOpen, privacyOpen, viewerUserId]);
 
-  const mine = feed?.mine ?? null;
-  const recent = feed?.recent ?? [];
-  const viewed = feed?.viewed ?? [];
-  const muted = feed?.muted ?? [];
+  const mineLive = liveBundle(feed?.mine ?? null, now);
+  const mine = mineLive ? uniqueBundle(mineLive) : null;
+  const takenUsers = new Set<string>();
+  if (mine) takenUsers.add(mine.userId);
+  if (user?.id) takenUsers.add(user.id);
+  const recent = withoutDuplicates(liveBundles(feed?.recent ?? [], now), takenUsers);
+  const viewed = withoutDuplicates(liveBundles(feed?.viewed ?? [], now), takenUsers);
+  const muted = withoutDuplicates(liveBundles(feed?.muted ?? [], now), takenUsers);
   const privacy = feed?.privacy ?? EMPTY_PRIVACY;
 
   const viewerQueue = useMemo(() => {
@@ -124,9 +177,21 @@ export function StatusScreen() {
     return list;
   }, [mine, muted, recent, viewed]);
 
+  React.useEffect(() => {
+    if (viewerUserId && !viewerQueue.some((row) => row.userId === viewerUserId)) {
+      setViewerUserId(null);
+    }
+  }, [viewerQueue, viewerUserId]);
+
   const renderCard = (bundle: StatusBundle, mutedRow = false) => {
     const uri = thumb(bundle);
     const unseen = bundle.items.some((item) => !item.viewed);
+    const last = bundle.items[bundle.items.length - 1];
+    const timeLabel = statusTimeLeft(
+      last?.expiresAt,
+      now,
+      last?.createdAt ?? bundle.latestAt,
+    );
     return (
       <SoftPressable
         key={bundle.userId}
@@ -159,9 +224,7 @@ export function StatusScreen() {
             {mutedRow ? ' · Muted' : ''}
           </Text>
         </View>
-        <Text style={styles.cardTime}>
-          {statusTimeLeft(bundle.items[bundle.items.length - 1]?.expiresAt ?? bundle.latestAt, now)}
-        </Text>
+        {timeLabel ? <Text style={styles.cardTime}>{timeLabel}</Text> : null}
       </SoftPressable>
     );
   };
@@ -237,15 +300,21 @@ export function StatusScreen() {
                   contentFit="cover"
                 />
               ) : (
-                <View style={[styles.cardMedia, styles.mineEmpty]}>
-                  <ChannelAvatar
-                    uri={user?.avatarUrl}
-                    size={52}
-                    fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
-                    previewable={false}
-                  />
-                </View>
+                <View style={[styles.cardMedia, styles.mineEmpty]} />
               )}
+              <View
+                style={[
+                  styles.avatarRing,
+                  mine ? styles.tileRingNew : styles.tileRingSeen,
+                ]}
+              >
+                <ChannelAvatar
+                  uri={user?.avatarUrl}
+                  size={26}
+                  fallback={(user?.name?.trim()?.[0] ?? '?').toUpperCase()}
+                  previewable={false}
+                />
+              </View>
               <SoftPressable
                 style={styles.plus}
                 onPress={() => setComposerOpen(true)}
@@ -388,18 +457,18 @@ function statusStyles(c: ThemeColors) {
     },
     plus: {
       position: 'absolute',
-      right: 8,
-      bottom: 28,
-      width: 26,
-      height: 26,
-      borderRadius: 13,
+      top: 27,
+      left: 28,
+      width: 18,
+      height: 18,
+      borderRadius: 9,
       backgroundColor: '#25D366',
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 2,
       borderColor: '#0b1410',
     },
-    plusLabel: { color: '#04140a', fontWeight: '900', fontSize: 18, lineHeight: 20 },
+    plusLabel: { color: '#04140a', fontWeight: '900', fontSize: 14, lineHeight: 15 },
     cardTime: { color: c.textMuted, fontSize: 11, marginTop: 4 },
     emptyCard: {
       borderRadius: 18,

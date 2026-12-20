@@ -139,13 +139,62 @@ export async function clearMyStatus(): Promise<void> {
   await deleteStoredImage();
 }
 
-/** Human remaining-time label for the Status screen. */
-export function statusTimeLeft(expiresAt: string, now = Date.now()): string {
-  const ms = new Date(expiresAt).getTime() - now;
+const STATUS_TTL_MS = TTL_MS;
+
+function parseTimestamp(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (value instanceof Date) {
+    const t = value.getTime();
+    return Number.isFinite(t) ? t : null;
+  }
+  if (typeof value !== 'string') return null;
+  const t = new Date(value).getTime();
+  if (Number.isFinite(t)) return t;
+  // Some engines reject "YYYY-MM-DD HH:mm:ss" unless the space is a "T".
+  const normalized = new Date(value.trim().replace(' ', 'T')).getTime();
+  return Number.isFinite(normalized) ? normalized : null;
+}
+
+/**
+ * Expiry instant for a status item. Falls back to createdAt + 24h when the
+ * expiry field is missing or unreadable, so the label never becomes NaN.
+ */
+export function statusExpiryMs(
+  expiresAt: unknown,
+  createdAt?: unknown,
+): number | null {
+  const expiry = parseTimestamp(expiresAt);
+  if (expiry != null) return expiry;
+  const created = parseTimestamp(createdAt);
+  if (created != null) return created + STATUS_TTL_MS;
+  return null;
+}
+
+export function statusIsExpired(
+  expiresAt: unknown,
+  createdAt?: unknown,
+  now = Date.now(),
+): boolean {
+  const expiry = statusExpiryMs(expiresAt, createdAt);
+  if (expiry == null) return false;
+  return expiry <= now;
+}
+
+/** Human remaining-time label for the Status screen. Never returns NaN. */
+export function statusTimeLeft(
+  expiresAt: unknown,
+  now = Date.now(),
+  createdAt?: unknown,
+): string {
+  const expiry = statusExpiryMs(expiresAt, createdAt);
+  if (expiry == null || !Number.isFinite(now)) return '';
+  const ms = expiry - now;
   if (ms <= 0) return 'Expired';
-  const totalMin = Math.ceil(ms / 60000);
+  const totalMin = Math.max(1, Math.ceil(ms / 60000));
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return '';
   if (h <= 0) return `${m}m left`;
   return `${h}h ${m}m left`;
 }

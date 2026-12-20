@@ -42,8 +42,8 @@ const palItem = {
   fontStyle: 'bold',
   textAlign: 'center',
   overlaysJson: null,
-  createdAt: '2026-12-19T10:00:00.000Z',
-  expiresAt: '2026-12-20T10:00:00.000Z',
+  createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  expiresAt: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString(),
   viewed: false,
   viewCount: null,
   myReaction: null,
@@ -109,17 +109,76 @@ describe('StatusScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Add status'));
 
+    expect(await screen.findByText('Recents')).toBeTruthy();
+    fireEvent.press(screen.getByText('Text'));
     expect(await screen.findByPlaceholderText('Leave a line for the squad')).toBeTruthy();
-    expect(screen.getByText('Add Photo')).toBeTruthy();
     expect(screen.getByText('Share Status')).toBeTruthy();
+  });
+
+  it('shows a repeated person only once', async () => {
+    mockedStatus.listOrgStatuses.mockResolvedValue({
+      mine: null,
+      recent: [pal, pal],
+      viewed: [pal],
+      muted: [],
+      privacy: {
+        mode: 'CONTACTS',
+        audienceUserIds: [],
+        hideReadReceipts: false,
+        notifyNewStatus: true,
+        notifyMentions: true,
+        notifyReactions: true,
+        notifyReplies: true,
+      },
+    } as any);
+    renderScreen();
+    await waitFor(() => expect(screen.getAllByLabelText('Pal status')).toHaveLength(1));
+    expect(screen.queryByText('Org Updates')).toBeNull();
+    expect(screen.queryByText('Org Status')).toBeNull();
   });
 
   it('lists other org statuses under Org Updates', async () => {
     renderScreen();
 
     await waitFor(() => expect(mockedStatus.listOrgStatuses).toHaveBeenCalled());
-    expect(screen.getByText('Org Updates')).toBeTruthy();
+    expect(screen.getByText('Updates')).toBeTruthy();
     expect(screen.getAllByText('Pal').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Scrim at 9').length).toBeGreaterThan(0);
+  });
+
+  it('hides a status whose time is over and never shows NaN', async () => {
+    mockedStatus.listOrgStatuses.mockResolvedValue({
+      mine: null,
+      recent: [
+        {
+          ...pal,
+          items: [
+            {
+              ...palItem,
+              text: 'Old status',
+              createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+              expiresAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+            },
+          ],
+        },
+      ],
+      viewed: [],
+      muted: [],
+      privacy: {
+        mode: 'CONTACTS',
+        audienceUserIds: [],
+        hideReadReceipts: false,
+        notifyNewStatus: true,
+        notifyMentions: true,
+        notifyReactions: true,
+        notifyReplies: true,
+      },
+    } as any);
+
+    renderScreen();
+
+    expect(await screen.findByText('No recent updates')).toBeTruthy();
+    expect(screen.queryByText('Old status')).toBeNull();
+    expect(screen.queryByText(/nan/i)).toBeNull();
   });
 });

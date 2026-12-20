@@ -32,6 +32,10 @@ function ensurePrng() {
   });
 }
 
+// tweetnacl's Node `crypto` fallback is stripped for Metro. Install the
+// device PRNG as soon as this module loads.
+ensurePrng();
+
 function b64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
