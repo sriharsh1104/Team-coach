@@ -51,7 +51,7 @@ const TEAM_JOIN_BATCH_WINDOW_MS = 8 * 1000;
  * 'team' = org roster; 'guild' = guild-wide; 'direct' = 1-on-1 pair room;
  * 'game' = whoever's playing or watching one live Games room.
  */
-type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
+type VoiceRoomKind = 'team' | 'guild' | 'organization' | 'direct' | 'game';
 
 /** Hard cap for Guild Voice — one extra join past this is refused. */
 export { GUILD_VOICE_MAX_PARTICIPANTS };
@@ -183,7 +183,9 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         const kind: VoiceRoomKind =
           authRoom === 'guild'
             ? 'guild'
-            : authRoom === 'direct'
+            : authRoom === 'organization'
+              ? 'organization'
+              : authRoom === 'direct'
               ? 'direct'
               : authRoom === 'game'
                 ? 'game'
@@ -198,7 +200,12 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
             typeof socket.handshake.auth?.gameRoomId === 'string'
               ? socket.handshake.auth.gameRoomId.trim()
               : undefined;
-          const access = resolveGameAccess(this.games, user.id, gameRoomId);
+          const access = await resolveGameAccess(
+            this.games,
+            this.prisma,
+            user.id,
+            gameRoomId,
+          );
           orgId = access.orgId;
           roomKey = access.roomKey;
           await this.assertGameCapacity(roomKey, user.id);
@@ -217,6 +224,24 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           canModerate = false;
           isOwner = false;
           await this.assertDirectCapacity(roomKey, user.id);
+        } else if (kind === 'organization') {
+          // Cross-game organization room: any roster or guild seat in the
+          // org qualifies, whichever game guild the person joined.
+          const [roster, guild] = await Promise.all([
+            this.prisma.membership.findFirst({ where: { userId: user.id } }),
+            this.prisma.guildMembership.findFirst({
+              where: { userId: user.id },
+            }),
+          ]);
+          const organizationId = roster?.orgId ?? guild?.orgId;
+          if (!organizationId) {
+            throw new Error('You are not part of an org yet');
+          }
+          orgId = organizationId;
+          roomKey = `organization:${orgId}`;
+          isOwner = !!roster && roster.orgId === orgId && roster.isOwner;
+          canModerate = await this.membershipService.hasEditAccess(user.id, orgId);
+          await this.assertGuildCapacity(roomKey, user.id);
         } else if (kind === 'guild') {
           const access = await resolveGuildAccess(this.prisma, user.id);
           orgId = access.orgId;

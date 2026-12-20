@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 export type VoiceNotificationAction = 'mute' | 'deafen' | 'leave';
 
-export type VoiceBackgroundRoom = 'team' | 'guild' | 'direct' | 'game';
+export type VoiceBackgroundRoom = 'team' | 'guild' | 'organization' | 'direct' | 'game';
 
 type NativeVoiceService = {
   startVoiceService?: (

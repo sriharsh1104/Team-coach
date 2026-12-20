@@ -23,7 +23,11 @@ export class VoiceController {
     body: { room?: string; phase?: string; detail?: string },
   ) {
     const room =
-      body?.room === 'guild' || body?.room === 'direct' ? body.room : 'team';
+      body?.room === 'guild' ||
+      body?.room === 'organization' ||
+      body?.room === 'direct'
+        ? body.room
+        : 'team';
     const phase = (body?.phase || 'click').slice(0, 24);
     const detail = (body?.detail || '').slice(0, 180);
     this.logger.log(
@@ -45,7 +49,13 @@ export class VoiceController {
   ) {
     return this.voiceService.getConfig(
       user.userId,
-      room === 'guild' ? 'guild' : room === 'direct' ? 'direct' : 'team',
+      room === 'guild'
+        ? 'guild'
+        : room === 'organization'
+          ? 'organization'
+          : room === 'direct'
+            ? 'direct'
+            : 'team',
       peer,
     );
   }
@@ -68,7 +78,13 @@ export class VoiceController {
   ) {
     return this.voiceService.getOccupancy(
       user.userId,
-      room === 'guild' ? 'guild' : room === 'direct' ? 'direct' : 'team',
+      room === 'guild'
+        ? 'guild'
+        : room === 'organization'
+          ? 'organization'
+          : room === 'direct'
+            ? 'direct'
+            : 'team',
       peer,
     );
   }

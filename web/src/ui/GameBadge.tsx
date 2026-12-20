@@ -117,20 +117,18 @@ export function ManagerBadge({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Pencil mark — org editor, assigned by the owner. */
+/** Editor mark — org editor, assigned by the owner. Same box size as the other image badges. */
 export function EditorBadge({ compact = false }: { compact?: boolean }) {
   const size = compact ? 16 : 22;
   return (
-    <span
-      className={`staff-badge staff-badge--editor${compact ? ' staff-badge--sm' : ''}`}
+    <img
+      className={`role-badge-img${compact ? ' role-badge-img--sm' : ''}`}
+      src="/badges/editor-badge.png"
+      alt=""
       title="Editor"
       aria-label="Editor"
-      style={{ width: size, height: size }}
-    >
-      <svg viewBox="0 0 24 24" width={size * 0.7} height={size * 0.7} aria-hidden="true" fill="none">
-        <path d="M12 20h8" stroke="#5eead4" strokeWidth="2" strokeLinecap="round" />
-        <path d="M16.2 3.8a2 2 0 012.8 2.8L8 17.6 4 18.6l1-4z" stroke="#5eead4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
+      width={size}
+      height={size}
+    />
   );
 }

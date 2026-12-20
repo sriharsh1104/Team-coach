@@ -628,14 +628,14 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     peerName?: string;
   } | null => {
     if (!active) return null;
+    if (active.channelKey === 'organization') {
+      // Shared by members of every game guild in the organization.
+      return { room: 'organization' };
+    }
     if (
       active.channelKey === 'guild' ||
       active.channelKey.startsWith('guild:') ||
-      variant === 'guild' ||
-      // Organization Chat includes guild-only members. Team voice only
-      // accepts roster seats and returns "You are not part of an org yet"
-      // for everyone else, so this chat uses guild voice.
-      active.channelKey === 'organization'
+      variant === 'guild'
     ) {
       return { room: 'guild' };
     }
@@ -733,7 +733,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
 
   const [inboxQuery, setInboxQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<
-    'all' | 'unread' | 'favourites' | 'groups'
+    'all' | 'unread' | 'favourites' | 'groups' | 'dms'
   >('all');
   const [favoriteKeys, setFavoriteKeys] = useState<Set<string>>(() => new Set());
   const inboxQ = inboxQuery.trim().toLowerCase();
@@ -785,6 +785,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   };
 
   const filteredGroupChannels = useMemo(() => {
+    if (inboxFilter === 'dms') return [];
     return groupChannels.filter((c) => {
       if (inboxQ && !c.title.toLowerCase().includes(inboxQ)) return false;
       return passesInboxFilter(c);
@@ -1433,6 +1434,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   ['unread', 'Unread'],
                   ['favourites', 'Favourites'],
                   ['groups', 'Groups'],
+                  ['dms', 'DM'],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -1451,7 +1453,8 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
               <ListSkeleton rows={7} />
             ) : (
               <>
-                {inboxFilter !== 'groups' || filteredGroupChannels.length > 0 ? (
+                {inboxFilter !== 'dms' &&
+                (inboxFilter !== 'groups' || filteredGroupChannels.length > 0) ? (
                 <h2 className="chat-inbox-section">Group chats</h2>
                 ) : null}
                 <div className="list">
@@ -1561,7 +1564,9 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                         ? 'No unread chats.'
                         : inboxFilter === 'favourites'
                           ? 'No favourite chats. Use the heart on a chat to add it to Favourites.'
-                          : 'No chats.'}
+                          : inboxFilter === 'dms'
+                            ? 'No direct messages.'
+                            : 'No chats.'}
                     </p>
                   ) : null}
                   {inboxFilter === 'all' &&

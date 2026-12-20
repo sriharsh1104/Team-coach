@@ -32,7 +32,9 @@ export function VoicePage({ room, peer }: Props) {
   const musicInputRef = useRef<HTMLInputElement>(null);
 
   const title =
-    room === 'guild'
+    room === 'organization'
+      ? 'Organization Voice'
+      : room === 'guild'
       ? 'Guild Voice'
       : room === 'direct'
         ? peer?.name
@@ -40,7 +42,7 @@ export function VoicePage({ room, peer }: Props) {
           : '1-on-1 Voice'
         : 'Team Voice';
   const canUse =
-    room === 'guild'
+    room === 'guild' || room === 'organization'
       ? Boolean(guild || org)
       : room === 'direct'
         ? Boolean(peer?.id && user?.canDirectVoice)
@@ -832,4 +834,8 @@ export function TeamVoicePage() {
 
 export function GuildVoicePage() {
   return <VoicePage room="guild" />;
+}
+
+export function OrganizationVoicePage() {
+  return <VoicePage room="organization" />;
 }

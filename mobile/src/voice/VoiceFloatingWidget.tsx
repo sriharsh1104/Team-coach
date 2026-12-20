@@ -202,7 +202,9 @@ export function VoiceFloatingWidget() {
       });
       return;
     }
-    navigateToVoice(isGuild ? 'guild' : 'team');
+    navigateToVoice(
+      room === 'organization' ? 'organization' : isGuild ? 'guild' : 'team',
+    );
   };
 
   const handleMute = () => {

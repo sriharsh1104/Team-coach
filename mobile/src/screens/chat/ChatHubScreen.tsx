@@ -175,7 +175,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [inboxFilter, setInboxFilter] = useState<
-    'all' | 'unread' | 'favourites' | 'groups'
+    'all' | 'unread' | 'favourites' | 'groups' | 'dms'
   >('all');
   const [favoriteKeys, setFavoriteKeys] = useState<Set<string>>(
     () => new Set(),
@@ -952,12 +952,15 @@ export function ChatHubScreen({ onLoadError }: Props) {
         rows.push({ key: `m:${hit.id}`, kind: 'message', hit });
       }
     }
-    const matchingGroups = groupChannels.filter((ch) => {
-      if (peopleQuery && !ch.title.toLowerCase().includes(peopleQuery)) {
-        return false;
-      }
-      return passesInboxFilter(ch);
-    });
+    const matchingGroups =
+      inboxFilter === 'dms'
+        ? []
+        : groupChannels.filter((ch) => {
+            if (peopleQuery && !ch.title.toLowerCase().includes(peopleQuery)) {
+              return false;
+            }
+            return passesInboxFilter(ch);
+          });
     if (matchingGroups.length > 0) {
       rows.push({ key: 'sec-group', kind: 'section', label: 'Group Chats' });
       for (const ch of matchingGroups) {
@@ -1168,15 +1171,20 @@ export function ChatHubScreen({ onLoadError }: Props) {
                   onPress={() => (navigation as any)?.navigate('Voice')}
                 />
               ) : null}
-              {/* Organization Chat is open to every org member, including
-                  guild-only seats. Team voice only accepts the roster and
-                  rejects those members with "You are not part of an org yet",
-                  so this room uses guild voice, which accepts both seats. */}
-              {isGuildChannelKey(active.channelKey) ||
-              active.channelKey === ORGANIZATION_CHANNEL ? (
+              {isGuildChannelKey(active.channelKey) ? (
                 <VoiceJoinHeaderButton
                   room="guild"
                   onPress={() => (navigation as any)?.navigate('GuildVoice')}
+                />
+              ) : null}
+              {/* Organization Chat and its voice include members of every
+                  game guild in the org, through a roster or guild seat. */}
+              {active.channelKey === ORGANIZATION_CHANNEL ? (
+                <VoiceJoinHeaderButton
+                  room="organization"
+                  onPress={() =>
+                    (navigation as any)?.navigate('OrganizationVoice')
+                  }
                 />
               ) : null}
               {active.type === 'DM' &&
@@ -1324,6 +1332,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
       </View>
       <ScrollView
         horizontal
+        style={styles.filterScroller}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
         accessibilityRole="tablist"
@@ -1334,6 +1343,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
             ['unread', 'Unread'],
             ['favourites', 'Favourites'],
             ['groups', 'Groups'],
+            ['dms', 'DM'],
           ] as const
         ).map(([id, label]) => {
           const selected = inboxFilter === id;
@@ -1370,6 +1380,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
         onPressUser={startDirectFromContact}
       />
       <FlatList
+        style={styles.flex}
         data={inboxRows}
         keyExtractor={(item) => item.key}
         contentContainerStyle={{ paddingBottom: 24 }}
@@ -1475,7 +1486,9 @@ export function ChatHubScreen({ onLoadError }: Props) {
                       ? 'No favourite chats. Long-press a chat to add it to Favourites.'
                       : inboxFilter === 'groups'
                         ? 'No group chats.'
-                        : 'No chats.'
+                        : inboxFilter === 'dms'
+                          ? 'No direct messages.'
+                          : 'No chats.'
                   : peopleQuery
                     ? 'No matches.'
                     : teammates.length === 0
@@ -1783,6 +1796,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   newChatBtnText: { fontSize: 13, fontWeight: '700' },
+  filterScroller: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   filterRow: {
     paddingHorizontal: 16,
     paddingTop: 10,

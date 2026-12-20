@@ -28,6 +28,7 @@ import {
   StatusPage,
   GuildSpacePage,
   GuildVoicePage,
+  OrganizationVoicePage,
   HelpSupportPage,
   InviteJoinPage,
   JoinOrgPage,
@@ -213,6 +214,14 @@ function PlayerApp() {
           element={
             <RequireProfileComplete>
               <GuildVoicePage />
+            </RequireProfileComplete>
+          }
+        />
+        <Route
+          path="/organization/voice-channel"
+          element={
+            <RequireProfileComplete>
+              <OrganizationVoicePage />
             </RequireProfileComplete>
           }
         />

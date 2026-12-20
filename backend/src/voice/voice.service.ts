@@ -117,6 +117,26 @@ export class VoiceService {
     if (room === 'direct') {
       return resolveDirectRoomAccess(this.prisma, userId, peerId);
     }
+    if (room === 'organization') {
+      // Organization voice is shared by every game under the org. A member
+      // may belong to the Free Fire guild or the BGMI guild, through either
+      // a roster seat or a guild-only seat.
+      const [roster, guild] = await Promise.all([
+        this.prisma.membership.findFirst({ where: { userId } }),
+        this.prisma.guildMembership.findFirst({ where: { userId } }),
+      ]);
+      const orgId = roster?.orgId ?? guild?.orgId;
+      if (!orgId) {
+        throw new ForbiddenException('You are not part of an org yet');
+      }
+      return {
+        kind: 'organization' as const,
+        orgId,
+        roomName: `organization:${orgId}`,
+        canModerate: await this.membershipService.hasEditAccess(userId, orgId),
+        isOwner: !!roster && roster.orgId === orgId && roster.isOwner,
+      };
+    }
     if (room === 'guild') {
       let access: { orgId: string; canModerate: boolean; isOwner: boolean };
       try {
@@ -196,7 +216,9 @@ export class VoiceService {
 
   /** Seats per room kind. */
   private maxFor(room: VoiceRoomName): number {
-    if (room === 'guild') return GUILD_VOICE_MAX_PARTICIPANTS;
+    if (room === 'guild' || room === 'organization') {
+      return GUILD_VOICE_MAX_PARTICIPANTS;
+    }
     if (room === 'direct') return DIRECT_VOICE_MAX_PARTICIPANTS;
     return TEAM_VOICE_MAX_PARTICIPANTS;
   }

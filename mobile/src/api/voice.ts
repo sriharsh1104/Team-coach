@@ -2,7 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import { apiClient, apiBaseUrl } from './client';
 import { VoiceConfig, VoiceOccupancy } from './types';
 
-export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
+export type VoiceRoomKind = 'team' | 'guild' | 'organization' | 'direct' | 'game';
 
 /**
  * `room` picks the team room (default), the guild-wide room, or a 1-on-1
@@ -33,7 +33,7 @@ export function getVoiceConfig(room: VoiceRoomKind = 'team', peerId?: string) {
   const params =
     room === 'direct'
       ? { room, peer: peerId }
-      : room === 'guild'
+      : room === 'guild' || room === 'organization'
         ? { room }
         : undefined;
   return apiClient
@@ -73,7 +73,7 @@ export function getVoiceOccupancy(
   const params =
     room === 'direct'
       ? { room, peer: peerId }
-      : room === 'guild'
+      : room === 'guild' || room === 'organization'
         ? { room }
         : undefined;
   return apiClient
@@ -158,7 +158,7 @@ export function connectVoiceSocket(
       ? { token, room, peerId, platform }
       : room === 'game'
         ? { token, room, gameRoomId, platform }
-        : room === 'guild'
+        : room === 'guild' || room === 'organization'
           ? { token, room, platform }
           : { token, platform };
   return io(`${apiBaseUrl}/voice`, {

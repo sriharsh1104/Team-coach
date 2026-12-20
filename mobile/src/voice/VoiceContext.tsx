@@ -149,7 +149,15 @@ const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
     useSelfHostedVoiceChannel: typeof import('./useSelfHostedVoiceChannel').useSelfHostedVoiceChannel;
   };
   const kind =
-    room === 'direct' ? 'direct' : room === 'guild' ? 'guild' : room === 'game' ? 'game' : 'team';
+    room === 'direct'
+      ? 'direct'
+      : room === 'guild'
+        ? 'guild'
+        : room === 'organization'
+          ? 'organization'
+          : room === 'game'
+            ? 'game'
+            : 'team';
   const controller = useSelfHostedVoiceChannel(token, kind, peerId, gameRoomId);
 
   useEffect(() => {

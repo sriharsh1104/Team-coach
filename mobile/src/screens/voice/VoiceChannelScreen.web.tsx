@@ -38,7 +38,13 @@ export function VoiceScreenRoot({
   const shared = useSharedStyles();
   const { colors } = useTheme();
   const title =
-    room === 'guild' ? 'Guild Voice' : room === 'direct' ? 'Direct Voice' : 'Team Voice';
+    room === 'guild'
+      ? 'Guild Voice'
+      : room === 'organization'
+        ? 'Organization Voice'
+        : room === 'direct'
+          ? 'Direct Voice'
+          : 'Team Voice';
   return (
     <View style={shared.container}>
       <Text style={shared.title}>{title}</Text>
@@ -66,4 +72,8 @@ export function VoiceChannelScreen() {
 
 export function GuildVoiceScreen() {
   return <VoiceScreenRoot room="guild" />;
+}
+
+export function OrganizationVoiceScreen() {
+  return <VoiceScreenRoot room="organization" />;
 }

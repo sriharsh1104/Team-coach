@@ -396,6 +396,12 @@ function StatusComposer({
 
   const onPick = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.files?.[0] ?? null;
+    if (next?.type.startsWith('video/') && next.size >= 5 * 1024 * 1024) {
+      setError('Status videos must be under 5 MB');
+      event.target.value = '';
+      return;
+    }
+    setError(null);
     setFile(next);
     setGifUrl(null);
     if (next) setPicking(false);
@@ -508,7 +514,11 @@ function StatusComposer({
               hidden
               onChange={onPick}
             />
-            <p className="muted">Pick a photo or video from your gallery.</p>
+            <p className="muted">
+              Pick a photo, or a video under 5 MB. You can post up to 10 statuses
+              in a day, one after another. Deleted statuses still count toward
+              the 10.
+            </p>
           </div>
         ) : !file && !gifUrl ? (
           <textarea

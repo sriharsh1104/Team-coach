@@ -3,7 +3,7 @@ import { apiClient, apiBaseUrl } from './client';
 import { isDesktopApp } from '../lib/platform';
 import type { VoiceClientPlatform } from '../voice/types';
 
-export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
+export type VoiceRoomKind = 'team' | 'guild' | 'organization' | 'direct' | 'game';
 
 export type VoiceConfig = {
   mode: 'self' | 'hosted';
@@ -55,7 +55,7 @@ export function getVoiceConfig(room: VoiceRoomKind = 'team', peerId?: string) {
   const params =
     room === 'direct'
       ? { room, peer: peerId }
-      : room === 'guild'
+      : room === 'guild' || room === 'organization'
         ? { room }
         : undefined;
   return apiClient
@@ -67,7 +67,7 @@ export function getVoiceOccupancy(room: VoiceRoomKind = 'team', peerId?: string)
   const params =
     room === 'direct'
       ? { room, peer: peerId }
-      : room === 'guild'
+      : room === 'guild' || room === 'organization'
         ? { room }
         : undefined;
   return apiClient
@@ -128,7 +128,7 @@ export function connectVoiceSocket(
       ? { token, room, peerId, platform }
       : room === 'game'
         ? { token, room, gameRoomId, platform }
-        : room === 'guild'
+        : room === 'guild' || room === 'organization'
           ? { token, room, platform }
           : { token, platform };
   return io(`${apiBaseUrl}/voice`, {

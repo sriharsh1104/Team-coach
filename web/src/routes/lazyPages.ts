@@ -74,6 +74,7 @@ export const SocialHandlesPage = lazyNamed(loaders.social, 'SocialHandlesPage');
 export const GuildSpacePage = lazyNamed(loaders.guildSpace, 'GuildSpacePage');
 export const TeamVoicePage = lazyNamed(loaders.voice, 'TeamVoicePage');
 export const GuildVoicePage = lazyNamed(loaders.voice, 'GuildVoicePage');
+export const OrganizationVoicePage = lazyNamed(loaders.voice, 'OrganizationVoicePage');
 export const DirectVoicePage = lazyNamed(loaders.directVoice, 'DirectVoicePage');
 export const GamesHubPage = lazyNamed(loaders.gamesHub, 'GamesHubPage');
 export const GameRoomPage = lazyNamed(loaders.gameRoom, 'GameRoomPage');

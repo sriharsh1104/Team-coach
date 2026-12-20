@@ -36,8 +36,11 @@ import {
 const TTL_MS = 24 * 60 * 60 * 1000;
 const ARCHIVE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TEXT = 700;
-const MAX_LIVE_ITEMS = 30;
-const MAX_VIDEO_BYTES = 32 * 1024 * 1024;
+/** Posts allowed per user in a rolling 24 hours, including statuses they deleted. */
+const MAX_DAILY_ITEMS = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Status videos must be smaller than 5 MB. */
+const MAX_VIDEO_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_REACTIONS = new Set([
   '❤️',
@@ -308,15 +311,18 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const liveCount = await this.prisma.userStatus.count({
+    // Deleted statuses still count, so deleting one does not free a slot
+    // for another post during the same day.
+    const postedToday = await this.prisma.userStatus.count({
       where: {
         userId,
-        deletedAt: null,
-        expiresAt: { gt: new Date() },
+        createdAt: { gte: new Date(Date.now() - DAY_MS) },
       },
     });
-    if (liveCount >= MAX_LIVE_ITEMS) {
-      throw new BadRequestException('You already have 30 live status updates');
+    if (postedToday >= MAX_DAILY_ITEMS) {
+      throw new BadRequestException(
+        'You can post up to 10 statuses in a day. Deleted statuses still count toward this limit.',
+      );
     }
 
     let source: { id: string; allowReshare: boolean; userId: string } | null =
@@ -877,8 +883,8 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (mime.startsWith('video/')) {
-      if ((file.size ?? file.buffer?.length ?? 0) > MAX_VIDEO_BYTES) {
-        throw new BadRequestException('Status videos must be 32 MB or smaller');
+      if ((file.size ?? file.buffer?.length ?? 0) >= MAX_VIDEO_BYTES) {
+        throw new BadRequestException('Status videos must be under 5 MB');
       }
       return;
     }

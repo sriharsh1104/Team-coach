@@ -49,17 +49,24 @@ export function ChatScreenWithMedia({ channelKey, title }: Props) {
   );
   const { colors: theme } = useTheme();
   // team:* / org → Team Voice; guild:* / guild → Guild Voice.
-  // Organization Chat includes guild-only members, and team voice rejects
-  // anyone without a roster seat ("You are not part of an org yet").
-  // Guild voice accepts roster and guild-only seats, so Organization Chat uses it.
+  // Organization Chat → Organization Voice, shared by members of every
+  // game guild in the org (Free Fire, BGMI, …).
   const voiceRoom =
-    isGuildChannelKey(channelKey) || channelKey === ORGANIZATION_CHANNEL
-      ? 'guild'
-      : isTeamChannelKey(channelKey)
-        ? 'team'
-        : null;
+    channelKey === ORGANIZATION_CHANNEL
+      ? 'organization'
+      : isGuildChannelKey(channelKey)
+        ? 'guild'
+        : isTeamChannelKey(channelKey)
+          ? 'team'
+          : null;
   const voiceRoute =
-    voiceRoom === 'guild' ? 'GuildVoice' : voiceRoom === 'team' ? 'Voice' : null;
+    voiceRoom === 'organization'
+      ? 'OrganizationVoice'
+      : voiceRoom === 'guild'
+        ? 'GuildVoice'
+        : voiceRoom === 'team'
+          ? 'Voice'
+          : null;
   const isGroup = isGroupChannelKey(channelKey);
 
   const onReplyPrivately = useCallback(

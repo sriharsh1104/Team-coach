@@ -23,6 +23,11 @@ function voiceLabel(
       ? `1-on-1 voice call, ${count} already in`
       : '1-on-1 voice call';
   }
+  if (room === 'organization') {
+    return count > 0
+      ? `Join organization voice, ${count} already in`
+      : 'Join organization voice';
+  }
   if (room === 'guild') {
     return count > 0
       ? `Join guild voice, ${count} already in`

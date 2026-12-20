@@ -116,7 +116,7 @@ type VolumeTrack = { _setVolume?: (volume: number) => void };
  */
 export function useSelfHostedVoiceChannel(
   authToken: string,
-  room: 'team' | 'guild' | 'direct' | 'game' = 'team',
+  room: 'team' | 'guild' | 'organization' | 'direct' | 'game' = 'team',
   peerId?: string | null,
   gameRoomId?: string | null,
 ): VoiceChannelController {
@@ -1446,7 +1446,9 @@ export function useSelfHostedVoiceChannel(
     const title =
       room === 'guild'
         ? 'Guild Voice'
-        : room === 'game'
+        : room === 'organization'
+          ? 'Organization Voice'
+          : room === 'game'
           ? 'Game Voice'
           : room === 'direct'
             ? 'Call'

@@ -475,6 +475,15 @@ export function RootNavigator() {
               }))}
             />
             <MainStack.Screen
+              name="OrganizationVoice"
+              getComponent={() =>
+                require('../screens/voice/VoiceChannelScreen').OrganizationVoiceScreen
+              }
+              options={sectionOptions(guildDrawer.openWith, () => ({
+                title: 'Organization Voice',
+              }))}
+            />
+            <MainStack.Screen
               name="ContentCreators"
               getComponent={() =>
                 require('../screens/ContentCreatorsScreen').ContentCreatorsScreen
@@ -855,6 +864,15 @@ export function RootNavigator() {
               }
               options={sectionOptions(orgDrawer.openWith, () => ({
                 title: 'Guild Voice',
+              }))}
+            />
+            <MainStack.Screen
+              name="OrganizationVoice"
+              getComponent={() =>
+                require('../screens/voice/VoiceChannelScreen').OrganizationVoiceScreen
+              }
+              options={sectionOptions(orgDrawer.openWith, () => ({
+                title: 'Organization Voice',
               }))}
             />
             <MainStack.Screen

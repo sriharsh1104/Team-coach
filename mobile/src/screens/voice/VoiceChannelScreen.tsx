@@ -1231,7 +1231,15 @@ function VoiceChannelBody({
     return (
       <FullscreenVideoCall
         voice={voice}
-        title={isDirect ? peer?.name ?? 'Call' : isGuild ? 'Guild Voice' : 'Team Voice'}
+        title={
+          isDirect
+            ? peer?.name ?? 'Call'
+            : voice.room === 'organization'
+              ? 'Organization Voice'
+              : isGuild
+                ? 'Guild Voice'
+                : 'Team Voice'
+        }
       />
     );
   }
@@ -2033,7 +2041,13 @@ function RoomSwitchGate({
   const shared = useSharedStyles();
   const { colors } = useTheme();
   const labelFor = (r: VoiceRoomKind) =>
-    r === 'guild' ? 'Guild Voice' : r === 'direct' ? '1-on-1 Voice' : 'Team Voice';
+    r === 'guild'
+      ? 'Guild Voice'
+      : r === 'organization'
+        ? 'Organization Voice'
+        : r === 'direct'
+          ? '1-on-1 Voice'
+          : 'Team Voice';
   const currentLabel = labelFor(currentRoom);
   const targetLabel = labelFor(targetRoom);
   return (
@@ -2164,6 +2178,11 @@ export function VoiceChannelScreen() {
 /** Guild-wide voice: up to 50 people, host mute-all / per-person mute. */
 export function GuildVoiceScreen() {
   return <VoiceScreenRoot room="guild" />;
+}
+
+/** Organization voice: every member of the org, across every game guild. */
+export function OrganizationVoiceScreen() {
+  return <VoiceScreenRoot room="organization" />;
 }
 
 const styles = StyleSheet.create({

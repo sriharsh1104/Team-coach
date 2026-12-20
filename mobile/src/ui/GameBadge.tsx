@@ -11,6 +11,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 const V_BADGE = require('../../assets/badges/v-badge.png');
 const PRO_BADGE = require('../../assets/badges/pro-badge.png');
+const EDITOR_BADGE = require('../../assets/badges/editor-badge.png');
 
 /** Shared on-screen size — both image badges match. */
 const BADGE_SIZE = 22;
@@ -141,33 +142,15 @@ export function ManagerBadge({ size = BADGE_SIZE }: { size?: number }) {
   );
 }
 
-/** Pencil mark — org editor, assigned by the owner. */
+/** Editor mark — org editor, assigned by the owner. Same box size as the other image badges. */
 export function EditorBadge({ size = BADGE_SIZE }: { size?: number }) {
-  const icon = Math.max(10, Math.round(size * 0.7));
   return (
-    <View
-      style={[
-        styles.editorBadge,
-        {
-          width: size,
-          height: size,
-          borderRadius: Math.max(3, Math.round(size * 0.22)),
-        },
-      ]}
+    <Image
+      source={EDITOR_BADGE}
+      style={[styles.imgBadge, { width: size, height: size }]}
       accessibilityLabel="Editor"
       accessibilityRole="image"
-    >
-      <Svg width={icon} height={icon} viewBox="0 0 24 24" fill="none">
-        <Path d="M12 20h8" stroke="#5eead4" strokeWidth={2} strokeLinecap="round" />
-        <Path
-          d="M16.2 3.8a2 2 0 012.8 2.8L8 17.6 4 18.6l1-4z"
-          stroke="#5eead4"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </Svg>
-    </View>
+    />
   );
 }
 

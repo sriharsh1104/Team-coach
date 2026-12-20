@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { ResizeMode, Video } from 'expo-av';
+import * as FileSystem from 'expo-file-system';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { randomUUID } from 'expo-crypto';
 import {
@@ -153,6 +154,7 @@ export function StatusComposer({ privacy, onClose, onPosted }: Props) {
             : ImagePicker.MediaTypeOptions.All,
           quality: 0.85,
           allowsMultipleSelection: !videos,
+          selectionLimit: 10,
           videoMaxDuration: 30,
         });
     if (result.canceled || !result.assets?.length) return;
@@ -284,6 +286,18 @@ export function StatusComposer({ privacy, onClose, onPosted }: Props) {
     if (isText && !text.trim()) {
       emitToast('Add words or media');
       return;
+    }
+    for (const entry of items) {
+      if (!entry.file?.mimeType.startsWith('video/')) continue;
+      try {
+        const info = await FileSystem.getInfoAsync(entry.file.uri);
+        if (info.exists && 'size' in info && typeof info.size === 'number' && info.size >= 5 * 1024 * 1024) {
+          emitToast('Status videos must be under 5 MB');
+          return;
+        }
+      } catch {
+        // The server checks the uploaded size if the local size is unavailable.
+      }
     }
     setBusy(true);
     setFailed(false);
@@ -426,6 +440,10 @@ export function StatusComposer({ privacy, onClose, onPosted }: Props) {
                 )
               }
             />
+            <Text style={styles.mediaHint}>
+              Photos, or videos under 5 MB. Up to 10 statuses in a day, one
+              after another. Deleted statuses still count toward the 10.
+            </Text>
             <View style={styles.galleryFoot}>
               <SoftPressable style={styles.action} onPress={() => setGifOpen(true)}>
                 <Text style={styles.actionLabel}>GIF</Text>
@@ -799,6 +817,13 @@ function composerStyles(c: ThemeColors) {
       justifyContent: 'center',
     },
     galleryError: { color: c.textMuted, paddingHorizontal: 16, paddingBottom: 8 },
+    mediaHint: {
+      color: c.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      paddingHorizontal: 16,
+      paddingTop: 6,
+    },
     galleryRow: { gap: 2 },
     videoBadge: {
       position: 'absolute',

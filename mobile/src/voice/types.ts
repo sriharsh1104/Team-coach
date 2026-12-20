@@ -11,7 +11,7 @@ export type { MusicShareInfo };
  * 'game' is whoever's playing or watching one live Games room — always
  * self-hosted, regardless of how team/guild voice is configured.
  */
-export type VoiceRoomKind = 'team' | 'guild' | 'direct' | 'game';
+export type VoiceRoomKind = 'team' | 'guild' | 'organization' | 'direct' | 'game';
 
 export type ConnectionQualityLevel = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown';
 

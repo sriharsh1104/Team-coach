@@ -48,9 +48,19 @@ export function GameRoomPage() {
     let cancelled = false;
     (async () => {
       try {
-        const r = spectateOnOpen
-          ? await games.spectateRoom(roomId)
-          : await games.joinRoom(roomId);
+        let r: RoomView;
+        if (spectateOnOpen) {
+          r = await games.spectateRoom(roomId);
+        } else {
+          try {
+            r = await games.joinRoom(roomId);
+          } catch (err) {
+            // A live match cannot be joined as a player. Open it as a
+            // watcher so guild members can watch and use game voice.
+            if (!/already started/i.test((err as Error).message ?? '')) throw err;
+            r = await games.spectateRoom(roomId);
+          }
+        }
         if (!cancelled) setRoom(r);
       } catch (err) {
         if (!cancelled) setError((err as Error).message);

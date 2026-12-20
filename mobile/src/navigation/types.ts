@@ -88,6 +88,7 @@ export type MainStackParamList = {
   PlayerStats: { userId: string; name: string; mode: StatMode };
   Voice: undefined;
   GuildVoice: undefined;
+  OrganizationVoice: undefined;
   /** Who creates content for this org — owner-managed; everyone can view. */
   ContentCreators: undefined;
   /** Managers and editors — owner assigns; everyone can view. */

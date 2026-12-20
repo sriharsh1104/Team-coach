@@ -17,6 +17,11 @@ function voiceLabel(room: VoiceRoomKind, count: number): string {
       ? `1-on-1 voice call, ${count} already in`
       : '1-on-1 voice call';
   }
+  if (room === 'organization') {
+    return count > 0
+      ? `Join organization voice, ${count} already in`
+      : 'Join organization voice';
+  }
   if (room === 'guild') {
     return count > 0
       ? `Join guild voice, ${count} already in`
@@ -63,6 +68,10 @@ export function VoiceJoinHeaderButton({ room, peerId, peerName }: Props) {
 
   function go() {
     void voiceApi.logVoiceJoin(room, 'click');
+    if (room === 'organization') {
+      navigate('/organization/voice-channel');
+      return;
+    }
     if (room === 'guild') {
       navigate('/guild/voice');
       return;

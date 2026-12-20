@@ -42,7 +42,7 @@ export function notifyFocusedRouteChanged(): void {
 }
 
 export function navigateToVoice(
-  room: 'team' | 'guild' | 'direct',
+  room: 'team' | 'guild' | 'organization' | 'direct',
   peer?: { peerId: string; peerName?: string; peerAvatarUrl?: string | null },
 ) {
   if (!navigationRef.isReady()) return;
@@ -56,7 +56,13 @@ export function navigateToVoice(
       });
       return;
     }
-    navigationRef.navigate(room === 'guild' ? 'GuildVoice' : 'Voice');
+    navigationRef.navigate(
+      room === 'organization'
+        ? 'OrganizationVoice'
+        : room === 'guild'
+          ? 'GuildVoice'
+          : 'Voice',
+    );
   } catch {
     // Navigator not ready / route missing on this stack.
   }

@@ -526,7 +526,7 @@ export interface VoiceOccupant {
 }
 
 export interface VoiceOccupancy {
-  room: 'team' | 'guild' | 'direct';
+  room: 'team' | 'guild' | 'organization' | 'direct';
   max: number;
   count: number;
   participants: VoiceOccupant[];
@@ -537,7 +537,7 @@ export type VoiceConfig =
       mode: 'self';
       /** Team = 5, guild = 50, direct = 2. */
       max?: number;
-      room?: 'team' | 'guild' | 'direct';
+      room?: 'team' | 'guild' | 'organization' | 'direct';
     }
   | {
       mode: 'hosted';
@@ -545,7 +545,7 @@ export type VoiceConfig =
       token: string;
       rooms?: VoiceRoom[];
       /** Which room the token is for (guild / team / direct). */
-      room?: 'team' | 'guild' | 'direct';
+      room?: 'team' | 'guild' | 'organization' | 'direct';
       /** Server says this user is a host (owner / coach / guild leader). */
       canModerate?: boolean;
       /** Participant cap (team = 5, guild = 50, direct = 2). */
