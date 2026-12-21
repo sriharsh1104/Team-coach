@@ -205,7 +205,10 @@ const expoConfig: ExpoConfig = {
     './plugins/withPatchExpoModulesCore',
   ],
   extra: {
-    apiBaseUrl: process.env.API_BASE_URL ?? 'http://localhost:3000',
+    // Release APKs must reach the public API. Localhost is only a development fallback.
+    apiBaseUrl:
+      process.env.API_BASE_URL ??
+      (appEnv === 'production' ? 'https://api.sacredesports.com' : 'http://localhost:3000'),
     appEnv,
     googleWebClientId: process.env.GOOGLE_WEB_CLIENT_ID,
     googleAndroidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID,

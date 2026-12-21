@@ -27,6 +27,17 @@ jobs:
     defaults:
       run:
         working-directory: mobile
+    # Gradle regenerates assets/app.config while bundling the release APK.
+    # These values must be present for that step too. They were previously set
+    # only on prebuild, and mobile/.env.* files are not in the repository, so
+    # the published APK embedded apiBaseUrl "http://localhost:3000".
+    env:
+      APP_ENV: production
+      API_BASE_URL: https://api.sacredesports.com
+      GOOGLE_WEB_CLIENT_ID: 336205731590-146um1oq33n50t5179dp03855792nsgn.apps.googleusercontent.com
+      GOOGLE_ANDROID_CLIENT_ID: 336205731590-0o85tdoqaeormsr53alprugchlvggr3i.apps.googleusercontent.com
+      EAS_PROJECT_ID: 63a5440b-4571-420c-bf7b-93a651f57e27
+      EAS_OWNER: sacredesportss
     steps:
       - uses: actions/checkout@v4
 
