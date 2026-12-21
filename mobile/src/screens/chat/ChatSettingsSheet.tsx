@@ -21,6 +21,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { emitToast } from '../../ui/toastBus';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { AppIcon, AppIconName } from '../../ui/AppIcon';
+import { opaqueDialogColor } from '../../ui/dialogSurface';
 
 const DISAPPEAR_OPTIONS: Array<{ label: string; sec: number | null }> = [
   { label: 'Off', sec: null },
@@ -84,7 +85,7 @@ export function ChatSettingsSheet({
   onOpenMedia,
   onMetaChanged,
 }: Props) {
-  const { colors } = useTheme();
+  const { colors, themeId } = useTheme();
   const styles = useThemedStyles(chatSettingsStyles);
   const [meta, setMeta] = useState<ChatChannelMeta | null>(null);
   const [description, setDescription] = useState('');
@@ -221,7 +222,10 @@ export function ChatSettingsSheet({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={staticStyles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={() => undefined}>
+        <Pressable
+          style={[styles.sheet, { backgroundColor: opaqueDialogColor(themeId) }]}
+          onPress={() => undefined}
+        >
           <Text style={styles.title}>Chat options</Text>
           {busy ? (
             <ActivityIndicator color={colors.chrome} style={{ marginVertical: 8 }} />
@@ -364,7 +368,7 @@ export function ChatSettingsSheet({
 const staticStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'flex-end',
   },
   scroll: { maxHeight: 420 },

@@ -14,6 +14,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { emitToast } from '../../ui/toastBus';
+import { showAppError } from '../../ui/errorBus';
 import { SkeletonList } from '../../ui/Skeleton';
 
 type Target = { channelKey: string; title: string; subtitle?: string };
@@ -53,7 +54,7 @@ export function ForwardSheet({ visible, excludeChannelKey, onClose, onForward }:
         }
         setTargets([...byKey.values()]);
       })
-      .catch(() => emitToast('Could not load chats'))
+      .catch((err) => showAppError(err, 'Could not load chats'))
       .finally(() => setLoading(false));
   }, [visible, excludeChannelKey]);
 

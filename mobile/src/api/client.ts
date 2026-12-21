@@ -13,7 +13,7 @@ import {
   emitMaintenance,
   isMaintenanceActive,
 } from '../ui/maintenanceBus';
-import { emitToast } from '../ui/toastBus';
+import { showAppError } from '../ui/errorBus';
 import { emitSessionExpired } from '../auth/sessionExpiredBus';
 import {
   getOrCreateInstallationId,
@@ -268,7 +268,7 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
     if (!shouldSkipErrorToast(error) && !shouldSkipGatewaySpam(error)) {
-      emitToast(apiErrorMessage(error));
+      showAppError(error);
       // A failed action should feel different from a successful one even if
       // the user's eyes are on the keyboard rather than the toast.
       haptic('error');

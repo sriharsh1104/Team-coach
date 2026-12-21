@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -42,6 +41,7 @@ import {
 import { DEFERRED_CHAT_FEATURES } from '../chat/statusStories';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
+import { opaqueDialogColor } from '../ui/dialogSurface';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Settings'>;
 
@@ -97,12 +97,16 @@ function appVersion(): string {
  */
 export function SettingsScreen({ navigation }: Props) {
   const { user, logout } = useAuth();
-  const { colors, preference, setTheme } = useTheme();
+  const { colors, preference, setTheme, themeId } = useTheme();
   const { dateFormat, timeFormat, setDateFormat, setTimeFormat } =
     useDateTimeFormat();
   const styles = useThemedStyles(makeStyles);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [dateTimePickerOpen, setDateTimePickerOpen] = useState(false);
+  const [infoDialog, setInfoDialog] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
 
   const themeLabel =
     THEME_PREFERENCE_OPTIONS.find((o) => o.id === preference)?.label ??
@@ -268,7 +272,10 @@ export function SettingsScreen({ navigation }: Props) {
               label={feat.title}
               subtitle={feat.blurb}
               onPress={() =>
-                Alert.alert(feat.title, `${feat.blurb}\n\nNot shipping yet.`)
+                setInfoDialog({
+                  title: feat.title,
+                  message: `${feat.blurb}\n\nNot shipping yet.`,
+                })
               }
               last={idx === DEFERRED_CHAT_FEATURES.length - 1}
             />
@@ -302,6 +309,48 @@ export function SettingsScreen({ navigation }: Props) {
           <Text style={styles.logoutText}>Log Out</Text>
         </SoftPressable>
       </ScrollView>
+
+      <Modal
+        visible={infoDialog !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInfoDialog(null)}
+        statusBarTranslucent
+      >
+        <View style={styles.infoBackdrop}>
+          <View
+            style={[
+              styles.infoCard,
+              {
+                backgroundColor: opaqueDialogColor(themeId),
+                borderColor: colors.glassBorder,
+              },
+            ]}
+            accessibilityViewIsModal
+          >
+            <Text style={[styles.infoTitle, { color: colors.text }]}>
+              {infoDialog?.title}
+            </Text>
+            <Text style={[styles.infoMessage, { color: colors.textMuted }]}>
+              {infoDialog?.message}
+            </Text>
+            <Pressable
+              style={({ pressed }) => [
+                styles.infoButton,
+                { backgroundColor: colors.chrome },
+                pressed && { opacity: 0.75 },
+              ]}
+              onPress={() => setInfoDialog(null)}
+              accessibilityRole="button"
+              accessibilityLabel="OK"
+            >
+              <Text style={[styles.infoButtonText, { color: colors.chromeInk }]}>
+                OK
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={themePickerOpen}
@@ -538,6 +587,43 @@ function makeStyles(c: ThemeColors) {
     logoutText: {
       color: c.danger,
       fontSize: 16,
+      fontWeight: '700' as const,
+    },
+    infoBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.72)',
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
+      padding: 28,
+    },
+    infoCard: {
+      width: '100%' as const,
+      maxWidth: 340,
+      borderRadius: 20,
+      borderWidth: 1,
+      padding: 24,
+      gap: 12,
+    },
+    infoTitle: {
+      fontSize: 20,
+      fontWeight: '800' as const,
+    },
+    infoMessage: {
+      fontSize: 14,
+      lineHeight: 21,
+      fontWeight: '500' as const,
+    },
+    infoButton: {
+      marginTop: 8,
+      alignSelf: 'flex-end' as const,
+      minWidth: 88,
+      paddingVertical: 11,
+      paddingHorizontal: 20,
+      borderRadius: 12,
+      alignItems: 'center' as const,
+    },
+    infoButtonText: {
+      fontSize: 15,
       fontWeight: '700' as const,
     },
     modalRoot: {

@@ -37,12 +37,12 @@ describe('AppUpdatePrompt', () => {
     jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
     renderPrompt();
 
-    await screen.findByText('Update available');
+    await screen.findByText('Update Available');
     expect(screen.getByText(/Version 1\.0\.3 is ready/)).toBeTruthy();
     expect(screen.getByText('Guild voice added')).toBeTruthy();
 
     fireEvent.press(screen.getByLabelText('Later'));
-    await waitFor(() => expect(screen.queryByText('Update available')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Update Available')).toBeNull());
   });
 
   it('Update now downloads the APK from the server link', async () => {
@@ -67,7 +67,7 @@ describe('AppUpdatePrompt', () => {
     renderPrompt();
 
     await waitFor(() => expect(check).toHaveBeenCalled());
-    expect(screen.queryByText('Update available')).toBeNull();
+    expect(screen.queryByText('Update Available')).toBeNull();
   });
 });
 

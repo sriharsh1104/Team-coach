@@ -13,6 +13,7 @@ import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
 import { AppShellHeader } from '../ui/AppShellHeader';
 import { HeaderCopyChip, updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
 import { emitToast } from '../ui/toastBus';
+import { showAppError } from '../ui/errorBus';
 import { goToSection } from '../navigation/goToSection';
 import {
   announcementsItem,
@@ -296,7 +297,7 @@ export function OrgHomeScreen({ navigation }: Props) {
       <View style={styles.chat}>
         <HomeSwipeTabs
           voiceKind="team"
-          onChatLoadError={() => emitToast('Could not load chats')}
+          onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
         />
       </View>
 

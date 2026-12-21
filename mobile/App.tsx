@@ -11,6 +11,7 @@ import { AppErrorBoundary } from './src/ui/AppErrorBoundary';
 import { LoaderProvider } from './src/ui/SesLoader';
 import { ToastProvider } from './src/ui/Toast';
 import { ConfirmModalHost } from './src/ui/ConfirmModal';
+import { AppErrorHost } from './src/ui/AppError';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { DateTimeFormatProvider } from './src/datetime/DateTimeFormatContext';
 import { RecordingProvider } from './src/recording/RecordingContext';
@@ -77,6 +78,7 @@ function AppShell() {
       <View style={styles.foreground}>
         <ToastProvider>
           <ConfirmModalHost />
+          <AppErrorHost />
           <AppUpdatePrompt />
           <MaintenanceLock />
           <LoaderProvider>

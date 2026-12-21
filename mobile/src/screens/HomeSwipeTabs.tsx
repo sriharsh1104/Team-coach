@@ -24,7 +24,7 @@ const Tab = createMaterialTopTabNavigator<HomeTabParamList>();
 type Props = {
   /** Which Voice screen this org/guild context swipes to. */
   voiceKind: 'team' | 'guild';
-  onChatLoadError: () => void;
+  onChatLoadError: (error: unknown) => void;
 };
 
 /**

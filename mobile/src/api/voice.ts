@@ -37,7 +37,11 @@ export function getVoiceConfig(room: VoiceRoomKind = 'team', peerId?: string) {
         ? { room }
         : undefined;
   return apiClient
-    .get<VoiceConfig>('/voice/config', params ? { params } : undefined)
+    .get<VoiceConfig>('/voice/config', {
+      ...(params ? { params } : {}),
+      // The voice screen renders this failure with the shared error card.
+      skipErrorToast: true,
+    } as Record<string, unknown>)
     .then((res) => res.data);
 }
 

@@ -10,6 +10,7 @@ import { useRoute, type RouteProp } from '@react-navigation/native';
 import * as voiceApi from '../../api/voice';
 import type { DirectVoicePeer } from '../../api/voice';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
+import { AppErrorCard, AppErrorState } from '../../ui/AppError';
 import { useAuth } from '../../auth/AuthContext';
 import { Screen } from '../../brand/Screen';
 import { AppIcon } from '../../ui/AppIcon';
@@ -117,11 +118,10 @@ export function DirectVoiceScreen() {
   if (!enabled) {
     return (
       <Screen>
-        <View style={shared.container}>
-          <Text style={shared.error}>
-            1-on-1 voice is not enabled for this account.
-          </Text>
-        </View>
+        <AppErrorState
+          title="Voice Unavailable"
+          message="1-on-1 voice is not enabled for this account."
+        />
       </Screen>
     );
   }
@@ -153,7 +153,9 @@ export function DirectVoiceScreen() {
               Private voice between you and one other person in your guild.
               Only people an admin has enabled appear here.
             </Text>
-            {error ? <Text style={shared.error}>{error}</Text> : null}
+            {error ? (
+              <AppErrorCard title="Could Not Load Contacts" message={error} />
+            ) : null}
           </View>
         }
         ListEmptyComponent={

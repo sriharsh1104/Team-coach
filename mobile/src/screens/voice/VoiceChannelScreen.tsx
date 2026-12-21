@@ -39,6 +39,8 @@ import { haptic } from '../../ui/haptics';
 import { ButtonLabel } from '../../ui/ButtonLabel';
 import { SkeletonList } from '../../ui/Skeleton';
 import { emitToast } from '../../ui/toastBus';
+import { AppErrorState } from '../../ui/AppError';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { consumePendingAutoJoin } from '../../notifications/openVoiceChannel';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { AudioOutputPicker } from './AudioOutputPicker';
@@ -741,16 +743,15 @@ function VoiceErrorFallback({
   error: string;
   onRetry: () => void;
 }) {
-  const shared = useSharedStyles();
   return (
     <Screen>
-      <View style={shared.container}>
-        <Text style={shared.error}>{error}</Text>
-        <Pressable style={styles.joinButton} onPress={onRetry}>
-          <ButtonLabel icon="refresh" color="#fff">
-            Try Again
-          </ButtonLabel>
-        </Pressable>
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <AppErrorState
+          title="Voice Unavailable"
+          message={error}
+          actionLabel="Try Again"
+          onAction={onRetry}
+        />
       </View>
     </Screen>
   );
@@ -2119,10 +2120,7 @@ function VoiceChannelScreenInner({
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(
-          err?.response?.data?.message?.toString() ??
-            'Could not load voice config',
-        );
+        setError(apiErrorMessage(err, 'Could not load voice config'));
       });
     return () => {
       cancelled = true;
@@ -2132,9 +2130,10 @@ function VoiceChannelScreenInner({
   if (nativeError || error) {
     return (
       <Screen>
-        <View style={shared.container}>
-          <Text style={shared.error}>{nativeError || error}</Text>
-        </View>
+        <AppErrorState
+          title="Voice Unavailable"
+          message={nativeError || error}
+        />
       </Screen>
     );
   }

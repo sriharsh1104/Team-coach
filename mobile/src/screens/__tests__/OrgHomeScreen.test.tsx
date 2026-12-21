@@ -10,6 +10,9 @@ jest.mock('../../auth/AuthContext');
 jest.mock('../../ui/toastBus', () => ({
   emitToast: jest.fn(),
 }));
+jest.mock('../../ui/errorBus', () => ({
+  showAppError: jest.fn(),
+}));
 jest.mock('../chat/ChatHubScreen', () => {
   const ReactLib = require('react');
   const { Text, Pressable } = require('react-native');
@@ -250,8 +253,8 @@ describe('OrgHomeScreen', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Settings');
   });
 
-  it('shows a toast when the embedded chat hub fails to load', async () => {
-    const { emitToast } = require('../../ui/toastBus');
+  it('shows the shared error dialog when the embedded chat hub fails to load', async () => {
+    const { showAppError } = require('../../ui/errorBus');
     render(
       <NavigationContainer>
         <OrgHomeScreen navigation={navigation} route={{} as any} />
@@ -263,6 +266,6 @@ describe('OrgHomeScreen', () => {
       fireEvent.press(screen.getByText('Simulate Chat Load Error'));
     });
 
-    expect(emitToast).toHaveBeenCalledWith('Could not load chats');
+    expect(showAppError).toHaveBeenCalledWith(expect.any(Error), 'Could not load chats');
   });
 });

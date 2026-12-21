@@ -1,3 +1,5 @@
+import { isErrorToastMessage, showAppError } from './errorBus';
+
 type ToastListener = (message: string, durationMs?: number) => void;
 
 let listener: ToastListener | null = null;
@@ -10,5 +12,10 @@ export function setToastListener(next: ToastListener | null) {
 export function emitToast(message: string, durationMs = 4000) {
   const text = message?.trim();
   if (!text) return;
+  // Errors use the shared error dialog so the backend message stays readable.
+  if (isErrorToastMessage(text)) {
+    showAppError(text);
+    return;
+  }
   listener?.(text, durationMs);
 }

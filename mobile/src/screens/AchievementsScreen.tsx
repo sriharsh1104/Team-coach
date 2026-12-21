@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { ThemeColors } from '../theme';
 import { SoftPressable } from '../ui/SoftPressable';
+import { AppErrorCard } from '../ui/AppError';
 import { useSharedStyles } from './shared';
 import { GuildAchievementsPanel } from './GuildAchievementsPanel';
 
@@ -75,7 +76,7 @@ export function AchievementsScreen() {
           Grand finals this guild played — standing and points for everyone to
           see.
         </Text>
-        {error ? <Text style={shared.error}>{error}</Text> : null}
+        {error ? <AppErrorCard message={error} /> : null}
         {failed ? (
           <SoftPressable
             style={styles.retry}

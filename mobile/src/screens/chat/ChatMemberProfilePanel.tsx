@@ -15,6 +15,8 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { CopyableField } from '../profile/CopyableField';
 import { CopyButton } from '../profile/CopyButton';
 import { SkeletonList } from '../../ui/Skeleton';
+import { AppErrorState } from '../../ui/AppError';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { formatRoleBadge } from '../shared';
 import {
   openSocialUrl,
@@ -60,7 +62,7 @@ export function ChatMemberProfilePanel({
       .getMemberProfile(userId)
       .then(setProfile)
       .catch((err) =>
-        setError(err?.response?.data?.message ?? 'Could not load profile'),
+        setError(apiErrorMessage(err, 'Could not load profile')),
       )
       .finally(() => setIsLoading(false));
   }, [userId]);
@@ -108,9 +110,10 @@ export function ChatMemberProfilePanel({
           style={{ paddingHorizontal: 16, paddingTop: 12 }}
         />
       ) : error || !profile ? (
-        <View style={staticStyles.center}>
-          <Text style={styles.error}>{error ?? 'Profile unavailable'}</Text>
-        </View>
+        <AppErrorState
+          title="Profile Unavailable"
+          message={error ?? 'Profile unavailable'}
+        />
       ) : (
         <ScrollView
           style={staticStyles.scroll}

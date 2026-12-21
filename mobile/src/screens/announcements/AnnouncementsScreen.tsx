@@ -17,6 +17,7 @@ import { ThemeColors } from '../../theme';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { AppIcon } from '../../ui/AppIcon';
+import { AppErrorCard } from '../../ui/AppError';
 import { ButtonLabel } from '../../ui/ButtonLabel';
 import { SkeletonList } from '../../ui/Skeleton';
 import { SoftPressable } from '../../ui/SoftPressable';
@@ -156,7 +157,7 @@ export function AnnouncementsScreen() {
           Posts from your guild owner. Everyone in the guild gets a
           notification.
         </Text>
-        {error ? <Text style={shared.error}>{error}</Text> : null}
+        {error ? <AppErrorCard message={error} /> : null}
         {canPost ? (
           <Composer
             styles={styles}

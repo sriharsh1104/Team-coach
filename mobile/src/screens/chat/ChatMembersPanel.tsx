@@ -15,6 +15,8 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { SkeletonList } from '../../ui/Skeleton';
+import { AppErrorState } from '../../ui/AppError';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { ListSearchField } from '../../ui/ListSearchField';
 import {
   ORGANIZATION_CHANNEL,
@@ -130,8 +132,8 @@ export function ChatMembersPanel({
       .then((rows) => {
         if (!cancelled) setMembers(rows);
       })
-      .catch(() => {
-        if (!cancelled) setError('Could not load members');
+      .catch((err) => {
+        if (!cancelled) setError(apiErrorMessage(err, 'Could not load members'));
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -215,9 +217,7 @@ export function ChatMembersPanel({
           style={{ paddingHorizontal: 16, paddingTop: 8 }}
         />
       ) : error ? (
-        <View style={staticStyles.center}>
-          <Text style={styles.error}>{error}</Text>
-        </View>
+        <AppErrorState title="Members Unavailable" message={error} />
       ) : (
         <FlatList
           data={visible}

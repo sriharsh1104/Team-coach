@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
 import { SkeletonList } from '../../ui/Skeleton';
+import { AppErrorState } from '../../ui/AppError';
+import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as usersApi from '../../api/users';
 import { Profile } from '../../api/types';
@@ -56,7 +58,7 @@ export function MemberProfileScreen({ route }: Props) {
           setError(null);
         })
         .catch((err) =>
-          setError(err?.response?.data?.message ?? 'Could not load profile'),
+          setError(apiErrorMessage(err, 'Could not load profile')),
         )
         .finally(() => setIsLoading(false)),
     [userId],
@@ -83,9 +85,10 @@ export function MemberProfileScreen({ route }: Props) {
   if (error || !profile) {
     return (
       <Screen>
-        <View style={shared.container}>
-          <Text style={shared.error}>{error}</Text>
-        </View>
+        <AppErrorState
+          title="Profile Unavailable"
+          message={error || 'Could not load profile'}
+        />
       </Screen>
     );
   }

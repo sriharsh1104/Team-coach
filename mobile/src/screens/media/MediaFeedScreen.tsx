@@ -35,6 +35,7 @@ import {
 import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
 import { MediaViewerModal } from '../chat/MediaViewerModal';
 import { ListSearchField } from '../../ui/ListSearchField';
+import { opaqueDialogColor } from '../../ui/dialogSurface';
 import { useDebouncedValue } from '../../ui/useDebouncedValue';
 import {
   bloomFilterMembers,
@@ -48,7 +49,7 @@ type FilterRow = { userId: string | null; name: string };
 
 export function MediaFeedScreen({ navigation }: Props) {
   const realtime = useOrgRealtimeOptional();
-  const { colors } = useTheme();
+  const { colors, themeId } = useTheme();
   const { formatDateTime } = useDateTimeFormat();
   const styles = useThemedStyles(mediaFeedStyles);
   const insets = useSafeAreaInsets();
@@ -205,7 +206,7 @@ export function MediaFeedScreen({ navigation }: Props) {
               style={[
                 staticStyles.filterSheet,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: opaqueDialogColor(themeId),
                   borderColor: colors.border,
                   maxHeight: Math.min(windowHeight * 0.72, 560),
                   paddingBottom: Math.max(insets.bottom, 12) + 8,
@@ -374,7 +375,7 @@ const staticStyles = StyleSheet.create({
   root: { flex: 1 },
   filterBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'flex-end',
     zIndex: 1000,
     elevation: 40,

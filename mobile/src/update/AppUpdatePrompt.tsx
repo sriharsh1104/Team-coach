@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ThemeColors } from '../theme';
 import { useThemedStyles } from '../theme/useThemedStyles';
+import { useTheme } from '../theme/ThemeContext';
+import { opaqueDialogColor } from '../ui/dialogSurface';
 import { emitToast } from '../ui/toastBus';
 import { checkForUpdate, currentAppVersion, downloadAndInstall, UpdateInfo } from './appUpdate';
 
@@ -16,6 +18,7 @@ const RECHECK_MS = 15 * 60 * 1000;
  */
 export function AppUpdatePrompt() {
   const styles = useThemedStyles(promptStyles);
+  const { themeId, colors } = useTheme();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -54,8 +57,17 @@ export function AppUpdatePrompt() {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => undefined}>
       <View style={styles.backdrop}>
-        <View style={styles.card} accessibilityViewIsModal>
-          <Text style={styles.title}>Update available</Text>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: opaqueDialogColor(themeId),
+              borderColor: colors.glassBorder,
+            },
+          ]}
+          accessibilityViewIsModal
+        >
+          <Text style={styles.title}>Update Available</Text>
           <Text style={styles.version}>
             Version {info.latestVersion} is ready (you have {currentAppVersion()}).
           </Text>
@@ -104,8 +116,8 @@ export function AppUpdatePrompt() {
 
 function promptStyles(c: ThemeColors) {
   return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-    card: { width: '100%', maxWidth: 360, borderRadius: 16, padding: 20, gap: 10, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
+    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+    card: { width: '100%', maxWidth: 360, borderRadius: 16, padding: 20, gap: 10, backgroundColor: '#17191f', borderWidth: 1, borderColor: c.border },
     title: { fontSize: 20, fontWeight: '800', color: c.text },
     version: { fontSize: 14, color: c.textMuted },
     notes: { fontSize: 14, color: c.text },

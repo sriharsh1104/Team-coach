@@ -10,7 +10,7 @@ import { Screen } from '../brand/Screen';
 import { SideDrawer, SideDrawerSection } from '../ui/SideDrawer';
 import { AppShellHeader } from '../ui/AppShellHeader';
 import { HeaderCopyChip, updateOrgHeaderCache } from '../ui/HeaderOrgInfo';
-import { Toast, useToast } from '../ui/Toast';
+import { showAppError } from '../ui/errorBus';
 import { goToSection } from '../navigation/goToSection';
 import {
   announcementsItem,
@@ -35,7 +35,6 @@ export function GuildHomeScreen({ navigation }: Props) {
   const { guild, user } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [detail, setDetail] = useState<GuildDetail | null>(null);
-  const { message: toastMessage, showToast } = useToast();
   const { exitModalVisible, confirmExit, cancelExit } = useBlockExitOnRoot(navigation);
   const { startRecording } = useRecording();
 
@@ -158,7 +157,7 @@ export function GuildHomeScreen({ navigation }: Props) {
       <View style={styles.chat}>
         <HomeSwipeTabs
           voiceKind="guild"
-          onChatLoadError={() => showToast('Could not load chats')}
+          onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
         />
       </View>
 
@@ -169,8 +168,6 @@ export function GuildHomeScreen({ navigation }: Props) {
         subtitle={guild?.name ?? user?.name}
         sections={drawerSections}
       />
-
-      <Toast message={toastMessage} />
 
       <ExitConfirmModal
         visible={exitModalVisible}
