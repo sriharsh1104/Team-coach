@@ -1,35 +1,73 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeColors } from '../theme';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useTheme } from '../theme/ThemeContext';
 import { opaqueDialogColor } from '../ui/dialogSurface';
 import { emitToast } from '../ui/toastBus';
-import { checkForUpdate, currentAppVersion, downloadAndInstall, UpdateInfo } from './appUpdate';
+import {
+  checkForUpdate,
+  currentAppVersion,
+  downloadUpdate,
+  getCachedUpdate,
+  installDownloadedApk,
+  UpdateInfo,
+} from './appUpdate';
 
 /** Re-check when the app returns to the foreground, but not more often than this. */
 const RECHECK_MS = 15 * 60 * 1000;
 
+type PromptMode = 'offer' | 'downloading' | 'ready';
+
 /**
- * "New version available" popup for APK-shared builds. Checked on launch and
- * whenever the app comes back to the foreground. "Update now" downloads the
- * APK inside the app and opens the installer; "Later" hides it until the next
- * launch (unless the server marked this build as too old to keep using).
+ * "Update Available" popup for APK-shared builds. Checked on launch and
+ * whenever the app comes back to the foreground.
+ *
+ * Download Later postpones the offer. Update Now fetches the APK; Continue
+ * in Background lets the user keep using the app while that download runs.
+ * After the file is ready, Install Now opens the installer and Install Later
+ * leaves a banner until the user is ready.
  */
 export function AppUpdatePrompt() {
   const styles = useThemedStyles(promptStyles);
   const { themeId, colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  const [downloadedUri, setDownloadedUri] = useState<string | null>(null);
+  const [backgrounded, setBackgrounded] = useState(false);
+  const [installLater, setInstallLater] = useState(false);
   const lastCheck = useRef(0);
-  const busy = progress !== null;
+  const backgroundedRef = useRef(false);
+  backgroundedRef.current = backgrounded;
+  const downloading = progress !== null && !downloadedUri;
+  const installing = progress !== null && !!downloadedUri;
+
+  const applyOffer = useCallback(async (next: UpdateInfo) => {
+    setInfo(next);
+    const cached = await getCachedUpdate(next.latestVersion, next.apkUrl);
+    if (cached) {
+      setDownloadedUri(cached);
+      setInstallLater(false);
+      setBackgrounded(false);
+    }
+  }, []);
 
   const check = useCallback(async () => {
     lastCheck.current = Date.now();
     const next = await checkForUpdate();
-    if (next) setInfo(next);
-  }, []);
+    if (next) await applyOffer(next);
+  }, [applyOffer]);
 
   useEffect(() => {
     void check();
@@ -39,85 +77,237 @@ export function AppUpdatePrompt() {
     return () => sub.remove();
   }, [check]);
 
-  const update = async () => {
-    if (!info?.apkUrl || busy) return;
+  const startDownload = async (thenInstall: boolean) => {
+    if (!info?.apkUrl || !info.latestVersion || downloading || installing) return;
+    setBackgrounded(false);
+    setInstallLater(false);
     setProgress(0);
-    const result = await downloadAndInstall(info.apkUrl, setProgress);
+    const result = await downloadUpdate(info.apkUrl, info.latestVersion, setProgress);
+    if (!result.ok) {
+      setProgress(null);
+      emitToast('Could not download the update. Check your internet and try again.');
+      return;
+    }
+    setDownloadedUri(result.uri);
+    if (thenInstall && !backgroundedRef.current) {
+      await runInstall(result.uri);
+      return;
+    }
+    setProgress(null);
+    setBackgrounded(false);
+  };
+
+  const runInstall = async (uri: string) => {
+    setProgress(1);
+    const result = await installDownloadedApk(uri);
     setProgress(null);
     if (result === 'failed') {
-      emitToast('Could not install the update. Check your internet and tap Update now again.');
+      emitToast('Could not install the update. Check your internet and tap Install Now again.');
     } else if (result === 'permission-required') {
-      emitToast('Allow installs from this app, then come back and tap Update now again.');
+      emitToast('Allow installs from this app, then come back and tap Install Now again.');
     }
   };
 
-  const visible = !!info && (info.forced || dismissedVersion !== info.latestVersion);
-  if (!visible || !info) return null;
+  const postponed = !!info && !info.forced && dismissedVersion === info.latestVersion;
+  const offerOpen = !!info && !postponed;
+  const mode: PromptMode | null = !offerOpen
+    ? null
+    : downloadedUri
+      ? 'ready'
+      : downloading
+        ? 'downloading'
+        : 'offer';
+
+  const modalVisible =
+    !!mode &&
+    !(mode === 'downloading' && backgrounded && !info?.forced) &&
+    !(mode === 'ready' && installLater && !info?.forced);
+
+  const bannerVisible =
+    !!info &&
+    !modalVisible &&
+    ((downloading && backgrounded) || (!!downloadedUri && (installLater || postponed)));
+
+  if (!info || (!modalVisible && !bannerVisible)) return null;
+
+  const cardColor = opaqueDialogColor(themeId);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => undefined}>
-      <View style={styles.backdrop}>
-        <View
+    <>
+      {bannerVisible ? (
+        <Pressable
+          onPress={() => {
+            setDismissedVersion(null);
+            setBackgrounded(false);
+            setInstallLater(false);
+          }}
           style={[
-            styles.card,
+            styles.banner,
             {
-              backgroundColor: opaqueDialogColor(themeId),
-              borderColor: colors.glassBorder,
+              paddingTop: insets.top + 10,
+              backgroundColor: cardColor,
+              borderBottomColor: colors.glassBorder,
             },
           ]}
-          accessibilityViewIsModal
+          accessibilityRole="button"
+          accessibilityLabel={downloadedUri ? 'Update Ready' : 'Downloading Update'}
         >
-          <Text style={styles.title}>Update Available</Text>
-          <Text style={styles.version}>
-            Version {info.latestVersion} is ready (you have {currentAppVersion()}).
+          <Text style={styles.bannerTitle}>
+            {downloadedUri ? 'Update Ready' : 'Downloading Update'}
           </Text>
-          {info.notes ? <Text style={styles.notes}>{info.notes}</Text> : null}
-          {info.forced ? (
-            <Text style={styles.forced}>This update is required to keep using the app.</Text>
-          ) : null}
+          <Text style={styles.bannerText}>
+            {downloadedUri
+              ? `Version ${info.latestVersion} is ready to install.`
+              : `Downloading ${Math.round((progress ?? 0) * 100)}% — tap to open.`}
+          </Text>
+        </Pressable>
+      ) : null}
 
-          {busy ? (
-            <View style={styles.progressWrap}>
-              <ActivityIndicator />
-              <Text style={styles.progressText}>
-                {progress >= 1 ? 'Opening installer…' : `Downloading ${Math.round(progress * 100)}%`}
-              </Text>
-            </View>
-          ) : (
-            <>
-              <Pressable
-                style={styles.primary}
-                onPress={() => void update()}
-                accessibilityRole="button"
-                accessibilityLabel="Update now"
-              >
-                <Text style={styles.primaryText}>Update now</Text>
-              </Pressable>
-              {!info.forced && (
+      {modalVisible ? (
+      <Modal
+        visible
+        transparent
+        animationType="fade"
+        onRequestClose={() => undefined}
+        statusBarTranslucent
+      >
+        <View style={styles.backdrop}>
+          <View
+            collapsable={false}
+            testID="update-dialog"
+            style={[
+              styles.card,
+              {
+                backgroundColor: cardColor,
+                borderColor: colors.border,
+              },
+            ]}
+            accessibilityViewIsModal
+          >
+            {mode === 'ready' ? (
+              <>
+                <Text style={styles.title}>Update Ready</Text>
+                <Text style={styles.version}>
+                  Version {info.latestVersion} is downloaded (you have {currentAppVersion()}).
+                </Text>
+                {info.notes ? <Text style={styles.notes}>{info.notes}</Text> : null}
+                {installing ? (
+                  <View style={styles.progressWrap}>
+                    <ActivityIndicator />
+                    <Text style={styles.progressText}>Opening installer…</Text>
+                  </View>
+                ) : (
+                  <>
+                    <Pressable
+                      style={styles.primary}
+                      onPress={() => downloadedUri && void runInstall(downloadedUri)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Install Now"
+                    >
+                      <Text style={styles.primaryText}>Install Now</Text>
+                    </Pressable>
+                    {!info.forced && (
+                      <Pressable
+                        style={styles.secondary}
+                        onPress={() => setInstallLater(true)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Install Later"
+                      >
+                        <Text style={styles.secondaryText}>Install Later</Text>
+                      </Pressable>
+                    )}
+                  </>
+                )}
+              </>
+            ) : mode === 'downloading' ? (
+              <>
+                <Text style={styles.title}>Downloading Update</Text>
+                <Text style={styles.version}>
+                  Version {info.latestVersion} is downloading. You can keep using the app.
+                </Text>
+                <View style={styles.progressWrap}>
+                  <ActivityIndicator />
+                  <Text style={styles.progressText}>
+                    Downloading {Math.round((progress ?? 0) * 100)}%
+                  </Text>
+                </View>
+                {!info.forced && (
+                  <Pressable
+                    style={styles.secondary}
+                    onPress={() => setBackgrounded(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Continue in Background"
+                  >
+                    <Text style={styles.secondaryText}>Continue in Background</Text>
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.title}>Update Available</Text>
+                <Text style={styles.version}>
+                  Version {info.latestVersion} is ready (you have {currentAppVersion()}).
+                </Text>
+                {info.notes ? <Text style={styles.notes}>{info.notes}</Text> : null}
+                {info.forced ? (
+                  <Text style={styles.forced}>This update is required to keep using the app.</Text>
+                ) : null}
                 <Pressable
-                  style={styles.secondary}
-                  onPress={() => setDismissedVersion(info.latestVersion)}
+                  style={styles.primary}
+                  onPress={() => void startDownload(true)}
                   accessibilityRole="button"
-                  accessibilityLabel="Later"
+                  accessibilityLabel="Update now"
                 >
-                  <Text style={styles.secondaryText}>Later</Text>
+                  <Text style={styles.primaryText}>Update now</Text>
                 </Pressable>
-              )}
-            </>
-          )}
-          <Text style={styles.hint}>
-            If Android asks, allow installs from this app once, then tap Install.
-          </Text>
+                {!info.forced && (
+                  <Pressable
+                    style={styles.secondary}
+                    onPress={() => setDismissedVersion(info.latestVersion)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Download Later"
+                  >
+                    <Text style={styles.secondaryText}>Download Later</Text>
+                  </Pressable>
+                )}
+              </>
+            )}
+            <Text style={styles.hint}>
+              If Android asks, allow installs from this app once, then tap Install.
+            </Text>
+          </View>
         </View>
-      </View>
-    </Modal>
+      </Modal>
+      ) : null}
+    </>
   );
 }
 
 function promptStyles(c: ThemeColors) {
   return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-    card: { width: '100%', maxWidth: 360, borderRadius: 16, padding: 20, gap: 10, backgroundColor: '#17191f', borderWidth: 1, borderColor: c.border },
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.82)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 24,
+    },
+    card: {
+      width: '100%',
+      maxWidth: 360,
+      borderRadius: 16,
+      padding: 20,
+      gap: 10,
+      backgroundColor: '#17191f',
+      borderWidth: 1,
+      borderColor: c.border,
+      overflow: 'hidden',
+      elevation: 16,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.45,
+      shadowRadius: 18,
+    },
     title: { fontSize: 20, fontWeight: '800', color: c.text },
     version: { fontSize: 14, color: c.textMuted },
     notes: { fontSize: 14, color: c.text },
@@ -129,5 +319,18 @@ function promptStyles(c: ThemeColors) {
     progressWrap: { alignItems: 'center', gap: 8, paddingVertical: 12 },
     progressText: { color: c.text, fontWeight: '600' },
     hint: { fontSize: 11, color: c.textDim, textAlign: 'center' },
+    banner: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      zIndex: 40,
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+      borderBottomWidth: 1,
+      elevation: 18,
+    },
+    bannerTitle: { fontSize: 14, fontWeight: '800', color: c.text },
+    bannerText: { fontSize: 12, color: c.textMuted, marginTop: 2 },
   });
 }

@@ -8,10 +8,13 @@ import { ThemeProvider } from '../../theme/ThemeContext';
 jest.mock('expo-application', () => ({ nativeApplicationVersion: '1.0.0' }));
 jest.mock('expo-file-system', () => ({
   cacheDirectory: 'file:///cache/',
+  documentDirectory: 'file:///doc/',
   deleteAsync: jest.fn(),
   createDownloadResumable: jest.fn(),
   getContentUriAsync: jest.fn(),
-  getInfoAsync: jest.fn(),
+  getInfoAsync: jest.fn(async () => ({ exists: false })),
+  readAsStringAsync: jest.fn(),
+  writeAsStringAsync: jest.fn(),
 }));
 jest.mock('expo-intent-launcher', () => ({ startActivityAsync: jest.fn() }));
 
@@ -31,10 +34,25 @@ function renderPrompt() {
   );
 }
 
+function flattenStyle(style: unknown): Record<string, unknown> {
+  if (!style) return {};
+  if (Array.isArray(style)) {
+    return style.reduce<Record<string, unknown>>(
+      (acc, item) => ({ ...acc, ...flattenStyle(item) }),
+      {},
+    );
+  }
+  return style as Record<string, unknown>;
+}
+
 describe('AppUpdatePrompt', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('shows the new version, notes and lets the user postpone it', async () => {
+  beforeEach(() => {
+    jest.spyOn(appUpdate, 'getCachedUpdate').mockResolvedValue(null);
+  });
+
+  it('shows the new version, notes and lets the user postpone the download', async () => {
     jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
     renderPrompt();
 
@@ -42,17 +60,56 @@ describe('AppUpdatePrompt', () => {
     expect(screen.getByText(/Version 1\.0\.3 is ready/)).toBeTruthy();
     expect(screen.getByText('Guild voice added')).toBeTruthy();
 
-    fireEvent.press(screen.getByLabelText('Later'));
+    fireEvent.press(screen.getByLabelText('Download Later'));
     await waitFor(() => expect(screen.queryByText('Update Available')).toBeNull());
+  });
+
+  it('paints the update card with a solid background', async () => {
+    jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
+    renderPrompt();
+
+    const card = await screen.findByTestId('update-dialog');
+    const fill = String(flattenStyle(card.props.style).backgroundColor ?? '');
+    expect(['#17191f', '#ffffff', '#f7f2fc']).toContain(fill);
+    expect(fill.includes('rgba') || fill.includes('transparent')).toBe(false);
   });
 
   it('Update now downloads the APK from the server link', async () => {
     jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
-    const install = jest.spyOn(appUpdate, 'downloadAndInstall').mockResolvedValue('installer-opened');
+    const download = jest
+      .spyOn(appUpdate, 'downloadUpdate')
+      .mockResolvedValue({ ok: true, uri: 'file:///doc/sacred-update.apk' });
+    const install = jest.spyOn(appUpdate, 'installDownloadedApk').mockResolvedValue('installer-opened');
     renderPrompt();
 
     fireEvent.press(await screen.findByLabelText('Update now'));
-    await waitFor(() => expect(install).toHaveBeenCalledWith(info.apkUrl, expect.any(Function)));
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(info.apkUrl, info.latestVersion, expect.any(Function)),
+    );
+    await waitFor(() => expect(install).toHaveBeenCalledWith('file:///doc/sacred-update.apk'));
+  });
+
+  it('lets the user keep using the app while the APK downloads', async () => {
+    jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
+    let finish: (value: { ok: true; uri: string }) => void = () => undefined;
+    jest.spyOn(appUpdate, 'downloadUpdate').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderPrompt();
+
+    fireEvent.press(await screen.findByLabelText('Update now'));
+    fireEvent.press(await screen.findByLabelText('Continue in Background'));
+    await waitFor(() => expect(screen.queryByText('Downloading Update')).toBeTruthy());
+    expect(screen.getByLabelText('Downloading Update')).toBeTruthy();
+
+    finish({ ok: true, uri: 'file:///doc/sacred-update.apk' });
+    await screen.findByText('Update Ready');
+    fireEvent.press(screen.getByLabelText('Install Later'));
+    await waitFor(() => expect(screen.getByLabelText('Update Ready')).toBeTruthy());
+    expect(screen.queryByText('Install Now')).toBeNull();
   });
 
   it('cannot be dismissed when the update is required', async () => {
@@ -60,7 +117,7 @@ describe('AppUpdatePrompt', () => {
     renderPrompt();
 
     await screen.findByText('This update is required to keep using the app.');
-    expect(screen.queryByLabelText('Later')).toBeNull();
+    expect(screen.queryByLabelText('Download Later')).toBeNull();
   });
 
   it('shows nothing when there is no update', async () => {
@@ -122,15 +179,19 @@ describe('downloadAndInstall', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FileSystem = require('expo-file-system');
     FileSystem.deleteAsync.mockResolvedValue(undefined);
+    FileSystem.writeAsStringAsync.mockResolvedValue(undefined);
+    FileSystem.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (String(uri).endsWith('.json')) return { exists: false };
+      return { exists: true, size: 2048 };
+    });
     FileSystem.createDownloadResumable.mockImplementation(() => ({
       downloadAsync: async () => ({
-        uri: 'file:///cache/sacred-update.apk',
+        uri: 'file:///doc/sacred-update.apk',
         status: 200,
         headers: { 'Content-Length': '2048' },
       }),
     }));
-    FileSystem.getInfoAsync.mockResolvedValue({ exists: true, size: 2048 });
-    FileSystem.getContentUriAsync.mockResolvedValue('content://com.teamcoach.app/cache/sacred-update.apk');
+    FileSystem.getContentUriAsync.mockResolvedValue('content://com.teamcoach.app/doc/sacred-update.apk');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const IntentLauncher = require('expo-intent-launcher');
     IntentLauncher.startActivityAsync.mockResolvedValue({ resultCode: 0 });
@@ -142,7 +203,7 @@ describe('downloadAndInstall', () => {
     expect(IntentLauncher.startActivityAsync).toHaveBeenCalledWith(
       'android.intent.action.VIEW',
       expect.objectContaining({
-        data: 'content://com.teamcoach.app/cache/sacred-update.apk',
+        data: 'content://com.teamcoach.app/doc/sacred-update.apk',
         type: 'application/vnd.android.package-archive',
       }),
     );

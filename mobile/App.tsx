@@ -79,7 +79,6 @@ function AppShell() {
         <ToastProvider>
           <ConfirmModalHost />
           <AppErrorHost />
-          <AppUpdatePrompt />
           <MaintenanceLock />
           <LoaderProvider>
             <AuthProvider>
@@ -104,6 +103,7 @@ function AppShell() {
         </ToastProvider>
       </View>
       <OfflineBanner />
+      <AppUpdatePrompt />
       <StatusBar style={colors.statusBar} />
     </View>
   );
