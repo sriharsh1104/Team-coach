@@ -403,12 +403,12 @@ export function ChessBoard({
   // Only the 2D board uses these — in 3D the whole arena is the GL canvas,
   // which the scene taps directly via raycasting instead.
   const { cell: cellPx, board: boardPx } = useMemo(
-    () => fitBoard(winW - BOARD_PAD * 2, winH * 0.46),
+    () => fitBoard(winW - BOARD_PAD * 2, winH * 0.49),
     [winW, winH],
   );
   const cellSize = useMemo(() => ({ width: cellPx, height: cellPx }), [cellPx]);
   const boardSize = useMemo(() => ({ width: boardPx, height: boardPx }), [boardPx]);
-  const pieceSize = Math.round(cellPx * 0.82);
+  const pieceSize = Math.round(cellPx * 0.84);
 
   const tap = (square: string) => {
     if (busy || !myTurn) return;
@@ -535,16 +535,29 @@ export function ChessBoard({
     ? `YOU PLAY ${chess.yourColor === 'w' ? 'WHITE' : 'BLACK'}`
     : (subtitle ?? 'SPECTATING').toUpperCase();
 
+  const checkSquare = checkIndex >= 0 ? chessIndexToSquare(checkIndex) : null;
+
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <View style={styles.avatarRing}>
-          <ChannelAvatar
-            uri={mySeat?.avatarUrl}
-            size={42}
-            fallback={(mySeat?.name?.trim()?.[0] ?? 'Y').toUpperCase()}
-            previewable={false}
-          />
+        <View style={styles.headerLeft}>
+          <Pressable
+            onPress={onLeave}
+            disabled={!onLeave}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Back to games"
+          >
+            <AppIcon name="chevron-back" size={20} color="#ffd36a" />
+          </Pressable>
+          <View style={styles.avatarRing}>
+            <ChannelAvatar
+              uri={mySeat?.avatarUrl}
+              size={38}
+              fallback={(mySeat?.name?.trim()?.[0] ?? 'Y').toUpperCase()}
+              previewable={false}
+            />
+          </View>
         </View>
         <View style={styles.headerCenter}>
           <Text style={styles.headerKicker}>{headerTitle}</Text>
@@ -552,26 +565,28 @@ export function ChessBoard({
             {headerSub}
           </Text>
         </View>
-        <Pressable
-          onPress={() => setSettingsOpen(true)}
-          style={styles.gearBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Chess settings"
-        >
-          <AppIcon name="settings-outline" size={20} color="#ffd36a" />
-        </Pressable>
+        <View style={styles.headerRight}>
+          {canSwitchView ? (
+            <Pressable
+              onPress={() => onModeChange?.(mode === '3d' ? '2d' : '3d')}
+              style={styles.modePill}
+              accessibilityRole="button"
+              accessibilityLabel={mode === '3d' ? 'Switch to 2D board' : 'Switch to 3D view'}
+            >
+              <Text style={styles.modePillText}>{mode === '3d' ? '3D' : '2D'}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            style={styles.gearBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Chess settings"
+          >
+            <AppIcon name="settings-outline" size={19} color="#ffd36a" />
+          </Pressable>
+        </View>
       </View>
       <View style={styles.headerGold} />
-
-      <Pressable
-        onPress={onLeave}
-        disabled={!onLeave}
-        style={styles.backBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Back to games"
-      >
-        <AppIcon name="chevron-back" size={22} color="#ff9a2e" />
-      </Pressable>
 
       {/* ── OPPONENT STRIP ──────────────────────────────────────────── */}
       <PlayerStrip {...seats.top} position="top" />
@@ -581,6 +596,7 @@ export function ChessBoard({
         <View
           style={[
             styles.statusPill,
+            mode !== '3d' && styles.statusPillInline,
             statusTone === 'live' && styles.statusPillLive,
             statusTone === 'alert' && styles.statusPillAlert,
           ]}
@@ -611,13 +627,16 @@ export function ChessBoard({
               selected={selected}
               targets={targets}
               lastMove={chess.lastMove}
+              checkSquare={checkSquare}
+              hintSquares={hintSquares}
               onSquarePress={tap}
               theme={boardTheme}
             />
           </GameCanvas>
         ) : (
-          <View style={styles.boardFrame}>
-            <View style={[styles.grid, boardSize]}>
+          <View style={[styles.boardFrameOuter, { borderColor: boardTheme.frame3d }]}>
+            <View style={styles.boardFrame}>
+              <View style={[styles.grid, boardSize]}>
               {order.map((index, slot) => {
                 const square = chessIndexToSquare(index);
                 const piece = chess.board[index];
@@ -710,6 +729,7 @@ export function ChessBoard({
                   progress={slideAnim}
                 />
               ) : null}
+              </View>
             </View>
           </View>
         )}
@@ -1100,6 +1120,10 @@ function SlidingPiece({
     inputRange: [0, 1],
     outputRange: [from.row * cellPx, to.row * cellPx],
   });
+  const scale = progress.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 1.14, 1],
+  });
   return (
     <Animated.View
       pointerEvents="none"
@@ -1108,7 +1132,7 @@ function SlidingPiece({
         {
           width: cellPx,
           height: cellPx,
-          transform: [{ translateX }, { translateY }],
+          transform: [{ translateX }, { translateY }, { scale }],
         },
       ]}
     >
@@ -1124,16 +1148,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingTop: 10,
-    paddingBottom: 12,
+    paddingBottom: 11,
     backgroundColor: C.header,
   },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   avatarRing: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    borderWidth: 2.5,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
     borderColor: C.gold,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1153,10 +1187,24 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.1,
   },
+  modePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(4,24,22,0.8)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(240,196,58,0.55)',
+  },
+  modePillText: {
+    color: C.amberText,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
   gearBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#c81d1d',
@@ -1165,14 +1213,14 @@ const styles = StyleSheet.create({
   },
   headerGold: { height: 4, backgroundColor: '#f0c43a' },
   backBtn: {
-    position: 'absolute',
-    top: 78,
-    left: 10,
-    zIndex: 20,
-    width: 44,
-    height: 44,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,211,106,0.38)',
   },
   segment: {
     flexDirection: 'row',
@@ -1275,6 +1323,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.lineSoft,
   },
+  statusPillInline: {
+    position: 'relative',
+    top: 0,
+    marginBottom: 8,
+  },
   statusPillLive: { borderColor: 'rgba(52,211,153,0.45)' },
   statusPillAlert: { borderColor: 'rgba(239,68,68,0.55)' },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#e2e8f0' },
@@ -1284,28 +1337,35 @@ const styles = StyleSheet.create({
   statusTextAlert: { color: '#fca5a5' },
 
   canvas: { width: '100%', flex: 1 },
-  // A thick slate frame with a deep drop shadow, so the board sits on the
-  // dark arena like a physical set rather than a flat sprite.
-  boardFrame: {
-    borderWidth: 7,
-    borderColor: '#d4541a',
-    borderRadius: 6,
-    overflow: 'hidden',
+  // Beveled mahogany outer bezel + thin gold inner rim matching the 3D set.
+  boardFrameOuter: {
+    padding: 5,
+    borderWidth: 2,
+    borderRadius: 10,
+    backgroundColor: '#3f1713',
     shadowColor: '#000',
-    shadowOpacity: 0.55,
+    shadowOpacity: 0.62,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
-    elevation: 12,
+    elevation: 14,
+  },
+  boardFrame: {
+    borderWidth: 1.5,
+    borderColor: 'rgba(224,184,74,0.55)',
+    borderRadius: 5,
+    overflow: 'hidden',
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { alignItems: 'center', justifyContent: 'center' },
   washLast: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(56,189,248,0.42)',
+    backgroundColor: 'rgba(56,189,248,0.3)',
   },
   washSelected: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(245,158,11,0.72)',
+    backgroundColor: 'rgba(34,211,238,0.42)',
+    borderWidth: 2,
+    borderColor: 'rgba(34,211,238,0.9)',
   },
   washHint: {
     ...StyleSheet.absoluteFillObject,
@@ -1315,24 +1375,24 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(220,38,38,0.85)',
   },
-  // A dot in the middle reads as "move here", a ring round the edge as
-  // "take this" — the same language every chess app uses.
+  // A glowing aqua dot in the middle reads as "move here", a crisp aqua ring
+  // round the edge as "take this" — matching the 3D board highlights.
   moveDot: {
     position: 'absolute',
     width: '28%',
     height: '28%',
     borderRadius: 999,
-    backgroundColor: 'rgba(16,185,129,0.75)',
+    backgroundColor: 'rgba(45,212,191,0.88)',
   },
   captureRing: {
     position: 'absolute',
-    top: '8%',
-    left: '8%',
-    right: '8%',
-    bottom: '8%',
+    top: '6%',
+    left: '6%',
+    right: '6%',
+    bottom: '6%',
     borderRadius: 999,
-    borderWidth: 4,
-    borderColor: 'rgba(239,68,68,0.85)',
+    borderWidth: 3.5,
+    borderColor: 'rgba(34,211,238,0.92)',
   },
   coord: { position: 'absolute', fontSize: 9, fontWeight: '800' },
   coordRank: { top: 2, left: 3 },

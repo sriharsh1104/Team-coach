@@ -66,6 +66,7 @@ export function VoiceFloatingWidget() {
   const isGuild = room === 'guild';
   const isDirect = room === 'direct';
   const isGameVoice = room === 'game';
+  const isOrganization = room === 'organization';
   // Peer's camera takes priority; fall back to our own while waiting.
   // Mediasoup team/guild uses the same local/remoteCamera fields.
   const camTrack = isConnected
@@ -280,9 +281,11 @@ export function VoiceFloatingWidget() {
                 ? 'Game Voice'
                 : isGuild
                   ? 'Guild Voice'
-                  : isDirect
-                    ? activationPeerName || '1-On-1 Voice'
-                    : 'Voice'}
+                  : isOrganization
+                    ? 'Organization Voice'
+                    : isDirect
+                      ? activationPeerName || '1-On-1 Voice'
+                      : 'Team Voice'}
             </Text>
             {!isDirect ? (
               <Text style={styles.sub} numberOfLines={1}>

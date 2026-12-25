@@ -2,7 +2,7 @@ import React from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { VoiceChannelScreen, GuildVoiceScreen } from '../VoiceChannelScreen';
-import { VoiceProvider } from '../../../voice/VoiceContext';
+import { VoiceProvider, useVoiceContext } from '../../../voice/VoiceContext';
 import * as voiceApi from '../../../api/voice';
 import { useHostedVoiceChannel } from '../../../voice/useHostedVoiceChannel';
 import { useSelfHostedVoiceChannel } from '../../../voice/useSelfHostedVoiceChannel';
@@ -27,6 +27,38 @@ jest.mock('../../../auth/AuthContext');
 
 function renderWithVoice(ui: React.ReactElement) {
   return render(<VoiceProvider>{ui}</VoiceProvider>);
+}
+
+/** Holds a live Game Voice session so Team/Guild screens hit the switch gate. */
+function SeedGameVoice() {
+  const { activate } = useVoiceContext();
+  React.useEffect(() => {
+    activate({
+      mode: 'self',
+      token: 'token-abc',
+      room: 'game',
+      gameRoomId: 'chess-1',
+    });
+  }, [activate]);
+  return null;
+}
+
+function GameThenTeamOrGuild({ screen }: { screen: 'team' | 'guild' }) {
+  const [ready, setReady] = React.useState(false);
+  const { controller, activationRoom } = useVoiceContext();
+  React.useEffect(() => {
+    if (activationRoom === 'game' && controller?.status === 'connected') {
+      setReady(true);
+    }
+  }, [activationRoom, controller?.status]);
+  return (
+    <>
+      <SeedGameVoice />
+      {ready ? (
+        screen === 'guild' ? <GuildVoiceScreen /> : <VoiceChannelScreen />
+      ) : null}
+    </>
+  );
 }
 
 const mockedVoiceApi = voiceApi as jest.Mocked<typeof voiceApi>;
@@ -425,6 +457,39 @@ describe('GuildVoiceScreen', () => {
     renderWithVoice(<GuildVoiceScreen />);
 
     await screen.findByText('Announcement — only the owner can speak right now.');
+  });
+});
+
+describe('Game Voice switch gate', () => {
+  beforeEach(async () => {
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-abc');
+    mockedVoiceApi.getVoiceConfig.mockResolvedValue({ mode: 'self' });
+    mockedUseSelfHosted.mockImplementation((_token: string, room?: string) =>
+      controller({
+        status: 'connected',
+        room: room ?? 'team',
+        participants: [{ id: 'p1', name: 'Opponent', isLocallyMuted: false }],
+      }),
+    );
+  });
+
+  it('tells Team Voice the live call is Game Voice, not Team Voice', async () => {
+    renderWithVoice(<GameThenTeamOrGuild screen="team" />);
+
+    await screen.findByText('Already In Game Voice');
+    expect(screen.queryByText('Already In Team Voice')).toBeNull();
+    expect(screen.getByText(/Leave Game Voice first if you want to join Team Voice/)).toBeTruthy();
+    expect(screen.getByLabelText('Leave Game Voice and join Team Voice')).toBeTruthy();
+    expect(screen.queryByLabelText('Disconnect')).toBeNull();
+  });
+
+  it('tells Guild Voice the live call is Game Voice, not Team Voice', async () => {
+    renderWithVoice(<GameThenTeamOrGuild screen="guild" />);
+
+    await screen.findByText('Already In Game Voice');
+    expect(screen.queryByText('Already In Team Voice')).toBeNull();
+    expect(screen.getByText(/Leave Game Voice first if you want to join Guild Voice/)).toBeTruthy();
+    expect(screen.getByLabelText('Leave Game Voice and join Guild Voice')).toBeTruthy();
   });
 });
 

@@ -44,7 +44,9 @@ export function VoiceScreenRoot({
         ? 'Organization Voice'
         : room === 'direct'
           ? 'Direct Voice'
-          : 'Team Voice';
+          : room === 'game'
+            ? 'Game Voice'
+            : 'Team Voice';
   return (
     <View style={shared.container}>
       <Text style={shared.title}>{title}</Text>

@@ -1235,11 +1235,7 @@ function VoiceChannelBody({
         title={
           isDirect
             ? peer?.name ?? 'Call'
-            : voice.room === 'organization'
-              ? 'Organization Voice'
-              : isGuild
-                ? 'Guild Voice'
-                : 'Team Voice'
+            : voiceRoomLabel(voice.room)
         }
       />
     );
@@ -1890,13 +1886,16 @@ function HostedVoiceChannel({
     ]),
   );
 
-  // The shared session may still be the other room's (team ↔ guild) for one
-  // render before the provider swaps holders — don't show its controls here.
-  // Only show Leave & Switch when the provider is intentionally still holding
-  // the other live room (activate refused to swap). A stale controller during
-  // remount must not flash that gate / toast-like message.
+  // The shared session may still be the other room's (team ↔ guild ↔ game)
+  // for one render before the provider swaps holders — don't show its
+  // controls here. Only show Leave & Switch when the provider is
+  // intentionally still holding the other live room (activate refused to
+  // swap). Prefer the live controller's room so a chess Game Voice call is
+  // never labelled Team Voice. A stale controller during remount must not
+  // flash that gate / toast-like message.
   if (!controller || (controller.room ?? 'team') !== room) {
-    const sessionRoom = activationRoom ?? (controller?.room as VoiceRoomKind | undefined);
+    const sessionRoom =
+      (controller?.room as VoiceRoomKind | undefined) ?? activationRoom ?? undefined;
     const live =
       !!controller &&
       (controller.status === 'connected' || controller.status === 'connecting');
@@ -1904,7 +1903,7 @@ function HostedVoiceChannel({
       live &&
       !!sessionRoom &&
       sessionRoom !== room &&
-      (controller.room ?? 'team') === sessionRoom;
+      (controller.room ?? sessionRoom) === sessionRoom;
     if (blockedOnOther) {
       return (
         <RoomSwitchGate
@@ -1988,7 +1987,8 @@ function SelfHostedVoiceChannel({
 
   // Same gate rules as hosted — see HostedVoiceChannel above.
   if (!controller || (controller.room ?? 'team') !== room) {
-    const sessionRoom = activationRoom ?? (controller?.room as VoiceRoomKind | undefined);
+    const sessionRoom =
+      (controller?.room as VoiceRoomKind | undefined) ?? activationRoom ?? undefined;
     const live =
       !!controller &&
       (controller.status === 'connected' || controller.status === 'connecting');
@@ -1996,7 +1996,7 @@ function SelfHostedVoiceChannel({
       live &&
       !!sessionRoom &&
       sessionRoom !== room &&
-      (controller.room ?? 'team') === sessionRoom;
+      (controller.room ?? sessionRoom) === sessionRoom;
     if (blockedOnOther) {
       return (
         <RoomSwitchGate
@@ -2029,6 +2029,15 @@ function SelfHostedVoiceChannel({
   );
 }
 
+/** Human label for a live voice room — Game Voice must never fall through to Team. */
+function voiceRoomLabel(room: VoiceRoomKind | null | undefined): string {
+  if (room === 'guild') return 'Guild Voice';
+  if (room === 'organization') return 'Organization Voice';
+  if (room === 'direct') return '1-on-1 Voice';
+  if (room === 'game') return 'Game Voice';
+  return 'Team Voice';
+}
+
 /** Shown when the user opens Team/Guild Voice while already live in the other. */
 function RoomSwitchGate({
   currentRoom,
@@ -2041,16 +2050,8 @@ function RoomSwitchGate({
 }) {
   const shared = useSharedStyles();
   const { colors } = useTheme();
-  const labelFor = (r: VoiceRoomKind) =>
-    r === 'guild'
-      ? 'Guild Voice'
-      : r === 'organization'
-        ? 'Organization Voice'
-        : r === 'direct'
-          ? '1-on-1 Voice'
-          : 'Team Voice';
-  const currentLabel = labelFor(currentRoom);
-  const targetLabel = labelFor(targetRoom);
+  const currentLabel = voiceRoomLabel(currentRoom);
+  const targetLabel = voiceRoomLabel(targetRoom);
   return (
     <Screen>
       <View style={[shared.container, { justifyContent: 'center', gap: 12 }]}>

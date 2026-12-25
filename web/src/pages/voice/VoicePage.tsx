@@ -40,7 +40,9 @@ export function VoicePage({ room, peer }: Props) {
         ? peer?.name
           ? `Call · ${peer.name}`
           : '1-on-1 Voice'
-        : 'Team Voice';
+        : room === 'game'
+          ? 'Game Voice'
+          : 'Team Voice';
   const canUse =
     room === 'guild' || room === 'organization'
       ? Boolean(guild || org)

@@ -207,4 +207,19 @@ describe('ChessBoard', () => {
     fireEvent.press(screen.getByText('Play again'));
     expect(onRematch).toHaveBeenCalled();
   });
+
+  it('toggles hint mode on your turn and shows movable piece count', () => {
+    renderBoard({});
+    const beforeCount = screen.getAllByText('1').length;
+    fireEvent.press(screen.getByLabelText('HINT'));
+    // Only e2 has legal moves in the default fixture -> adds badge "1".
+    expect(screen.getAllByText('1').length).toBe(beforeCount + 1);
+  });
+
+  it('flips player strips when FLIP is pressed', () => {
+    renderBoard({});
+    fireEvent.press(screen.getByLabelText('FLIP'));
+    expect(screen.getByText('You')).toBeTruthy();
+    expect(screen.getByText('Opponent')).toBeTruthy();
+  });
 });
