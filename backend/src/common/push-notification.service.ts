@@ -117,14 +117,15 @@ export class PushNotificationService {
             ? { ...(m.data ?? {}), categoryId: m.categoryId }
             : m.data;
       const tag = m.tag ?? m.collapseId;
-      // Android FCM auto-displays a notification-message (top-level title +
-      // body) while the app is backgrounded/killed, and that OS tray entry
-      // never carries category actions. A data-only payload lets
-      // expo-notifications build the notification itself, with Reply /
-      // Mark as read / Mute attached whether the body is one short line
-      // or a stacked thread. Expo wraps this JSON in FCM data.body; the
-      // Android client reads title/message/preview back out of that object
-      // so the sender's text still shows. iOS still needs the alert title/body.
+      // Android FCM auto-displays a notification-message while the app is
+      // backgrounded/killed, and that OS tray entry never carries category
+      // actions. Top-level title, body, OR channelId all make Expo emit that
+      // notification-message. A true data-only payload (no channelId at the
+      // top level) lets expo-notifications build the tray entry itself, with
+      // Reply / Mark as read / Mute attached. Expo then wraps this JSON in
+      // FCM data.body and sets data.title / data.message to empty strings;
+      // the Android client reads the sender text back out of the wrapped
+      // object. iOS still needs the alert title/body.
       const androidChat =
         platform === 'android' && m.categoryId === 'chat_reply';
       if (androidChat) {
@@ -140,7 +141,6 @@ export class PushNotificationService {
           priority: m.priority ?? 'high',
           ...(m.collapseId ? { collapseId: m.collapseId } : {}),
           ...(tag ? { tag } : {}),
-          ...(m.channelId ? { channelId: m.channelId } : {}),
           ...(m.categoryId ? { categoryId: m.categoryId } : {}),
           ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
           _contentAvailable: true as const,

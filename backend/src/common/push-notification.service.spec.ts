@@ -75,10 +75,14 @@ describe('PushNotificationService', () => {
     expect(body[0].to).toBe(A);
     expect(body[0].title).toBeUndefined();
     expect(body[0].body).toBeUndefined();
+    // Top-level channelId makes Expo send an FCM notification-message, which
+    // the OS draws with an empty title and no shade actions.
+    expect((body[0] as { channelId?: string }).channelId).toBeUndefined();
     expect(body[0].data).toMatchObject({
       title: 'Rhea',
       message: 'gg',
       categoryId: 'chat_reply',
+      channelId: 'chat',
       channelKey: 'dm:a:b',
     });
   });

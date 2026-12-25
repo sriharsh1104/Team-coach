@@ -1,11 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  COLLAPSED_LAYOUT,
   applyRemoteNotificationContentPatch,
+  applyChannelPatch,
   applyBuilderPatch,
   BUILDER_PATCH_MARKER,
   CONTENT_PATCH_MARKER,
+  CHANNEL_PATCH_MARKER,
 } = require('./withChatNotificationActions');
 
 const contentPath = path.join(
@@ -23,6 +24,23 @@ const contentPath = path.join(
   'notifications',
   'model',
   'RemoteNotificationContent.kt',
+);
+const channelPath = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo-notifications',
+  'android',
+  'src',
+  'main',
+  'java',
+  'expo',
+  'modules',
+  'notifications',
+  'notifications',
+  'model',
+  'triggers',
+  'FirebaseNotificationTrigger.kt',
 );
 const builderPath = path.join(
   __dirname,
@@ -43,35 +61,35 @@ const builderPath = path.join(
 );
 
 describe('withChatNotificationActions', () => {
-  it('paints collapsed title and body with system notification colors', () => {
-    expect(COLLAPSED_LAYOUT).toContain('android:id="@+id/chat_notif_body"');
-    expect(COLLAPSED_LAYOUT).toContain('?android:attr/textColorPrimary');
-    expect(COLLAPSED_LAYOUT).toContain('?android:attr/textColorSecondary');
-    expect(COLLAPSED_LAYOUT).not.toContain('#f2f3f5');
-    expect(COLLAPSED_LAYOUT).not.toContain('#c9ccd1');
-  });
-
-  it('reads chat title and message from Expo wrapped data.body', () => {
+  it('treats Expo blank title/message as missing and reads the wrapped JSON', () => {
     const src = fs.readFileSync(contentPath, 'utf8');
     const next = applyRemoteNotificationContentPatch(src);
     expect(next).toContain(CONTENT_PATCH_MARKER);
+    expect(next).toContain('notificationData.title?.takeIf { it.isNotBlank() }');
+    expect(next).toContain('notificationData.message?.takeIf { it.isNotBlank() }');
     expect(next).toContain('expoField("message")');
     expect(next).toContain('expoField("preview")');
     expect(next).toContain('expoField("senderName")');
-    expect(next).toContain('expoField("categoryId")');
+    expect(next).toContain('notificationData.categoryId?.takeIf { it.isNotBlank() }');
     expect(applyRemoteNotificationContentPatch(next)).toBe(next);
   });
 
-  it('puts the sender message back on the collapsed chat notification', () => {
+  it('reads the chat channel id from Expo wrapped data.body', () => {
+    const src = fs.readFileSync(channelPath, 'utf8');
+    const next = applyChannelPatch(src);
+    expect(next).toContain(CHANNEL_PATCH_MARKER);
+    expect(next).toContain('wrappedChannelId');
+    expect(applyChannelPatch(next)).toBe(next);
+  });
+
+  it('restores sender text on the system chat notification without a nested custom row', () => {
     const src = fs.readFileSync(builderPath, 'utf8');
     const next = applyBuilderPatch(src);
     expect(next).toContain(BUILDER_PATCH_MARKER);
     expect(next).toContain('chatPayload?.optString("preview")');
     expect(next).toContain('builder.setContentText(chatBody)');
-    expect(next).toContain('collapsed.setTextViewText');
-    expect(next).toContain('"MARK_READ"');
-    expect(next).toContain('"MUTE"');
-    expect(next).toContain('"REPLY"');
+    expect(next).not.toContain('DecoratedCustomViewStyle');
+    expect(next).not.toContain('setCustomContentView');
     expect(applyBuilderPatch(next)).toBe(next);
   });
 });

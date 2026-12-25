@@ -207,10 +207,9 @@ const expoConfig: ExpoConfig = {
     // "Could not get unknown property 'release' for SoftwareComponent container"
     // with Gradle 8.x + expo-modules-core <=2.2.3 (Expo SDK 52).
     './plugins/withPatchExpoModulesCore',
-    // Chat shade actions stay visible on collapsed notifications, the
-    // native builder restores the sender message from Expo's wrapped
-    // data-only payload, and Reply / Mark as read / Mute stay tappable
-    // without expanding a one-line message. Needs a native rebuild.
+    // Chat data-only pushes arrive with blank Expo title/message strings.
+    // The native reader restores the sender text, channel, and Reply /
+    // Mark as read / Mute from the wrapped JSON. Needs a native rebuild.
     './plugins/withChatNotificationActions',
   ],
   extra: {

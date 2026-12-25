@@ -20,6 +20,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { getToken } from '../storage/tokenStorage';
+import { unwrapPushData } from './unwrapPushData';
 
 export const BACKGROUND_CHAT_DELIVERY_TASK = 'BACKGROUND_CHAT_DELIVERY';
 
@@ -43,12 +44,17 @@ function extractChannelKey(
   const notif = d['notification'] as
     | { request?: { content?: { data?: Record<string, unknown> } } }
     | undefined;
-  if (notif?.request?.content?.data?.['channelKey']) {
-    return notif.request.content.data['channelKey'] as string;
+  const notifData = unwrapPushData(
+    notif?.request?.content?.data as Record<string, unknown> | undefined,
+  );
+  if (typeof notifData?.['channelKey'] === 'string') {
+    return notifData['channelKey'] as string;
   }
 
   // Shape 2: { data: { channelKey } } (Expo bare data push)
-  const inner = d['data'] as Record<string, unknown> | undefined;
+  const inner = unwrapPushData(
+    d['data'] as Record<string, unknown> | undefined,
+  );
   if (typeof inner?.['channelKey'] === 'string') return inner['channelKey'];
 
   // Shape 3: top-level channelKey

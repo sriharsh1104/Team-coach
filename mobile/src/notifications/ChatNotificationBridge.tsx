@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../auth/AuthContext';
 import { requestOpenChat } from './openChatChannel';
 import { prefetchChannelHistory } from '../chat/prefetchChatHistories';
+import { unwrapPushData } from './unwrapPushData';
 
 /** Process-wide so remounts don't re-open the same notification. */
 const handledKeys = new Set<string>();
@@ -52,7 +53,7 @@ function readChatPush(
 } | null {
   if (!response) return null;
   if (!isDefaultTap(response.actionIdentifier, Notifications)) return null;
-  const data = response.notification.request.content.data;
+  const data = unwrapPushData(response.notification.request.content.data);
   if (!isChatPush(data)) return null;
   return {
     channelKey: data.channelKey,

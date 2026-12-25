@@ -8,6 +8,7 @@ import {
   prefetchChannelHistory,
   warmInboxPreviewFromPush,
 } from '../chat/prefetchChatHistories';
+import { unwrapPushData } from './unwrapPushData';
 
 const CHAT_REPLY_CATEGORY = 'chat_reply';
 const CHAT_REPLY_ACTION = 'REPLY';
@@ -43,9 +44,11 @@ async function doRegister() {
     const Notifications = require('expo-notifications') as typeof import('expo-notifications');
     Notifications.setNotificationHandler({
       handleNotification: async (notification) => {
-        const data = notification.request.content.data as
-          | { channelKey?: string; type?: string }
-          | undefined;
+        const data = unwrapPushData(
+          notification.request.content.data as
+            | Record<string, unknown>
+            | undefined,
+        ) as { channelKey?: string; type?: string } | undefined;
         const isChatPush =
           data?.type === 'chat_unread' || data?.type === 'chat_mention';
         // App is open: unread counts and the thread itself update over the
@@ -212,8 +215,16 @@ function attachDeliveryListener(
   if (deliveryListenerAttached) return;
   deliveryListenerAttached = true;
   Notifications.addNotificationReceivedListener((notification) => {
-    const data = notification.request.content.data as
-      | { channelKey?: string; type?: string }
+    const data = unwrapPushData(
+      notification.request.content.data as Record<string, unknown> | undefined,
+    ) as
+      | {
+          channelKey?: string;
+          type?: string;
+          preview?: unknown;
+          message?: unknown;
+          unreadCount?: unknown;
+        }
       | undefined;
     const isChatPush =
       data?.type === 'chat_unread' ||
@@ -226,15 +237,15 @@ function attachDeliveryListener(
     warmInboxPreviewFromPush({
       channelKey,
       preview:
-        typeof content.body === 'string'
+        typeof content.body === 'string' && content.body.trim()
           ? content.body
-          : typeof (data as { preview?: unknown })?.preview === 'string'
-            ? String((data as { preview?: string }).preview)
-            : null,
+          : typeof data?.preview === 'string'
+            ? data.preview
+            : typeof data?.message === 'string'
+              ? data.message
+              : null,
       unreadCount:
-        typeof (data as { unreadCount?: unknown })?.unreadCount === 'number'
-          ? (data as { unreadCount: number }).unreadCount
-          : null,
+        typeof data?.unreadCount === 'number' ? data.unreadCount : null,
     });
     // Fire-and-forget — delivery tick is best-effort, never block anything.
     void chatApi
@@ -252,9 +263,11 @@ function attachReplyListener(
   replyListenerAttached = true;
   Notifications.addNotificationResponseReceivedListener((response) => {
     const actionId = response.actionIdentifier;
-    const data = response.notification.request.content.data as
-      | { channelKey?: string; type?: string }
-      | undefined;
+    const data = unwrapPushData(
+      response.notification.request.content.data as
+        | Record<string, unknown>
+        | undefined,
+    );
     const channelKey =
       typeof data?.channelKey === 'string' ? data.channelKey : null;
     if (!channelKey) return;
@@ -279,9 +292,9 @@ function attachReplyListener(
           void Notifications.getPresentedNotificationsAsync()
             .then((presented) => {
               const toRemove = presented.filter((n) => {
-                const d = n.request.content.data as
-                  | { channelKey?: string }
-                  | undefined;
+                const d = unwrapPushData(
+                  n.request.content.data as Record<string, unknown> | undefined,
+                );
                 return d?.channelKey === channelKey;
               });
               return Promise.all(
