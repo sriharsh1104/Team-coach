@@ -52,7 +52,7 @@ describe('PushNotificationService', () => {
     expect(body[0].priority).toBe('high');
   });
 
-  it('sends Android chat_reply pushes as data-only so shade actions attach in background', async () => {
+  it('keeps the sender name and message on Android chat pushes', async () => {
     fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
     await new PushNotificationService().send([
       {
@@ -70,19 +70,19 @@ describe('PushNotificationService', () => {
       to: string;
       title?: string;
       body?: string;
+      channelId?: string;
+      categoryId?: string;
       data?: { title?: string; message?: string; categoryId?: string };
     }>;
     expect(body[0].to).toBe(A);
-    expect(body[0].title).toBeUndefined();
-    expect(body[0].body).toBeUndefined();
-    // Top-level channelId makes Expo send an FCM notification-message, which
-    // the OS draws with an empty title and no shade actions.
-    expect((body[0] as { channelId?: string }).channelId).toBeUndefined();
+    expect(body[0].title).toBe('Rhea');
+    expect(body[0].body).toBe('gg');
+    expect(body[0].channelId).toBe('chat');
+    expect(body[0].categoryId).toBe('chat_reply');
     expect(body[0].data).toMatchObject({
       title: 'Rhea',
       message: 'gg',
       categoryId: 'chat_reply',
-      channelId: 'chat',
       channelKey: 'dm:a:b',
     });
   });

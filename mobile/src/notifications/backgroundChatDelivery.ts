@@ -16,6 +16,7 @@
  * (required by Expo's task manager).
  */
 
+import { Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
@@ -90,6 +91,85 @@ function isChatPush(
   return extractChannelKey(taskData) !== null;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** Visible title/body for a chat push, including Expo's wrapped data-only shape. */
+export function chatPushPreview(
+  taskData: TaskManager.TaskManagerTaskBody['data'],
+): { title: string; body: string; data: Record<string, unknown> } | null {
+  if (!taskData || typeof taskData !== 'object') return null;
+  const root = taskData as Record<string, unknown>;
+  const notif = asRecord(root['notification']);
+  const request = asRecord(notif?.['request']);
+  const content = asRecord(request?.['content']);
+  const remote = asRecord(notif?.['remoteMessage']) ?? asRecord(asRecord(request?.['trigger'])?.['remoteMessage']);
+  const remoteData = unwrapPushData(asRecord(remote?.['data']));
+  const contentData = unwrapPushData(asRecord(content?.['data']));
+  const inner = unwrapPushData(asRecord(root['data']));
+  const data = contentData ?? remoteData ?? inner ?? unwrapPushData(root) ?? {};
+
+  const title =
+    (typeof content?.['title'] === 'string' && content['title'].trim()) ||
+    (typeof data['title'] === 'string' && data['title'].trim()) ||
+    (typeof data['senderName'] === 'string' && data['senderName'].trim()) ||
+    '';
+  const body =
+    (typeof content?.['body'] === 'string' && content['body'].trim()) ||
+    (typeof data['message'] === 'string' && data['message'].trim()) ||
+    (typeof data['preview'] === 'string' && data['preview'].trim()) ||
+    '';
+  if (!title && !body) return null;
+  return {
+    title: title || 'Sacred Team Coach',
+    body: body || 'New message',
+    data,
+  };
+}
+
+function isDataOnlyPush(
+  taskData: TaskManager.TaskManagerTaskBody['data'],
+): boolean {
+  if (!taskData || typeof taskData !== 'object') return false;
+  const root = taskData as Record<string, unknown>;
+  const notif = asRecord(root['notification']);
+  const request = asRecord(notif?.['request']);
+  const content = asRecord(request?.['content']);
+  const remote =
+    asRecord(notif?.['remoteMessage']) ??
+    asRecord(asRecord(request?.['trigger'])?.['remoteMessage']) ??
+    asRecord(root['remoteMessage']);
+  if (remote && remote['notification'] == null) return true;
+  const title = typeof content?.['title'] === 'string' ? content['title'].trim() : '';
+  const body = typeof content?.['body'] === 'string' ? content['body'].trim() : '';
+  return !title && !body;
+}
+
+async function presentChatPushIfNeeded(
+  taskData: TaskManager.TaskManagerTaskBody['data'],
+): Promise<void> {
+  if (!isChatPush(taskData) || !isDataOnlyPush(taskData)) return;
+  const preview = chatPushPreview(taskData);
+  if (!preview) return;
+  const channelKey =
+    typeof preview.data.channelKey === 'string' ? preview.data.channelKey : 'org';
+  await Notifications.scheduleNotificationAsync({
+    identifier: `chat-push:${channelKey}`,
+    content: {
+      title: preview.title,
+      body: preview.body,
+      data: preview.data,
+      sound: 'default',
+      categoryIdentifier: 'chat_reply',
+      ...(Platform.OS === 'android' ? { channelId: 'chat' } : null),
+    },
+    trigger: null,
+  });
+}
+
 TaskManager.defineTask(
   BACKGROUND_CHAT_DELIVERY_TASK,
   async ({ data, error }: TaskManager.TaskManagerTaskBody) => {
@@ -99,6 +179,9 @@ TaskManager.defineTask(
     }
     try {
       if (!isChatPush(data)) return;
+      await presentChatPushIfNeeded(data).catch((err) => {
+        console.warn('[bgDelivery] present chat push failed:', err);
+      });
       const channelKey = extractChannelKey(data) ?? 'org';
       const token = await getToken();
       if (!token) return;
