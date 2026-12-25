@@ -7902,7 +7902,7 @@ button.linkish:hover {
 /* ---- Desktop Go Live (Tauri + ffmpeg) ---- */
 .go-live-widget {
   position: fixed;
-  z-index: 40;
+  z-index: 80;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);

@@ -38,8 +38,14 @@ internal object LiveBridge {
 
   fun resolveStart() {
     main.post {
+      if (live.getAndSet(true)) {
+        // Encoder start and the first RTMP success both call this — keep
+        // the LIVE timer from resetting, and resolve the start promise once.
+        startPromise?.resolve(null)
+        startPromise = null
+        return@post
+      }
       starting.set(false)
-      live.set(true)
       paused.set(false)
       muted.set(false)
       faceCam.set(false)

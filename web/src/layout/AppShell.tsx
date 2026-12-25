@@ -14,6 +14,7 @@ import { RouteTransition } from '../ui/RouteTransition';
 import { SesLoader } from '../ui/SesLoader';
 import { prefetchByPath } from '../routes/lazyPages';
 import { SidebarSection, pathMatchesSection } from './SidebarSection';
+import { DesktopLiveWidget } from '../live/DesktopLiveWidget';
 
 type NavItem = { to: string; label: string; end?: boolean; badge?: number };
 
@@ -155,6 +156,7 @@ export function AppShell() {
 
   return (
     <div className="shell">
+      <DesktopLiveWidget />
       <div className="brand-watermark" aria-hidden="true">
         <img src="/sacred-logo-512.png" alt="" />
       </div>

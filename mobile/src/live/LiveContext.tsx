@@ -282,6 +282,11 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
           emitToast('Rebuild the Android app to enable Go Live');
           return false;
         }
+        if (isLiveStreaming()) {
+          setLive(true);
+          setStarting(false);
+          if (!timerRef.current) beginTimer();
+        }
         // A call already playing is locked to Android's voice-call audio
         // path, which the platform refuses to let the broadcast capture.
         // Rejoining builds it as media audio, which does reach viewers.
@@ -296,7 +301,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [starting],
+    [beginTimer, starting],
   );
 
   const stopLive = useCallback(async () => {

@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::State;
 
@@ -56,8 +56,23 @@ fn resolve_ffmpeg() -> Option<String> {
             #[cfg(target_os = "linux")]
             {
                 candidates.push(dir.join("ffmpeg").display().to_string());
+                // `tauri dev` keeps the target-triple sidecar name.
+                candidates.push(
+                    dir.join("ffmpeg-x86_64-unknown-linux-gnu")
+                        .display()
+                        .to_string(),
+                );
                 // Some Linux layouts nest helpers under the same prefix.
                 candidates.push(dir.join("bin").join("ffmpeg").display().to_string());
+                // Debug/release live in src-tauri/target/{debug,release}.
+                candidates.push(
+                    dir.join("..")
+                        .join("..")
+                        .join("binaries")
+                        .join("ffmpeg-x86_64-unknown-linux-gnu")
+                        .display()
+                        .to_string(),
+                );
             }
         }
     }
@@ -287,12 +302,139 @@ fn chrono_like_stamp() -> String {
     format!("{secs}")
 }
 
+fn ffmpeg_devices(bin: &str) -> String {
+    Command::new(bin)
+        .args(["-hide_banner", "-devices"])
+        .output()
+        .ok()
+        .map(|out| {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+            text
+        })
+        .unwrap_or_default()
+}
+
+fn device_listed(devices: &str, name: &str) -> bool {
+    devices.lines().any(|line| {
+        line.split_whitespace()
+            .any(|token| token.eq_ignore_ascii_case(name))
+    })
+}
+
+fn silent_audio_args() -> Vec<String> {
+    vec![
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        "anullsrc=channel_layout=stereo:sample_rate=44100".into(),
+    ]
+}
+
+fn audio_device_opens(ffmpeg: &str, format: &str) -> bool {
+    let mut child = match Command::new(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            format,
+            "-i",
+            "default",
+            "-t",
+            "0.3",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {
+                if start.elapsed() > std::time::Duration::from_millis(1200) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    // A hung capture device would stall the real stream too.
+                    return false;
+                }
+                thread::sleep(std::time::Duration::from_millis(40));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+fn is_video_capture_failure(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("x11grab")
+        || lower.contains("gdigrab")
+        || lower.contains("cannot open display")
+        || lower.contains("unable to capture")
+        || (lower.contains("video") && lower.contains("error"))
+}
+
+/// Bundled static ffmpeg often ships without Pulse/PipeWire. Try real
+/// capture first, then fall back to silent AAC so YouTube still gets a stream.
+fn audio_input_plans(ffmpeg: &str) -> Vec<Vec<String>> {
+    let devices = ffmpeg_devices(ffmpeg);
+    let mut plans: Vec<Vec<String>> = Vec::new();
+
+    #[cfg(target_os = "linux")]
+    {
+        if device_listed(&devices, "pulse") && audio_device_opens(ffmpeg, "pulse") {
+            plans.push(vec![
+                "-f".into(),
+                "pulse".into(),
+                "-i".into(),
+                "default".into(),
+            ]);
+        }
+        if device_listed(&devices, "alsa") && audio_device_opens(ffmpeg, "alsa") {
+            plans.push(vec![
+                "-f".into(),
+                "alsa".into(),
+                "-i".into(),
+                "default".into(),
+            ]);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if device_listed(&devices, "wasapi") && audio_device_opens(ffmpeg, "wasapi") {
+            plans.push(vec![
+                "-f".into(),
+                "wasapi".into(),
+                "-i".into(),
+                "default".into(),
+            ]);
+        }
+    }
+
+    plans.push(silent_audio_args());
+    plans
+}
+
 /// Capture + encode args, ending with tee (or single flv) outputs.
 fn build_ffmpeg_args(
     quality: &str,
     bitrate_kbps: Option<u32>,
     destinations: &[String],
     record_path: Option<&str>,
+    audio_input: &[String],
 ) -> Result<Vec<String>, String> {
     let profile = profile_for(quality, bitrate_kbps);
     let (cap_w, cap_h) = screen_size();
@@ -321,11 +463,8 @@ fn build_ffmpeg_args(
             "1".into(),
             "-i".into(),
             format!("{display}+0,0"),
-            "-f".into(),
-            "pulse".into(),
-            "-i".into(),
-            "default".into(),
         ]);
+        args.extend(audio_input.iter().cloned());
     }
 
     #[cfg(target_os = "windows")]
@@ -345,11 +484,8 @@ fn build_ffmpeg_args(
             "1".into(),
             "-i".into(),
             "desktop".into(),
-            "-f".into(),
-            "wasapi".into(),
-            "-i".into(),
-            "default".into(),
         ]);
+        args.extend(audio_input.iter().cloned());
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -382,6 +518,12 @@ fn build_ffmpeg_args(
         "160k".into(),
         "-ar".into(),
         "44100".into(),
+        "-ac".into(),
+        "2".into(),
+        "-map".into(),
+        "0:v:0".into(),
+        "-map".into(),
+        "1:a:0".into(),
     ]);
 
     let mut tee_parts: Vec<String> = Vec::new();
@@ -411,6 +553,78 @@ fn build_ffmpeg_args(
     }
 
     Ok(args)
+}
+
+fn spawn_and_settle(ffmpeg: &str, args: &[String]) -> Result<Child, String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start ffmpeg ({ffmpeg}): {e}"))?;
+
+    let log = Arc::new(Mutex::new(String::new()));
+    if let Some(stderr) = child.stderr.take() {
+        let sink = Arc::clone(&log);
+        thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().flatten() {
+                if line.contains("Error")
+                    || line.contains("error")
+                    || line.contains("Connection")
+                    || line.contains("Unknown input format")
+                    || line.contains("No such device")
+                {
+                    eprintln!("[go-live] {line}");
+                }
+                if let Ok(mut buf) = sink.lock() {
+                    if buf.len() < 4000 {
+                        if !buf.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str(&line);
+                    }
+                }
+            }
+        });
+    }
+
+    // Brief settle — if ffmpeg dies immediately, surface a clear error.
+    thread::sleep(std::time::Duration::from_millis(900));
+    match child.try_wait() {
+        Ok(Some(status)) => {
+            thread::sleep(std::time::Duration::from_millis(80));
+            let detail = log
+                .lock()
+                .ok()
+                .map(|buf| {
+                    buf.lines()
+                        .rev()
+                        .find(|line| {
+                            let lower = line.to_ascii_lowercase();
+                            lower.contains("error")
+                                || lower.contains("unknown input")
+                                || lower.contains("no such")
+                                || lower.contains("failed")
+                        })
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            if detail.is_empty() {
+                Err(format!(
+                    "ffmpeg exited immediately ({status}). Check screen capture and the stream URL/key."
+                ))
+            } else {
+                Err(format!("ffmpeg exited immediately: {detail}"))
+            }
+        }
+        Ok(None) => Ok(child),
+        Err(e) => Err(format!("ffmpeg status check failed: {e}")),
+    }
 }
 
 fn stop_child(child: &mut Option<Child>) {
@@ -502,7 +716,7 @@ pub fn live_start(
     };
 
     let q = normalize_quality(&quality);
-    let args = build_ffmpeg_args(q, bitrate_kbps, &dests, record_path.as_deref())?;
+    let audio_plans = audio_input_plans(&ffmpeg);
 
     let mut guard = state.child.lock().unwrap_or_else(|e| e.into_inner());
     if child_running(&mut guard) {
@@ -510,40 +724,34 @@ pub fn live_start(
     }
     stop_child(&mut guard);
 
-    let mut cmd = Command::new(&ffmpeg);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Failed to start ffmpeg ({ffmpeg}): {e}"))?;
-
-    if let Some(stderr) = child.stderr.take() {
-        thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines().flatten() {
-                if line.contains("Error") || line.contains("error") || line.contains("Connection")
-                {
-                    eprintln!("[go-live] {line}");
+    let mut last_error = String::from("ffmpeg could not start capture");
+    let mut started: Option<Child> = None;
+    for (index, audio_input) in audio_plans.iter().enumerate() {
+        let args = build_ffmpeg_args(
+            q,
+            bitrate_kbps,
+            &dests,
+            record_path.as_deref(),
+            audio_input,
+        )?;
+        match spawn_and_settle(&ffmpeg, &args) {
+            Ok(child) => {
+                started = Some(child);
+                break;
+            }
+            Err(err) => {
+                last_error = err;
+                if is_video_capture_failure(&last_error) {
+                    break;
+                }
+                let more = index + 1 < audio_plans.len();
+                if more {
+                    eprintln!("[go-live] audio capture failed, trying fallback: {last_error}");
                 }
             }
-        });
-    }
-
-    // Brief settle — if ffmpeg dies immediately, surface a clear error.
-    thread::sleep(std::time::Duration::from_millis(800));
-    match child.try_wait() {
-        Ok(Some(status)) => {
-            return Err(format!(
-                "ffmpeg exited immediately ({status}). Check mic/screen permissions and the stream URL/key."
-            ));
         }
-        Ok(None) => {}
-        Err(e) => return Err(format!("ffmpeg status check failed: {e}")),
     }
-
+    let child = started.ok_or(last_error)?;
     *guard = Some(child);
     if let Ok(mut s) = state.streaming.lock() {
         *s = !dests.is_empty();
@@ -589,5 +797,14 @@ mod tests {
         assert_eq!(clamped.bitrate_k, 1_500);
         let hd = profile_for("1080", Some(9000));
         assert_eq!((hd.width, hd.height, hd.bitrate_k), (1920, 1080, 9000));
+    }
+
+    #[test]
+    fn silent_audio_is_always_a_fallback_plan() {
+        let silent = super::silent_audio_args();
+        assert_eq!(silent[1], "lavfi");
+        assert!(silent[3].contains("anullsrc"));
+        assert!(super::device_listed(" D  x11grab\n D  alsa\n", "alsa"));
+        assert!(!super::device_listed(" D  x11grab\n D  alsa\n", "pulse"));
     }
 }

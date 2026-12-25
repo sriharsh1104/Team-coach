@@ -544,8 +544,9 @@ class LiveStreamService : Service() {
         Log.i(TAG, "connected[$index] ${labelAt(index)} (first=$first alive=${aliveCount.get()})")
         // YouTube needs an early IDR or Studio sits on “Starting…” with no preview.
         bumpKeyframes()
+        connectWatchdog?.let { main.removeCallbacks(it) }
         if (first) {
-          LiveBridge.resolveStart()
+          if (!LiveBridge.live.get()) LiveBridge.resolveStart()
           showControlsBubble()
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -793,10 +794,30 @@ class LiveStreamService : Service() {
       } else {
         startMulti(urls, proj, size)
       }
+      // Capture is running — show LIVE + timer immediately. Ingest success
+      // still drives YouTube/Twitch/Kick; a hung RTMP handshake must not
+      // hide the widget.
+      if (!stopping.get()) {
+        LiveBridge.resolveStart()
+        showControlsBubble()
+        armConnectWatchdog()
+      }
     } catch (err: Exception) {
       Log.e(TAG, "stream setup failed", err)
       fail(err.message ?: "Could not prepare live encoder")
     }
+  }
+
+  private var connectWatchdog: Runnable? = null
+
+  private fun armConnectWatchdog() {
+    connectWatchdog?.let { main.removeCallbacks(it) }
+    val watch = Runnable {
+      if (stopping.get() || successCount.get() > 0) return@Runnable
+      fail("Could not connect to the stream server. Re-copy the YouTube Stream URL + Key and try again.")
+    }
+    connectWatchdog = watch
+    main.postDelayed(watch, 25_000L)
   }
 
   /**
@@ -1062,6 +1083,8 @@ class LiveStreamService : Service() {
 
   private fun stopLive(reason: String) {
     if (!stopping.compareAndSet(false, true)) return
+    connectWatchdog?.let { main.removeCallbacks(it) }
+    connectWatchdog = null
     hideControlsBubble()
     faceCamWanted.set(false)
     detachFaceCam()
@@ -1107,6 +1130,8 @@ class LiveStreamService : Service() {
 
   private fun fail(message: String) {
     stopping.set(true)
+    connectWatchdog?.let { main.removeCallbacks(it) }
+    connectWatchdog = null
     hideControlsBubble()
     faceCamWanted.set(false)
     detachFaceCam()

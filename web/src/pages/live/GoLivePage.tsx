@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -43,13 +43,6 @@ const APK_URL =
   import.meta.env.VITE_APK_URL?.trim() ||
   'https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk';
 
-function formatElapsed(sec: number) {
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 /**
  * Go Live inside the installed Sacred Esports desktop app (Linux/Windows).
  * Screen + system audio → YouTube / Twitch / Kick (multi-dest) + optional local record.
@@ -66,8 +59,6 @@ export function GoLivePage() {
   const [title, setTitle] = useState('');
   const [quality, setQuality] = useState<LiveEncodeQuality>('720');
   const [bitrate, setBitrate] = useState(defaultLiveBitrate('720'));
-  const [elapsed, setElapsed] = useState(0);
-  const startedAt = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -141,34 +132,27 @@ export function GoLivePage() {
   }, [editPlatform, loading, applyPreset]);
 
   useEffect(() => {
-    if (!capturing) return;
-    const id = setInterval(() => {
+    const sync = () => {
       void getDesktopLiveStatus()
         .then((s) => {
           setStreaming(s.streaming);
           setRecording(s.recording);
           setFfmpegOk(s.ffmpegAvailable);
-          if (!s.streaming && !s.recording) {
+          if (!s.streaming && !s.recording && capturing) {
             setStatusMsg('Capture ended');
           }
         })
         .catch(() => undefined);
-    }, 4000);
-    return () => clearInterval(id);
-  }, [capturing]);
-
-  useEffect(() => {
+    };
+    window.addEventListener('sacred-desktop-live', sync);
     if (!capturing) {
-      startedAt.current = null;
-      setElapsed(0);
-      return;
+      return () => window.removeEventListener('sacred-desktop-live', sync);
     }
-    if (startedAt.current == null) startedAt.current = Date.now();
-    const id = window.setInterval(() => {
-      const start = startedAt.current ?? Date.now();
-      setElapsed(Math.floor((Date.now() - start) / 1000));
-    }, 1000);
-    return () => window.clearInterval(id);
+    const id = setInterval(sync, 4000);
+    return () => {
+      window.removeEventListener('sacred-desktop-live', sync);
+      clearInterval(id);
+    };
   }, [capturing]);
 
   const togglePlatform = (id: LivePlatform) => {
@@ -264,13 +248,7 @@ export function GoLivePage() {
       });
       setStreaming(status.streaming);
       setRecording(status.recording);
-      // The encode grabs the whole desktop. Park this window so the game
-      // fills the frame instead of this page sitting in the middle.
-      try {
-        await getCurrentWindow().minimize();
-      } catch {
-        /* window API unavailable outside the desktop shell */
-      }
+      window.dispatchEvent(new Event('sacred-desktop-live'));
       if (status.recordPath) setRecordPath(status.recordPath);
       const labels = readyPlatforms
         .map((id) => LIVE_PLATFORMS.find((p) => p.id === id)?.label ?? id)
@@ -301,6 +279,7 @@ export function GoLivePage() {
       setStreaming(false);
       setRecording(false);
       setStatusMsg('Stopped');
+      window.dispatchEvent(new Event('sacred-desktop-live'));
       try {
         const win = getCurrentWindow();
         await win.unminimize();
@@ -373,24 +352,11 @@ export function GoLivePage() {
 
   return (
     <div className="page go-live-page">
-      {capturing ? (
-        <div className="go-live-widget" role="status">
-          <span className="go-live-widget-dot" aria-hidden="true" />
-          <strong>{recording && !streaming ? 'REC' : 'LIVE'}</strong>
-          <time dateTime={`PT${elapsed}S`}>{formatElapsed(elapsed)}</time>
-          <span>
-            {quality === '1440' ? '2K' : `${quality}p`} · {bitrate} kbps
-          </span>
-          <button type="button" onClick={() => void onEndAll()} disabled={busy}>
-            {busy ? 'Stopping…' : 'End'}
-          </button>
-        </div>
-      ) : null}
       <div className="go-live-stage" aria-hidden={!capturing}>
         <div className="go-live-stage-fill">
           <p>
             {capturing
-              ? 'Full desktop is on the stream. Switch to the game — this window minimizes so the game covers the frame.'
+              ? 'Full desktop is on the stream. Switch to the game — LIVE and the timer stay in the bar at the top.'
               : `Output ${liveOutputSize(quality)} covers the whole frame. Start streaming, then open the game.`}
           </p>
         </div>
@@ -426,7 +392,11 @@ export function GoLivePage() {
           {saveMsg}
         </p>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
       {recordPath && recording ? (
         <p className="muted">Saving to {recordPath}</p>
       ) : null}
