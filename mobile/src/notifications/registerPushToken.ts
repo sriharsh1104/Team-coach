@@ -2,7 +2,6 @@ import { AppState, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as usersApi from '../api/users';
 import * as chatApi from '../api/chat';
-import { getActiveChatChannel } from './activeChatChannel';
 import { getToken } from '../storage/tokenStorage';
 import { registerBackgroundChatDeliveryTask } from './backgroundChatDelivery';
 import {
@@ -47,14 +46,12 @@ async function doRegister() {
         const data = notification.request.content.data as
           | { channelKey?: string; type?: string }
           | undefined;
-        const active = getActiveChatChannel();
         const isChatPush =
           data?.type === 'chat_unread' || data?.type === 'chat_mention';
-        // Already staring at this thread — don't flash a system banner on top.
-        // Otherwise always show the OS push (no in-app header toast anymore).
-        const viewingThread =
-          !!active && !!data?.channelKey && data.channelKey === active;
-        const suppress = isChatPush && viewingThread;
+        // App is open: unread counts and the thread itself update over the
+        // socket. A system banner on top of that is noise.
+        const appOpen = AppState.currentState === 'active';
+        const suppress = isChatPush && appOpen;
 
         return {
           shouldShowAlert: !suppress,
@@ -162,7 +159,12 @@ async function doRegister() {
       projectId ? { projectId } : undefined,
     );
 
-    await usersApi.setPushToken(tokenResponse.data);
+    await usersApi.setPushToken(
+      tokenResponse.data,
+      Platform.OS === 'ios' || Platform.OS === 'android'
+        ? Platform.OS
+        : undefined,
+    );
     ensureAppStateReregister();
   } catch (err) {
     console.warn('Push notification registration skipped:', err);

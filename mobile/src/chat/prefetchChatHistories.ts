@@ -13,9 +13,13 @@ import {
 } from '../api/queryCache';
 import { upsertLocalMessages } from './localDb';
 
-/** Cap background prefetch so boot stays light on data + battery. */
-export const MAX_PREFETCH_CHANNELS = 8;
-const CONCURRENCY = 3;
+/**
+ * Warm every inbox thread on boot so opening a chat paints from disk.
+ * Cap stays high enough for a full roster of DMs + group rooms without
+ * downloading the entire org history in one go.
+ */
+export const MAX_PREFETCH_CHANNELS = 40;
+const CONCURRENCY = 4;
 const MIN_INTERVAL_MS = 8_000;
 
 let inFlight: Promise<void> | null = null;
@@ -29,7 +33,7 @@ function newestDurableId(rows: ChatMessage[]): string | undefined {
   return undefined;
 }
 
-function mergeMessages(
+export function mergeChatMessages(
   existing: ChatMessage[],
   incoming: ChatMessage[],
 ): ChatMessage[] {
@@ -160,7 +164,7 @@ async function syncOneChannel(channelKey: string): Promise<void> {
         after: cursor,
       });
       if (!page.length) break;
-      merged = mergeMessages(merged, page);
+      merged = mergeChatMessages(merged, page);
       persistChannelHistory(channelKey, merged);
       if (page.length < CHAT_HISTORY_PAGE_SIZE) break;
       const next = newestDurableId(page);
@@ -174,7 +178,7 @@ async function syncOneChannel(channelKey: string): Promise<void> {
   if (history.length) {
     persistChannelHistory(
       channelKey,
-      mergeMessages([], history),
+      mergeChatMessages([], history),
     );
   }
 }
@@ -209,7 +213,7 @@ export function warmChatCacheFromLiveMessage(message: ChatMessage): void {
   const cacheKey = CacheKeys.chatHistory(channelKey, false);
   const cached = cacheGet<ChatMessage[]>(cacheKey) ?? [];
   if (cached.some((m) => m.id === message.id)) return;
-  persistChannelHistory(channelKey, mergeMessages(cached, [message]));
+  persistChannelHistory(channelKey, mergeChatMessages(cached, [message]));
 }
 
 /**

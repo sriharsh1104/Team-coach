@@ -48,11 +48,17 @@ import {
 } from '../../chat/chatThread';
 import {
   enqueueOutbox,
+  listOutboxForChannel,
   loadLocalChannelMessages,
   removeOutbox,
   upsertLocalMessages,
 } from '../../chat/localDb';
-import { flushOutbox } from '../../chat/outboxFlush';
+import {
+  flushOutbox,
+  pendingMessagesFromOutbox,
+  subscribeOutbox,
+} from '../../chat/outboxFlush';
+import { mergeChatMessages } from '../../chat/prefetchChatHistories';
 import { AttachMenu, AttachOption } from './AttachMenu';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageSelectMoreSheet } from './MessageSelectMoreSheet';
@@ -78,7 +84,7 @@ import {
 } from './chatMentions';
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { isOnline } from '../../net/networkStatus';
+import { isOnline, subscribeNetworkStatus } from '../../net/networkStatus';
 import { haptic } from '../../ui/haptics';
 import { emitToast } from '../../ui/toastBus';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
@@ -537,28 +543,40 @@ export function ChatScreen({
       const cached = cacheGet<ChatMessage[]>(
         CacheKeys.chatHistory(channelKey, starredOnly),
       );
-      if (cached?.length) {
-        applyHistory(cached, 'replace');
+      const sqliteRows = starredOnly
+        ? []
+        : ((await loadLocalChannelMessages(
+            channelKey,
+          )) as unknown as ChatMessage[]);
+      const queued = starredOnly
+        ? []
+        : pendingMessagesFromOutbox(
+            await listOutboxForChannel(channelKey),
+            { id: user?.id ?? '', name: user?.name },
+          );
+      if (cancelled) return;
+      const local = mergeChatMessages(
+        mergeChatMessages(cached ?? [], sqliteRows),
+        queued,
+      );
+      const pendingQueued = queued.filter(
+        (m) => !local.some((row) => row.clientId === m.id || row.id === m.id),
+      );
+      const painted = [...local, ...pendingQueued];
+      if (painted.length) {
+        applyHistory(painted, 'replace');
         initialScrollDoneRef.current = true;
         setListReady(true);
         return;
       }
-      const sqliteRows = await loadLocalChannelMessages(channelKey);
-      if (cancelled) return;
-      if (sqliteRows.length) {
-        applyHistory(sqliteRows as unknown as ChatMessage[], 'replace');
-        initialScrollDoneRef.current = true;
-        setListReady(true);
-      } else {
-        setMessages([]);
-        setListReady(false);
-      }
+      setMessages([]);
+      setListReady(false);
     })();
     return () => {
       cancelled = true;
       setActiveChatChannel(null);
     };
-  }, [applyHistory, channelKey, starredOnly]);
+  }, [applyHistory, channelKey, starredOnly, user?.id, user?.name]);
 
   // Keep disk/RAM warm so the next open paints without waiting on HTTP.
   useEffect(() => {
@@ -585,14 +603,36 @@ export function ChatScreen({
       if (cancelled) return;
       const historyKey = CacheKeys.chatHistory(channelKey, starredOnly);
       const cached = cacheGet<ChatMessage[]>(historyKey);
-      const hadCache = !!(cached && cached.length);
+      const sqliteRows = starredOnly
+        ? []
+        : ((await loadLocalChannelMessages(
+            channelKey,
+          )) as unknown as ChatMessage[]);
+      const queued = starredOnly
+        ? []
+        : pendingMessagesFromOutbox(
+            await listOutboxForChannel(channelKey),
+            { id: user?.id ?? '', name: user?.name },
+          );
+      if (cancelled) return;
+      const local = [
+        ...mergeChatMessages(cached ?? [], sqliteRows),
+        ...queued.filter(
+          (m) =>
+            !(cached ?? []).some(
+              (row) => row.clientId === m.id || row.id === m.id,
+            ) &&
+            !sqliteRows.some((row) => row.clientId === m.id || row.id === m.id),
+        ),
+      ];
+      const hadCache = local.length > 0;
       if (hadCache && !cancelled) {
         stickToBottomRef.current = openUnreadRef.current <= 0;
-        applyHistory(cached, 'replace');
+        applyHistory(local, 'replace');
         revealList();
       }
       try {
-        const afterId = hadCache ? newestDurableId(cached!) : undefined;
+        const afterId = hadCache ? newestDurableId(local) : undefined;
         if (afterId) {
           // Local tip already on screen — only pull what we don't have.
           await syncNewerThan(afterId);
@@ -885,6 +925,50 @@ export function ChatScreen({
     });
     return () => sub.remove();
   }, [channelKey, refreshHistory, scrollToLatest]);
+
+  // Network back / outbox drain: WhatsApp-style auto-send without a tap.
+  useEffect(() => {
+    const retry = () => {
+      void flushOutbox().then((n) => {
+        if (n > 0) void refreshHistory();
+      });
+    };
+    const unsubNet = subscribeNetworkStatus((online) => {
+      if (!online) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id.startsWith('pending:')
+              ? { ...m, sendPending: true, sendFailed: false }
+              : m,
+          ),
+        );
+        return;
+      }
+      retry();
+    });
+    const unsubOutbox = subscribeOutbox((event) => {
+      if (event.channelKey !== channelKey) return;
+      if (event.sent) {
+        void refreshHistory();
+        return;
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === event.clientId
+            ? {
+                ...m,
+                sendFailed: isOnline(),
+                sendPending: !isOnline(),
+              }
+            : m,
+        ),
+      );
+    });
+    return () => {
+      unsubNet();
+      unsubOutbox();
+    };
+  }, [channelKey, refreshHistory]);
 
   const prevLenRef = useRef(0);
   useEffect(() => {
@@ -1789,20 +1873,32 @@ export function ChatScreen({
     const clientId = msg.clientId ?? msg.id;
     if (!clientId.startsWith('pending:')) return;
     setMessages((prev) =>
-      prev.map((m) => (m.id === clientId ? { ...m, sendFailed: false } : m)),
+      prev.map((m) =>
+        m.id === clientId ? { ...m, sendFailed: false, sendPending: true } : m,
+      ),
     );
-    void emitMessage({
-      text: msg.text ?? undefined,
-      clientId,
-      replyToId: msg.replyToId ?? undefined,
-    }).then((ok) => {
-      if (!ok) {
+    void flushOutbox().then((n) => {
+      if (n > 0) {
+        void refreshHistory();
+        return;
+      }
+      void emitMessage({
+        text: msg.text ?? undefined,
+        clientId,
+        replyToId: msg.replyToId ?? undefined,
+      }).then((ok) => {
+        if (ok) {
+          void removeOutbox(clientId);
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === clientId ? { ...m, sendFailed: true } : m,
+            m.id === clientId
+              ? { ...m, sendFailed: isOnline(), sendPending: !isOnline() }
+              : m,
           ),
         );
-      }
+      });
     });
   };
 
@@ -1853,6 +1949,7 @@ export function ChatScreen({
       mediaType: null,
       createdAt: new Date().toISOString(),
       clientId,
+      sendPending: true,
       replyToId: parent?.id ?? null,
       replyTo: parent
         ? {
@@ -1877,6 +1974,17 @@ export function ChatScreen({
     setCaret(0);
     setReplyTo(null);
     clearTypingNow();
+    void enqueueOutbox({
+      id: clientId,
+      channelKey,
+      clientId,
+      text,
+      mediaUri: null,
+      mediaType: null,
+      mediaFileName: null,
+      replyToId: parent?.id ?? null,
+      createdAt: optimistic.createdAt,
+    });
     void emitMessage({
       text,
       clientId,
@@ -1886,22 +1994,15 @@ export function ChatScreen({
         void removeOutbox(clientId);
         return;
       }
-      void enqueueOutbox({
-        id: clientId,
-        channelKey,
-        clientId,
-        text,
-        mediaUri: null,
-        mediaType: null,
-        mediaFileName: null,
-        replyToId: parent?.id ?? null,
-        createdAt: optimistic.createdAt,
-      });
+      const online = isOnline();
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === clientId ? { ...m, sendFailed: true } : m,
+          m.id === clientId
+            ? { ...m, sendFailed: online, sendPending: !online }
+            : m,
         ),
       );
+      if (online) void flushOutbox();
     });
   }, [channelKey, clearTypingNow, draft, editingId, emitMessage, refreshHistory, replyTo, user]);
 
@@ -1937,19 +2038,37 @@ export function ChatScreen({
         mediaType: null,
         createdAt: new Date().toISOString(),
         clientId,
+        sendPending: true,
       };
       stickToBottomRef.current = true;
       setMessages((prev) =>
         prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic],
       );
+      void enqueueOutbox({
+        id: clientId,
+        channelKey,
+        clientId,
+        text: emoji,
+        mediaUri: null,
+        mediaType: null,
+        mediaFileName: null,
+        replyToId: null,
+        createdAt: optimistic.createdAt,
+      });
       void emitMessage({ text: emoji, clientId }).then((ok) => {
-        if (!ok) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === clientId ? { ...m, sendFailed: true } : m,
-            ),
-          );
+        if (ok) {
+          void removeOutbox(clientId);
+          return;
         }
+        const online = isOnline();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientId
+              ? { ...m, sendFailed: online, sendPending: !online }
+              : m,
+          ),
+        );
+        if (online) void flushOutbox();
       });
     },
     [channelKey, emitMessage, user],
@@ -2098,6 +2217,18 @@ export function ChatScreen({
       setMessages((prev) =>
         prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic],
       );
+      void enqueueOutbox({
+        id: clientId,
+        channelKey,
+        clientId,
+        text: extras.text?.trim() || null,
+        mediaUri: asset.uri,
+        mediaType,
+        mediaFileName: asset.fileName,
+        replyToId: parent?.id ?? null,
+        viewOnce: !!extras.viewOnce,
+        createdAt: optimistic.createdAt,
+      });
       void runPendingUpload(clientId);
     },
     [channelKey, runPendingUpload, user],
@@ -2712,7 +2843,9 @@ export function ChatScreen({
             showSeen={
               item.message.senderId === user?.id &&
               item.message.id === lastMineId &&
-              !item.message.sendFailed
+              !item.message.sendFailed &&
+              !item.message.sendPending &&
+              !item.message.id.startsWith('pending:')
             }
             tickState={tickState}
             tickLabel={tickLabel}

@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+  <queries>
+    <!-- Lets the update flow see Android's package installer on Android 11+. -->
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:mimeType="application/vnd.android.package-archive" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.INSTALL_PACKAGE" />
+      <data android:mimeType="application/vnd.android.package-archive" />
+    </intent>
+    <package android:name="com.android.packageinstaller" />
+    <package android:name="com.google.android.packageinstaller" />
+  </queries>
+
+  <application>
+    <!-- Receives the PackageInstaller result as an activity, so Android allows
+         it to open the install confirmation screen. -->
+    <activity
+      android:name=".ApkInstallActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+  </application>
+</manifest>

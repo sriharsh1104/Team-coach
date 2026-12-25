@@ -251,6 +251,13 @@ export async function listOutbox(): Promise<OutboxRow[]> {
   );
 }
 
+export async function listOutboxForChannel(
+  channelKey: string,
+): Promise<OutboxRow[]> {
+  const rows = await listOutbox();
+  return rows.filter((row) => row.channelKey === channelKey);
+}
+
 export async function removeOutbox(clientId: string): Promise<void> {
   const db = await getDb();
   if (!db) return;

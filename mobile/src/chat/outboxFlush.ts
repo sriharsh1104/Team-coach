@@ -1,17 +1,20 @@
 /**
  * Drain SQLite outbox when connectivity returns.
  * Text sends go straight to REST; media rows upload then send.
+ * WhatsApp-style: queued locally first, retried automatically on reconnect.
  */
 import {
   getChatEncryption,
   sendChatMessage,
   uploadChatMedia,
 } from '../api/chat';
+import type { ChatMessage } from '../api/types';
 import {
   encryptChatText,
   ensureChatKeyPair,
   fetchPeerPublicKey,
 } from '../crypto/chatE2ee';
+import { isOnline, subscribeNetworkStatus } from '../net/networkStatus';
 import {
   bumpOutboxAttempt,
   listOutbox,
@@ -19,7 +22,27 @@ import {
   type OutboxRow,
 } from './localDb';
 
+const MAX_ATTEMPTS = 40;
+
+type OutboxListener = (event: {
+  channelKey: string;
+  clientId: string;
+  sent: boolean;
+}) => void;
+
 let flushing = false;
+let flushAgain = false;
+const listeners = new Set<OutboxListener>();
+let watchStarted = false;
+
+function notify(event: { channelKey: string; clientId: string; sent: boolean }) {
+  for (const listener of [...listeners]) listener(event);
+}
+
+export function subscribeOutbox(listener: OutboxListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 async function sealOutboxText(
   channelKey: string,
@@ -69,14 +92,41 @@ function guessMime(
   return 'image/jpeg';
 }
 
+export function pendingMessagesFromOutbox(
+  rows: OutboxRow[],
+  me: { id: string; name?: string | null },
+): ChatMessage[] {
+  return rows.map((row) => ({
+    id: row.clientId,
+    channelKey: row.channelKey,
+    senderId: me.id,
+    senderName: me.name ?? 'You',
+    senderRole: null,
+    senderIsOwner: false,
+    text: row.text,
+    mediaUrl: row.mediaUri,
+    mediaType: row.mediaType,
+    createdAt: row.createdAt,
+    clientId: row.clientId,
+    replyToId: row.replyToId,
+    viewOnce: !!row.viewOnce,
+    sendFailed: isOnline() && row.attempts > 0,
+    sendPending: !isOnline() || row.attempts === 0,
+  }));
+}
+
 export async function flushOutbox(): Promise<number> {
-  if (flushing) return 0;
+  if (flushing) {
+    flushAgain = true;
+    return 0;
+  }
+  if (!isOnline()) return 0;
   flushing = true;
   let sent = 0;
   try {
     const rows = await listOutbox();
     for (const row of rows) {
-      if (row.attempts >= 8) continue;
+      if (row.attempts >= MAX_ATTEMPTS) continue;
       try {
         const sealed = await sealOutboxText(row.channelKey, row.text);
         if (row.mediaUri && row.mediaType) {
@@ -112,17 +162,50 @@ export async function flushOutbox(): Promise<number> {
         }
         await removeOutbox(row.clientId);
         sent += 1;
+        notify({
+          channelKey: row.channelKey,
+          clientId: row.clientId,
+          sent: true,
+        });
       } catch (err) {
-        await bumpOutboxAttempt(
-          row.clientId,
-          err instanceof Error ? err.message : 'send failed',
-        );
+        if (isOnline()) {
+          await bumpOutboxAttempt(
+            row.clientId,
+            err instanceof Error ? err.message : 'send failed',
+          );
+        }
+        notify({
+          channelKey: row.channelKey,
+          clientId: row.clientId,
+          sent: false,
+        });
       }
     }
   } catch (err) {
     console.warn('[outbox] flush failed', err);
   } finally {
     flushing = false;
+    if (flushAgain) {
+      flushAgain = false;
+      void flushOutbox();
+    }
   }
   return sent;
+}
+
+/** Keep retrying queued sends whenever the radio or app comes back. */
+export function startOutboxWatch(): () => void {
+  if (watchStarted) {
+    void flushOutbox();
+    return () => undefined;
+  }
+  watchStarted = true;
+  const unsub = subscribeNetworkStatus((online) => {
+    if (online) void flushOutbox();
+  });
+  void flushOutbox();
+  return () => {
+    unsub();
+    watchStarted = false;
+  };
 }

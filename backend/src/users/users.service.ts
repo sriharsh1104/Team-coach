@@ -18,7 +18,11 @@ import { ConfirmAccountActionDto } from './dto/confirm-account-action.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { SetPushTokenDto } from './dto/set-push-token.dto';
 import { UpsertPersonalLinkDto } from './dto/upsert-personal-link.dto';
-import { mergePushToken, removePushToken } from '../common/push-tokens';
+import {
+  encodePushToken,
+  mergePushToken,
+  removePushToken,
+} from '../common/push-tokens';
 import {
   GameId,
   isGameId,
@@ -816,7 +820,12 @@ export class UsersService {
     // a new phone logs in (capped list — see mergePushToken).
     await this.prisma.user.update({
       where: { id: userId },
-      data: { expoPushToken: mergePushToken(user?.expoPushToken, dto.token) },
+      data: {
+        expoPushToken: mergePushToken(
+          user?.expoPushToken,
+          encodePushToken(dto.token, dto.platform),
+        ),
+      },
     });
   }
 

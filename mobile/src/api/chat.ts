@@ -695,6 +695,9 @@ export function connectChatSocket(token: string): Socket {
   socket.on('connect', () => {
     notifyInbox(null);
     syncDeliveredOnConnect(socket);
+    void import('../chat/outboxFlush')
+      .then((m) => m.flushOutbox())
+      .catch(() => undefined);
   });
   socket.on('chat:unread', (p?: { channelKey?: string }) =>
     notifyInbox(p?.channelKey ?? null),

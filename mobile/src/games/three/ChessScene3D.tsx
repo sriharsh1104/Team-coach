@@ -1,139 +1,336 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { ThreeEvent, useFrame, useThree } from '@react-three/fiber/native';
 import * as THREE from 'three';
 import {
-  ChessColor,
   ChessPiece,
   ChessPieceType,
   chessIndexToSquare,
   chessSquareToIndex,
 } from '../../api/games';
-import { ChessBoardTheme, DEFAULT_CHESS_BOARD_THEME } from '../chessBoardThemes';
 
 /**
- * 3D chess board.
+ * 3D Grandmaster Chess Scene.
  *
- * Pieces are built from primitives rather than loaded models: a model file
- * would be a multi-megabyte asset to download and parse on a mid-range phone,
- * for a board you look at from one fixed angle. Each piece is a stack of
- * lathe/cylinder shapes with a distinct silhouette, which is what actually
- * matters for telling them apart at this size.
+ * Everything — turned Staunton profiles, sculpted extruded knight, procedural
+ * wood/stone grain, inlaid coordinate strips, felt bases, tactical halos,
+ * parabolic piece arcs, and damped touch-orbit camera — is generated in code
+ * via Three.js primitives and `DataTexture`s so it loads instantaneously with
+ * zero network assets and zero DOM canvas dependencies (safe under expo-gl).
  */
 
-/**
- * Pulled back from [0, 7.4, 6.2] / fov 42: at that framing the near rank sat
- * right on the bottom edge of the canvas and the closest pieces were cropped
- * in half. This keeps the same viewing angle but leaves margin around the
- * whole board.
- */
 export const CHESS_CAMERA = {
-  position: [0, 8.6, 7.4] as [number, number, number],
-  fov: 44,
+  position: [0, 8.2, 7.6] as [number, number, number],
+  fov: 42,
   near: 0.1,
   far: 60,
 };
 
+export type ChessBoardTheme = 'walnut' | 'obsidian' | 'emerald';
+export type ChessCameraPreset = 'classic' | 'low' | 'top';
+
+export type ChessThemeConfig = {
+  id: ChessBoardTheme;
+  label: string;
+  swatch: string;
+  lightSquare: string;
+  darkSquare: string;
+  frame: string;
+  plinth: string;
+  trim: string;
+  whitePiece: string;
+  blackPiece: string;
+  blackEmissive: string;
+  felt: string;
+  arenaFloor: string;
+  grainStrength: number;
+};
+
+export const CHESS_THEMES: Record<ChessBoardTheme, ChessThemeConfig> = {
+  walnut: {
+    id: 'walnut',
+    label: 'Royal Walnut',
+    swatch: '#9a6b43',
+    lightSquare: '#eddcc0',
+    darkSquare: '#764e32',
+    frame: '#3b2416',
+    plinth: '#20130b',
+    trim: '#d6a85a',
+    whitePiece: '#f4ead5',
+    blackPiece: '#2c1f1a',
+    blackEmissive: '#0d0908',
+    felt: '#155e3b',
+    arenaFloor: '#0b0f19',
+    grainStrength: 0.14,
+  },
+  obsidian: {
+    id: 'obsidian',
+    label: 'Obsidian Gold',
+    swatch: '#334155',
+    lightSquare: '#dfe5ec',
+    darkSquare: '#273244',
+    frame: '#111827',
+    plinth: '#070b12',
+    trim: '#eab308',
+    whitePiece: '#f8fafc',
+    blackPiece: '#171c26',
+    blackEmissive: '#0c1322',
+    felt: '#7f1d1d',
+    arenaFloor: '#060911',
+    grainStrength: 0.1,
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Emerald Club',
+    swatch: '#1f6f54',
+    lightSquare: '#efe9d8',
+    darkSquare: '#235c47',
+    frame: '#2a2118',
+    plinth: '#16110c',
+    trim: '#d4af37',
+    whitePiece: '#f5edd9',
+    blackPiece: '#22201e',
+    blackEmissive: '#0b0f0d',
+    felt: '#14532d',
+    arenaFloor: '#08100d',
+    grainStrength: 0.11,
+  },
+};
+
+export const CAMERA_PRESETS: Record<
+  ChessCameraPreset,
+  { label: string; azimuth: number; polar: number; radius: number }
+> = {
+  classic: { label: 'Classic', azimuth: 0, polar: 0.75, radius: 11.1 },
+  low: { label: 'Cinema', azimuth: 0.18, polar: 1.04, radius: 10.6 },
+  top: { label: 'Top', azimuth: 0, polar: 0.24, radius: 11.8 },
+};
+
 /** One board square, in world units. */
 const SQ = 1;
+const SELECT_COLOR = '#fbbf24';
+const TARGET_COLOR = '#34d399';
+const CAPTURE_COLOR = '#fb7185';
+const LAST_MOVE_COLOR = '#38bdf8';
+const CHECK_COLOR = '#ef4444';
 
-// Ivory / ebony — pushed for clearcoat + ACES so they pop without looking plastic.
-const WHITE_PIECE = '#f7efdf';
-const BLACK_PIECE = '#14100c';
-/** Soft gold trim on the wooden frame — tournament-set cue. */
-const BRASS = '#c4a35a';
+/** Tall enough to cover the king's cross finial (~1.05 units up). */
+const HIT_COLUMN_HEIGHT = 1.15;
 
-// Highlight accent colours — kept on the same hue family as before so the
-// existing UI legend stays accurate.
-const SELECT    = '#f5c451';
-const TARGET    = '#4ade80';
-const LAST_MOVE = '#60a5fa';
-
-/**
- * Tall enough to cover the king's cross finial (the tallest point on the
- * board, ~1.0 unit up — see the KING profile plus its cross detail below).
- */
-const HIT_COLUMN_HEIGHT = 1.1;
-
-/**
- * Piece silhouettes as lathe profiles — `[radius, height]` pairs revolved
- * around the Y axis, which is literally how a real set is turned on a lathe.
- *
- * The pieces used to be stacks of whole primitives (a cylinder with a sphere
- * on top for a pawn, a cone for a bishop), which read as "blobs on bases"
- * rather than chess pieces. A profile costs exactly the same at runtime —
- * it's still one small generated geometry, no model file to download or
- * parse — but it gives the collar, flare and finial that make each piece
- * recognisable at a glance.
- */
 type Profile = [number, number][];
 
 const PAWN: Profile = [
-  [0, 0], [0.3, 0], [0.3, 0.05], [0.25, 0.09], [0.18, 0.12],
-  [0.11, 0.17], [0.1, 0.26], [0.12, 0.3],
-  [0.18, 0.33], [0.15, 0.36],
-  [0.175, 0.41], [0.165, 0.47], [0.1, 0.54], [0, 0.57],
+  [0, 0.012], [0.29, 0.012], [0.29, 0.055], [0.245, 0.095], [0.185, 0.125],
+  [0.115, 0.185], [0.10, 0.275], [0.125, 0.315],
+  [0.185, 0.34], [0.145, 0.37],
+  [0.17, 0.425], [0.16, 0.485], [0.095, 0.55], [0, 0.58],
 ];
 
 const ROOK: Profile = [
-  [0, 0], [0.33, 0], [0.33, 0.06], [0.27, 0.1], [0.21, 0.14],
-  [0.19, 0.22], [0.19, 0.36], [0.22, 0.42],
-  [0.28, 0.46], [0.28, 0.56], [0.22, 0.56], [0.22, 0.5], [0, 0.5],
+  [0, 0.012], [0.32, 0.012], [0.32, 0.06], [0.27, 0.10], [0.21, 0.14],
+  [0.185, 0.24], [0.18, 0.39], [0.215, 0.45],
+  [0.275, 0.49], [0.275, 0.56], [0.205, 0.56], [0.205, 0.51], [0, 0.51],
 ];
 
 const BISHOP: Profile = [
-  [0, 0], [0.31, 0], [0.31, 0.055], [0.26, 0.095], [0.18, 0.135],
-  [0.115, 0.21], [0.105, 0.31],
-  [0.185, 0.35], [0.155, 0.385],
-  [0.195, 0.44], [0.175, 0.54], [0.105, 0.63], [0.055, 0.69],
-  [0.07, 0.72], [0, 0.76],
+  [0, 0.012], [0.31, 0.012], [0.31, 0.058], [0.26, 0.10], [0.185, 0.14],
+  [0.12, 0.23], [0.105, 0.34],
+  [0.19, 0.38], [0.155, 0.415],
+  [0.195, 0.47], [0.175, 0.57], [0.11, 0.66], [0.055, 0.72],
+  [0.065, 0.75], [0, 0.77],
 ];
 
 const KNIGHT_BASE: Profile = [
-  [0, 0], [0.32, 0], [0.32, 0.06], [0.26, 0.1], [0.19, 0.14],
-  [0.145, 0.21], [0.14, 0.3],
-  [0.185, 0.34], [0.16, 0.37], [0, 0.37],
+  [0, 0.012], [0.32, 0.012], [0.32, 0.06], [0.265, 0.10], [0.195, 0.14],
+  [0.155, 0.22], [0.145, 0.31],
+  [0.19, 0.345], [0.165, 0.375], [0, 0.375],
 ];
 
 const QUEEN: Profile = [
-  [0, 0], [0.35, 0], [0.35, 0.065], [0.29, 0.105], [0.2, 0.16],
-  [0.135, 0.27], [0.125, 0.41],
-  [0.205, 0.47], [0.175, 0.51],
-  [0.245, 0.62], [0.225, 0.68],
-  [0.12, 0.72], [0.1, 0.76], [0.135, 0.8], [0, 0.85],
+  [0, 0.012], [0.34, 0.012], [0.34, 0.065], [0.285, 0.11], [0.205, 0.165],
+  [0.135, 0.29], [0.125, 0.45],
+  [0.21, 0.50], [0.175, 0.54],
+  [0.245, 0.66], [0.225, 0.72],
+  [0.135, 0.76], [0.095, 0.81], [0, 0.84],
 ];
 
 const KING: Profile = [
-  [0, 0], [0.35, 0], [0.35, 0.065], [0.29, 0.105], [0.2, 0.16],
-  [0.135, 0.29], [0.125, 0.45],
-  [0.205, 0.51], [0.175, 0.55],
-  [0.235, 0.66], [0.215, 0.72],
-  [0.115, 0.76], [0, 0.79],
+  [0, 0.012], [0.35, 0.012], [0.35, 0.065], [0.29, 0.11], [0.21, 0.165],
+  [0.14, 0.31], [0.13, 0.48],
+  [0.215, 0.535], [0.18, 0.575],
+  [0.24, 0.69], [0.22, 0.75],
+  [0.135, 0.79], [0.09, 0.83], [0, 0.85],
 ];
 
-function toLathePoints(profile: Profile): THREE.Vector2[] {
-  return profile.map(([x, y]) => new THREE.Vector2(x, y));
+const LATHE_SEGMENTS = 28;
+
+function makeLathe(profile: Profile): THREE.LatheGeometry {
+  const pts = profile.map(([x, y]) => new THREE.Vector2(x, y));
+  return new THREE.LatheGeometry(pts, LATHE_SEGMENTS);
 }
 
-/** Built once at module load — stable references so R3F never rebuilds the
- * geometry on a re-render. */
-const LATHE: Record<ChessPieceType, THREE.Vector2[]> = {
-  p: toLathePoints(PAWN),
-  r: toLathePoints(ROOK),
-  b: toLathePoints(BISHOP),
-  // The knight's turned part stops at the collar; its head is built on top.
-  n: toLathePoints(KNIGHT_BASE),
-  q: toLathePoints(QUEEN),
-  k: toLathePoints(KING),
+/**
+ * Carved Staunton stallion head profile extruded with bevels, facing +X.
+ * Mounted at y = 0.35 on top of `KNIGHT_BASE`.
+ */
+function makeKnightHeadGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0.13, 0);
+  shape.quadraticCurveTo(0.16, 0.13, 0.10, 0.23);
+  shape.quadraticCurveTo(0.19, 0.21, 0.265, 0.185);
+  shape.quadraticCurveTo(0.295, 0.225, 0.265, 0.275);
+  shape.lineTo(0.135, 0.37);
+  shape.quadraticCurveTo(0.11, 0.425, 0.06, 0.47);
+  shape.lineTo(0.02, 0.415);
+  shape.quadraticCurveTo(-0.02, 0.45, -0.055, 0.455);
+  shape.quadraticCurveTo(-0.14, 0.39, -0.175, 0.26);
+  shape.bezierCurveTo(-0.195, 0.16, -0.165, 0.07, -0.13, 0);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.12,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.024,
+    bevelSegments: 3,
+    curveSegments: 14,
+  });
+  geo.translate(0, 0, -0.06);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Shared static geometries built once at module load. */
+const PIECE_GEOS: Record<ChessPieceType, THREE.LatheGeometry> = {
+  p: makeLathe(PAWN),
+  r: makeLathe(ROOK),
+  b: makeLathe(BISHOP),
+  n: makeLathe(KNIGHT_BASE),
+  q: makeLathe(QUEEN),
+  k: makeLathe(KING),
+};
+const KNIGHT_HEAD_GEO = makeKnightHeadGeometry();
+const FELT_BASE_GEO = new THREE.CylinderGeometry(0.285, 0.295, 0.014, 24);
+const ROOK_CRENEL_GEO = new THREE.BoxGeometry(0.105, 0.11, 0.105);
+const BISHOP_FINIAL_GEO = new THREE.SphereGeometry(0.055, 14, 12);
+const BISHOP_COLLAR_GEO = new THREE.TorusGeometry(0.155, 0.022, 10, 24);
+const QUEEN_PEARL_GEO = new THREE.SphereGeometry(0.038, 10, 10);
+const QUEEN_FINIAL_GEO = new THREE.SphereGeometry(0.055, 14, 12);
+const KING_CROSS_V_GEO = new THREE.BoxGeometry(0.068, 0.23, 0.068);
+const KING_CROSS_H_GEO = new THREE.BoxGeometry(0.19, 0.068, 0.068);
+const KING_CROWN_RING_GEO = new THREE.TorusGeometry(0.185, 0.022, 10, 24);
+
+const SQUARE_TILE_GEO = new THREE.BoxGeometry(0.985, 0.036, 0.985);
+const HIT_COL_GEO = new THREE.BoxGeometry(SQ, HIT_COLUMN_HEIGHT, SQ);
+
+/**
+ * Deterministic procedural wood-grain `DataTexture` (zero DOM canvas).
+ * Neutral bright grayscale (212..255) so tinting with any material `color`
+ * preserves rich grain contrast across all themes.
+ */
+function createWoodGrainTexture(): THREE.DataTexture {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const wave =
+        Math.sin(y * 0.28 + Math.sin(x * 0.09) * 2.2) * 0.5 +
+        Math.sin(y * 0.72 + x * 0.04) * 0.3 +
+        Math.sin((x * 13 + y * 37) * 0.43) * 0.2;
+      const shade = Math.round(234 + wave * 20);
+      const clamped = Math.max(204, Math.min(255, shade));
+      const idx = (y * size + x) * 4;
+      data[idx] = clamped;
+      data[idx + 1] = clamped;
+      data[idx + 2] = clamped;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const WOOD_GRAIN_TEX = createWoodGrainTexture();
+
+/** Tiny 5×7 bitmap font for board coordinates (`a–h`, `1–8`). */
+const GLYPHS: Record<string, string[]> = {
+  a: ['01110', '10001', '00001', '01111', '10001', '10001', '01111'],
+  b: ['10000', '10000', '11110', '10001', '10001', '10001', '11110'],
+  c: ['00000', '00000', '01111', '10000', '10000', '10000', '01111'],
+  d: ['00001', '00001', '01111', '10001', '10001', '10001', '01111'],
+  e: ['00000', '01110', '10001', '11111', '10000', '10001', '01110'],
+  f: ['00110', '01001', '01000', '11110', '01000', '01000', '01000'],
+  g: ['00000', '01111', '10001', '10001', '01111', '00001', '01110'],
+  h: ['10000', '10000', '11110', '10001', '10001', '10001', '10001'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['01110', '10000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
 };
 
-/** Lathe segments: enough to look turned, few enough for a mid-range GPU. */
-/** More segments = rounder profiles at essentially no extra GPU cost on modern mobile. */
-const LATHE_SEGMENTS = 36;
+function createCoordStripTexture(
+  labels: string[],
+  horizontal: boolean,
+): THREE.DataTexture {
+  const w = horizontal ? 512 : 64;
+  const h = horizontal ? 64 : 512;
+  const data = new Uint8Array(w * h * 4);
+  const scale = 4;
+  const glyphW = 5 * scale;
+  const glyphH = 7 * scale;
+
+  labels.forEach((ch, idx) => {
+    const bitmap = GLYPHS[ch];
+    if (!bitmap) return;
+    const cellCenterX = horizontal ? idx * 64 + 32 : 32;
+    const cellCenterY = horizontal ? 32 : idx * 64 + 32;
+    const startX = Math.floor(cellCenterX - glyphW / 2);
+    const startY = Math.floor(cellCenterY - glyphH / 2);
+
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 5; col++) {
+        if (bitmap[row][col] !== '1') continue;
+        for (let sy = 0; sy < scale; sy++) {
+          for (let sx = 0; sx < scale; sx++) {
+            const px = startX + col * scale + sx;
+            const py = startY + row * scale + sy;
+            if (px < 0 || px >= w || py < 0 || py >= h) continue;
+            // DataTexture row 0 is bottom in WebGL unless flipped vertically.
+            const flippedY = h - 1 - py;
+            const offset = (flippedY * w + px) * 4;
+            data[offset] = 242;
+            data[offset + 1] = 214;
+            data[offset + 2] = 152;
+            data[offset + 3] = 225;
+          }
+        }
+      }
+    }
+  });
+
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const FILE_TEX_NORMAL = createCoordStripTexture(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], true);
+const FILE_TEX_FLIP = createCoordStripTexture(['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'], true);
+const RANK_TEX_NORMAL = createCoordStripTexture(['8', '7', '6', '5', '4', '3', '2', '1'], false);
+const RANK_TEX_FLIP = createCoordStripTexture(['1', '2', '3', '4', '5', '6', '7', '8'], false);
 
 /**
  * Board index (0 = a8) → world position. `flip` turns the board so the
- * viewer's own pieces are always nearest the camera, the way a physical board
- * is turned around between two people.
+ * viewer's own pieces are always nearest the camera.
  */
 export function squareToWorld(
   index: number,
@@ -146,225 +343,292 @@ export function squareToWorld(
   return flip ? [-x, 0, -z] : [x, 0, z];
 }
 
-/**
- * `position` changes the instant a move lands on the server (new square), but
- * snapping the mesh straight there is what made moves look like a piece
- * vanishing and reappearing. The group never takes `position` as a JSX prop
- * after mount — instead it glides toward the latest target every frame, so a
- * move reads as a move instead of a teleport. React.memo + the key in
- * ChessScene3D (one stable id per piece, not per square) is what makes this
- * possible: without a stable key this component would unmount/remount at the
- * new square and there would be nothing to animate between.
- */
+const ROOK_CRENELLATIONS: [number, number][] = Array.from({ length: 6 }, (_, i) => {
+  const a = (i / 6) * Math.PI * 2;
+  return [Math.cos(a) * 0.22, Math.sin(a) * 0.22];
+});
+
+const QUEEN_CROWN_ANGLES = Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2);
+
 const PieceMesh = React.memo(
   function PieceMesh({
     piece,
     position,
+    flip,
+    isSelected,
+    theme,
   }: {
     piece: ChessPiece;
     position: [number, number, number];
+    flip: boolean;
+    isSelected: boolean;
+    theme: ChessThemeConfig;
   }) {
-    const color = piece.color === 'w' ? WHITE_PIECE : BLACK_PIECE;
-    // Ebony needs a warm emissive lift or it collapses to a flat silhouette;
-    // ivory stays cool so the clearcoat specular stays readable.
-    const emissive = piece.color === 'w' ? '#1a1208' : '#1c140e';
-    const emissiveIntensity = piece.color === 'w' ? 0.04 : 0.18;
-    const roughness = piece.color === 'w' ? 0.28 : 0.34;
-    const metalness = piece.color === 'w' ? 0.08 : 0.12;
-    // Physical + clearcoat = lacquered bone / polished ebony under the key
-    // light — no HDR env map required on mobile.
-    const material = (
-      <meshPhysicalMaterial
-        color={color}
-        emissive={emissive}
-        emissiveIntensity={emissiveIntensity}
-        roughness={roughness}
-        metalness={metalness}
-        clearcoat={piece.color === 'w' ? 0.85 : 0.55}
-        clearcoatRoughness={piece.color === 'w' ? 0.12 : 0.28}
-        reflectivity={0.55}
-      />
+    const color = piece.color === 'w' ? theme.whitePiece : theme.blackPiece;
+    const emissive = piece.color === 'w' ? '#000000' : theme.blackEmissive;
+
+    const mainMaterial = useMemo(
+      () =>
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive,
+          roughness: piece.color === 'w' ? 0.3 : 0.28,
+          metalness: piece.color === 'w' ? 0.08 : 0.14,
+        }),
+      [color, emissive, piece.color],
     );
 
-    const groupRef = useRef<THREE.Group>(null);
-    const initialPosition = useRef(position);
-    const target = useMemo(
-      () => new THREE.Vector3(position[0], 0, position[2]),
-      [position[0], position[2]],
+    const accentMaterial = useMemo(
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: theme.trim,
+          roughness: 0.26,
+          metalness: 0.72,
+        }),
+      [theme.trim],
+    );
+
+    const feltMaterial = useMemo(
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: theme.felt,
+          roughness: 0.95,
+          metalness: 0.0,
+        }),
+      [theme.felt],
     );
 
     useEffect(() => {
-      // Only ever runs once per mounted piece — place it on its starting
-      // square with no glide (there is no "from" the first time it appears).
+      return () => {
+        mainMaterial.dispose();
+        accentMaterial.dispose();
+        feltMaterial.dispose();
+      };
+    }, [mainMaterial, accentMaterial, feltMaterial]);
+
+    // Knights face toward the opponent across the board.
+    const knightFacing = useMemo(() => {
+      const towardEnemy = (piece.color === 'w') !== flip;
+      return towardEnemy ? Math.PI / 2 : -Math.PI / 2;
+    }, [piece.color, flip]);
+
+    const groupRef = useRef<THREE.Group>(null);
+    const bodyRef = useRef<THREE.Group>(null);
+    const initialPosition = useRef(position);
+    const targetVec = useMemo(
+      () => new THREE.Vector3(position[0], 0, position[2]),
+      [position[0], position[2]],
+    );
+    const animRef = useRef<{
+      active: boolean;
+      from: THREE.Vector3;
+      to: THREE.Vector3;
+      progress: number;
+    }>({
+      active: false,
+      from: new THREE.Vector3(position[0], 0, position[2]),
+      to: new THREE.Vector3(position[0], 0, position[2]),
+      progress: 1,
+    });
+
+    useEffect(() => {
       const [x, , z] = initialPosition.current;
       groupRef.current?.position.set(x, 0, z);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    useFrame((_, delta) => {
+    useEffect(() => {
+      const anim = animRef.current;
+      if (anim.to.distanceToSquared(targetVec) < 0.0001) return;
+      const cur = groupRef.current?.position ?? anim.to;
+      anim.from.set(cur.x, 0, cur.z);
+      anim.to.copy(targetVec);
+      anim.progress = 0;
+      anim.active = true;
+    }, [targetVec]);
+
+    useFrame((state, delta) => {
       const g = groupRef.current;
-      if (!g) return;
-      if (g.position.distanceToSquared(target) < 0.0004) {
-        g.position.copy(target);
-        return;
+      const body = bodyRef.current;
+      if (!g || !body) return;
+
+      const anim = animRef.current;
+      if (anim.active) {
+        anim.progress = Math.min(1, anim.progress + delta / 0.26);
+        const eased = 1 - Math.pow(1 - anim.progress, 3);
+        g.position.x = THREE.MathUtils.lerp(anim.from.x, anim.to.x, eased);
+        g.position.z = THREE.MathUtils.lerp(anim.from.z, anim.to.z, eased);
+        const arc = piece.type === 'n' ? 0.72 : 0.36;
+        g.position.y = Math.sin(anim.progress * Math.PI) * arc;
+        if (anim.progress >= 1) {
+          anim.active = false;
+          g.position.copy(anim.to);
+        }
+      } else {
+        // Gentle levitation when this piece is selected.
+        const desiredHover = isSelected
+          ? 0.16 + Math.sin(state.clock.elapsedTime * 4.5) * 0.024
+          : 0;
+        g.position.y = THREE.MathUtils.lerp(
+          g.position.y,
+          desiredHover,
+          Math.min(1, delta * 14),
+        );
       }
-      g.position.lerp(target, Math.min(1, delta * 9));
+
+      // Subtle tilt during knight leaps or selection breath.
+      const desiredTilt = anim.active && piece.type === 'n'
+        ? Math.sin(anim.progress * Math.PI) * 0.14
+        : 0;
+      body.rotation.x = THREE.MathUtils.lerp(
+        body.rotation.x,
+        desiredTilt,
+        Math.min(1, delta * 12),
+      );
     });
 
     return (
       <group ref={groupRef}>
-        {/* Fake contact shadow — always reads even when shadow maps fail or
-            look harsh on mid-range Android GL. */}
-        <mesh position={[0, 0.003, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.32, 28]} />
-          <meshBasicMaterial
-            color="#000000"
-            transparent
-            opacity={0.38}
-            depthWrite={false}
+        <group ref={bodyRef}>
+          {/* Tournament felt pad */}
+          <mesh
+            geometry={FELT_BASE_GEO}
+            material={feltMaterial}
+            position={[0, 0.007, 0]}
+            receiveShadow
           />
-        </mesh>
-        {/* One turned profile per piece — base, stem, collar and finial all
-            in a single geometry, the way the real thing is made. */}
-        <mesh castShadow receiveShadow>
-          <latheGeometry args={[LATHE[piece.type], LATHE_SEGMENTS]} />
-          {material}
-        </mesh>
-        <PieceDetail type={piece.type}>{material}</PieceDetail>
+
+          {/* Main lathe body */}
+          <mesh
+            geometry={PIECE_GEOS[piece.type]}
+            material={mainMaterial}
+            castShadow
+            receiveShadow
+          />
+
+          <PieceDetail
+            type={piece.type}
+            knightFacing={knightFacing}
+            mainMaterial={mainMaterial}
+            accentMaterial={accentMaterial}
+          />
+        </group>
       </group>
     );
   },
   (prev, next) =>
     prev.piece.type === next.piece.type &&
     prev.piece.color === next.piece.color &&
+    prev.flip === next.flip &&
+    prev.isSelected === next.isSelected &&
+    prev.theme.id === next.theme.id &&
     prev.position[0] === next.position[0] &&
     prev.position[1] === next.position[1] &&
     prev.position[2] === next.position[2],
 );
 
-/**
- * Rook merlons: 4 corner posts give a tower silhouette that reads from
- * camera distance; the gap between them reads as the embrasure.
- */
-const MERLON_OFFSETS: [number, number][] = [
-  [ 0.16,  0.16],
-  [-0.16,  0.16],
-  [ 0.16, -0.16],
-  [-0.16, -0.16],
-];
-
-/**
- * The parts a lathe can't turn, because they aren't symmetric about the
- * axis: the rook's merlons, the knight's head, the king's cross and the
- * queen's crown pearls. Everything else is already in the profile.
- */
 function PieceDetail({
   type,
-  children,
+  knightFacing,
+  mainMaterial,
+  accentMaterial,
 }: {
   type: ChessPieceType;
-  children: React.ReactNode;
+  knightFacing: number;
+  mainMaterial: THREE.Material;
+  accentMaterial: THREE.Material;
 }) {
   switch (type) {
     case 'r':
-      // Four corner towers — cleaner than a cross pattern and closer to how
-      // a real rook's battlement looks from above.
       return (
         <>
-          {/* Thin battlement ring so the towers share a base */}
-          <mesh position={[0, 0.555, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.26, 0.26, 0.04, 20, 1, true]} />
-            {children}
-          </mesh>
-          {MERLON_OFFSETS.map(([x, z], i) => (
-            <mesh key={i} position={[x, 0.605, z]} castShadow receiveShadow>
-              <boxGeometry args={[0.11, 0.1, 0.11]} />
-              {children}
-            </mesh>
+          {ROOK_CRENELLATIONS.map(([x, z], i) => (
+            <mesh
+              key={i}
+              geometry={ROOK_CRENEL_GEO}
+              material={mainMaterial}
+              position={[x, 0.59, z]}
+              rotation={[0, -(i / 6) * Math.PI * 2, 0]}
+              castShadow
+            />
           ))}
         </>
       );
     case 'n':
-      // A horse in profile: neck leaning forward, muzzle, cheek and two
-      // ears. Crude up close, but from the board's viewing angle it reads
-      // as a knight rather than the tilted brick it used to be.
+      return (
+        <group rotation={[0, knightFacing, 0]}>
+          <mesh
+            geometry={KNIGHT_HEAD_GEO}
+            material={mainMaterial}
+            position={[0, 0.34, 0]}
+            castShadow
+            receiveShadow
+          />
+        </group>
+      );
+    case 'b':
       return (
         <>
-          {/* Neck */}
-          <mesh position={[0, 0.5, 0.03]} rotation={[0.3, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.19, 0.32, 0.19]} />
-            {children}
-          </mesh>
-          {/* Head — tilted forward */}
-          <mesh position={[0, 0.66, 0.15]} rotation={[0.8, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.17, 0.22, 0.16]} />
-            {children}
-          </mesh>
-          {/* Muzzle */}
-          <mesh position={[0, 0.6, 0.27]} rotation={[0.22, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.14, 0.11, 0.15]} />
-            {children}
-          </mesh>
-          {/* Mane ridge — a thin plank down the back of the neck */}
-          <mesh position={[0, 0.63, -0.08]} rotation={[-0.28, 0, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.07, 0.28, 0.08]} />
-            {children}
-          </mesh>
-          {/* Ears — tighter cones look sharper at distance */}
-          <mesh position={[0.055, 0.79, 0.03]} castShadow>
-            <coneGeometry args={[0.03, 0.09, 8]} />
-            {children}
-          </mesh>
-          <mesh position={[-0.055, 0.79, 0.03]} castShadow>
-            <coneGeometry args={[0.03, 0.09, 8]} />
-            {children}
-          </mesh>
+          <mesh
+            geometry={BISHOP_COLLAR_GEO}
+            material={accentMaterial}
+            position={[0, 0.39, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          <mesh
+            geometry={BISHOP_FINIAL_GEO}
+            material={mainMaterial}
+            position={[0, 0.79, 0]}
+            castShadow
+          />
         </>
       );
     case 'q':
-      // Six crown pearls on a thin collar ring — evenly spaced so they
-      // read as a coronet rather than random blobs.
       return (
         <>
-          {/* Thin collar they sit on */}
-          <mesh position={[0, 0.695, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.21, 0.21, 0.025, 20, 1, true]} />
-            {children}
-          </mesh>
-          {[0, 1, 2, 3, 4, 5].map((i) => {
-            const a = (i / 6) * Math.PI * 2;
-            return (
-              <mesh
-                key={i}
-                position={[Math.cos(a) * 0.195, 0.715, Math.sin(a) * 0.195]}
-                castShadow
-              >
-                <sphereGeometry args={[0.042, 12, 12]} />
-                {children}
-              </mesh>
-            );
-          })}
+          <mesh
+            geometry={KING_CROWN_RING_GEO}
+            material={accentMaterial}
+            position={[0, 0.52, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          {QUEEN_CROWN_ANGLES.map((a, i) => (
+            <mesh
+              key={i}
+              geometry={QUEEN_PEARL_GEO}
+              material={accentMaterial}
+              position={[Math.cos(a) * 0.21, 0.74, Math.sin(a) * 0.21]}
+              castShadow
+            />
+          ))}
+          <mesh
+            geometry={QUEEN_FINIAL_GEO}
+            material={accentMaterial}
+            position={[0, 0.87, 0]}
+            castShadow
+          />
         </>
       );
     case 'k':
       return (
         <>
-          {/* Collar below the cross, like a real Staunton king has. */}
-          <mesh position={[0, 0.825, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.1, 0.1, 0.025, 16, 1, true]} />
-            {children}
-          </mesh>
-          {/* Vertical shaft */}
-          <mesh position={[0, 0.91, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.065, 0.22, 0.065]} />
-            {children}
-          </mesh>
-          {/* Horizontal arm — slightly lower than the top to look like a
-              proper Greek cross, not a T-shape. */}
-          <mesh position={[0, 0.945, 0]} castShadow receiveShadow>
-            <boxGeometry args={[0.195, 0.065, 0.065]} />
-            {children}
-          </mesh>
+          <mesh
+            geometry={KING_CROWN_RING_GEO}
+            material={accentMaterial}
+            position={[0, 0.56, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          <mesh
+            geometry={KING_CROSS_V_GEO}
+            material={accentMaterial}
+            position={[0, 0.94, 0]}
+            castShadow
+          />
+          <mesh
+            geometry={KING_CROSS_H_GEO}
+            material={accentMaterial}
+            position={[0, 0.98, 0]}
+            castShadow
+          />
         </>
       );
     default:
@@ -372,78 +636,151 @@ function PieceDetail({
   }
 }
 
-/**
- * `CHESS_CAMERA.fov` is a *vertical* FOV, so on a portrait-shaped canvas
- * (narrower than tall — the normal case for this screen) the *horizontal*
- * FOV it implies is smaller still, and the board's left/right edges run
- * past the frustum before the near/far ones do: the board reads as cropped
- * down one side. This keeps the horizontal FOV wide enough to hold the
- * whole 9.1-unit board (worked out from the camera's fixed position/target
- * in squareToWorld's coordinate space, plus a margin) and derives whatever
- * vertical FOV that needs for the canvas's actual aspect ratio, so the full
- * board stays in frame regardless of portrait vs. landscape.
- */
-const MIN_HALF_HFOV_RAD = Math.atan(4.55 / 8.377) * 1.15;
-const FIT_FOV_DEG_RANGE: [number, number] = [36, 70];
-
-function FitChessCamera() {
-  const { camera, size } = useThree();
-  useEffect(() => {
-    if (!(camera instanceof THREE.PerspectiveCamera)) return;
-    const aspect = size.width / (size.height || 1) || 1;
-    const vFovRad = 2 * Math.atan(Math.tan(MIN_HALF_HFOV_RAD) / aspect);
-    const vFovDeg = THREE.MathUtils.radToDeg(vFovRad);
-    camera.fov = Math.min(FIT_FOV_DEG_RANGE[1], Math.max(FIT_FOV_DEG_RANGE[0], vFovDeg));
-    camera.aspect = aspect;
-    camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height]);
-  return null;
-}
-
-/**
- * Premium highlight indicators:
- *   "ring"  — a flat ring at the square's edge (selected piece, last-move)
- *   "dot"   — a small filled circle in the centre (legal target)
- *   "tint"  — a full-square semi-transparent plane (last-move from-square,
- *             subtle enough not to compete with pieces)
- */
-const Highlight = React.memo(function Highlight({
+/** Glowing square border frame (used for selected, lastMove, check). */
+const SquareFrame = React.memo(function SquareFrame({
   position,
   color,
   opacity,
-  variant = 'ring',
+  fillOpacity = 0.2,
+  pulse = false,
 }: {
   position: [number, number, number];
   color: string;
   opacity: number;
-  variant?: 'ring' | 'dot' | 'tint';
+  fillOpacity?: number;
+  pulse?: boolean;
 }) {
-  const y = 0.018; // just above inset square tops; below piece bases
-  const rot = [-Math.PI / 2, 0, 0] as [number, number, number];
-  if (variant === 'dot') {
-    return (
-      <mesh position={[position[0], y, position[2]]} rotation={rot}>
-        <circleGeometry args={[SQ * 0.19, 24]} />
-        <meshBasicMaterial color={color} transparent opacity={opacity} />
-      </mesh>
-    );
-  }
-  if (variant === 'tint') {
-    return (
-      <mesh position={[position[0], y, position[2]]} rotation={rot}>
-        <planeGeometry args={[SQ * 0.96, SQ * 0.96]} />
-        <meshBasicMaterial color={color} transparent opacity={opacity} />
-      </mesh>
-    );
-  }
-  // 'ring' — innerRadius / outerRadius chosen to leave the piece base visible
+  const matRef = useRef<THREE.MeshBasicMaterial>(null);
+  const fillRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  useFrame((state) => {
+    if (!pulse) return;
+    const s = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 5.2);
+    if (matRef.current) matRef.current.opacity = opacity * (0.65 + 0.35 * s);
+    if (fillRef.current) fillRef.current.opacity = fillOpacity * (0.55 + 0.45 * s);
+  });
+
+  const edge = 0.44;
+  const barLen = 0.94;
+  const barThick = 0.065;
+
   return (
-    <mesh position={[position[0], y, position[2]]} rotation={rot}>
-      <ringGeometry args={[SQ * 0.28, SQ * 0.47, 40]} />
-      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
-    </mesh>
+    <group position={[position[0], 0.006, position[2]]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.92, 0.92]} />
+        <meshBasicMaterial ref={fillRef} color={color} transparent opacity={fillOpacity} />
+      </mesh>
+      <mesh position={[0, 0.002, -edge]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[barLen, barThick]} />
+        <meshBasicMaterial ref={matRef} color={color} transparent opacity={opacity} />
+      </mesh>
+      <mesh position={[0, 0.002, edge]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[barLen, barThick]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
+      </mesh>
+      <mesh position={[-edge, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[barThick, barLen]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
+      </mesh>
+      <mesh position={[edge, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[barThick, barLen]} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} />
+      </mesh>
+    </group>
   );
 });
+
+/** Legal move indicator: soft emerald beacon on empty, crimson ring on capture. */
+const TargetBeacon = React.memo(function TargetBeacon({
+  position,
+  isCapture,
+}: {
+  position: [number, number, number];
+  isCapture: boolean;
+}) {
+  const ringRef = useRef<THREE.Mesh>(null);
+
+  useFrame((state) => {
+    const m = ringRef.current;
+    if (!m) return;
+    const s = 1 + Math.sin(state.clock.elapsedTime * 4.2) * 0.07;
+    m.scale.set(s, s, 1);
+  });
+
+  if (isCapture) {
+    return (
+      <group position={[position[0], 0.01, position[2]]}>
+        <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.33, 0.43, 32]} />
+          <meshBasicMaterial color={CAPTURE_COLOR} transparent opacity={0.88} />
+        </mesh>
+      </group>
+    );
+  }
+
+  return (
+    <group position={[position[0], 0.01, position[2]]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.135, 24]} />
+        <meshBasicMaterial color={TARGET_COLOR} transparent opacity={0.88} />
+      </mesh>
+      <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.19, 0.24, 24]} />
+        <meshBasicMaterial color={TARGET_COLOR} transparent opacity={0.45} />
+      </mesh>
+    </group>
+  );
+});
+
+/** Damped spherical camera rig supporting presets and 1-finger touch orbit. */
+function CameraRig({
+  preset,
+  resetTick,
+  orbitTargetRef,
+}: {
+  preset: ChessCameraPreset;
+  resetTick: number;
+  orbitTargetRef: React.MutableRefObject<{
+    azimuth: number;
+    polar: number;
+    radius: number;
+  }>;
+}) {
+  const { camera } = useThree();
+  const currentRef = useRef({
+    azimuth: CAMERA_PRESETS[preset].azimuth,
+    polar: CAMERA_PRESETS[preset].polar,
+    radius: CAMERA_PRESETS[preset].radius,
+  });
+
+  useEffect(() => {
+    const p = CAMERA_PRESETS[preset];
+    orbitTargetRef.current = {
+      azimuth: p.azimuth,
+      polar: p.polar,
+      radius: p.radius,
+    };
+  }, [preset, resetTick, orbitTargetRef]);
+
+  useFrame((_, delta) => {
+    const t = orbitTargetRef.current;
+    const c = currentRef.current;
+    const k = Math.min(1, delta * 9);
+    c.azimuth = THREE.MathUtils.lerp(c.azimuth, t.azimuth, k);
+    c.polar = THREE.MathUtils.lerp(c.polar, t.polar, k);
+    c.radius = THREE.MathUtils.lerp(c.radius, t.radius, k);
+
+    const sinP = Math.sin(c.polar);
+    camera.position.set(
+      c.radius * sinP * Math.sin(c.azimuth),
+      c.radius * Math.cos(c.polar),
+      c.radius * sinP * Math.cos(c.azimuth),
+    );
+    camera.lookAt(0, 0.12, 0);
+  });
+
+  return null;
+}
 
 export function ChessScene3D({
   board,
@@ -451,8 +788,12 @@ export function ChessScene3D({
   selected,
   targets,
   lastMove,
+  checkSquare = null,
+  theme: themeId = 'walnut',
+  cameraPreset = 'classic',
+  cameraResetTick = 0,
   onSquarePress,
-  theme = DEFAULT_CHESS_BOARD_THEME,
+  onOrbitStart,
 }: {
   board: (ChessPiece | null)[];
   /** True when the viewer plays Black, so their side faces the camera. */
@@ -461,15 +802,66 @@ export function ChessScene3D({
   /** Squares the selected piece may move to. */
   targets: string[];
   lastMove: { from: string; to: string } | null;
+  /** Square of the king currently in check, if any. */
+  checkSquare?: string | null;
+  theme?: ChessBoardTheme;
+  cameraPreset?: ChessCameraPreset;
+  cameraResetTick?: number;
   /** Tapping a square (or the piece standing on it) resolves to this. */
   onSquarePress?: (square: string) => void;
-  /** Board skin — defaults to the original wood tones. */
-  theme?: ChessBoardTheme;
+  /** Fired the first time the user drags to orbit the board. */
+  onOrbitStart?: () => void;
 }) {
+  const theme = CHESS_THEMES[themeId] ?? CHESS_THEMES.walnut;
+
+  const orbitTargetRef = useRef({
+    azimuth: CAMERA_PRESETS[cameraPreset].azimuth,
+    polar: CAMERA_PRESETS[cameraPreset].polar,
+    radius: CAMERA_PRESETS[cameraPreset].radius,
+  });
+  const dragStateRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    lastX: number;
+    lastY: number;
+  }>({ active: false, moved: false, lastX: 0, lastY: 0 });
+
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      lastX: e.pointer.x,
+      lastY: e.pointer.y,
+    };
+  };
+
+  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const dx = e.pointer.x - drag.lastX;
+    const dy = e.pointer.y - drag.lastY;
+    if (!drag.moved && Math.hypot(dx, dy) < 0.015) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      onOrbitStart?.();
+    }
+    drag.lastX = e.pointer.x;
+    drag.lastY = e.pointer.y;
+
+    const t = orbitTargetRef.current;
+    t.azimuth -= dx * 2.5;
+    t.polar = THREE.MathUtils.clamp(t.polar + dy * 1.45, 0.22, 1.18);
+  };
+
+  const stopDrag = () => {
+    dragStateRef.current.active = false;
+  };
+
   const squares = useMemo(() => {
     const out: {
       key: string;
       index: number;
+      square: string;
       position: [number, number, number];
       light: boolean;
     }[] = [];
@@ -479,6 +871,7 @@ export function ChessScene3D({
       out.push({
         key: `sq-${i}`,
         index: i,
+        square: chessIndexToSquare(i),
         position: squareToWorld(i, flip),
         light: (file + rank) % 2 === 0,
       });
@@ -486,14 +879,58 @@ export function ChessScene3D({
     return out;
   }, [flip]);
 
+  const lightTileMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: theme.lightSquare,
+        map: WOOD_GRAIN_TEX,
+        roughness: 0.42,
+        metalness: 0.04,
+      }),
+    [theme.lightSquare],
+  );
+  const darkTileMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: theme.darkSquare,
+        map: WOOD_GRAIN_TEX,
+        roughness: 0.36,
+        metalness: 0.07,
+      }),
+    [theme.darkSquare],
+  );
+  const frameMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: theme.frame,
+        map: WOOD_GRAIN_TEX,
+        roughness: 0.48,
+        metalness: 0.1,
+      }),
+    [theme.frame],
+  );
+  const trimMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: theme.trim,
+        roughness: 0.28,
+        metalness: 0.72,
+      }),
+    [theme.trim],
+  );
+
+  useEffect(() => {
+    return () => {
+      lightTileMat.dispose();
+      darkTileMat.dispose();
+      frameMat.dispose();
+      trimMat.dispose();
+    };
+  }, [lightTileMat, darkTileMat, frameMat, trimMat]);
+
   const targetSet = useMemo(() => new Set(targets), [targets]);
 
-  // Board index alone can't be the piece's React key: the same index holds a
-  // different piece before and after a move, so keying on it is what forced
-  // every move to unmount the old piece and mount a new one at the
-  // destination (an instant jump, nothing to glide between). A stable id per
-  // piece — carried across the move via `lastMove` — lets PieceMesh keep its
-  // identity (and its mesh/material) and just slide to the new square.
+  // Stable piece IDs across moves so pieces glide & arc instead of remounting.
   const pieceIdByIndexRef = useRef<Map<number, string>>(new Map());
   const idSeqRef = useRef(0);
   const pieceEntries = useMemo(() => {
@@ -508,9 +945,6 @@ export function ChessScene3D({
         map.set(toIdx, movingId);
       }
     }
-    // Reconcile against the real board: give an id to any occupied square we
-    // aren't tracking yet (first load, castling's rook, a promoted piece),
-    // and drop ids for squares that are no longer occupied (captures).
     const occupied = new Set<number>();
     board.forEach((piece, index) => {
       if (!piece) return;
@@ -523,181 +957,198 @@ export function ChessScene3D({
     return [...map.entries()].map(([index, id]) => ({ id, index }));
   }, [board, lastMove]);
 
+  const fileTex = flip ? FILE_TEX_FLIP : FILE_TEX_NORMAL;
+  const rankTex = flip ? RANK_TEX_FLIP : RANK_TEX_NORMAL;
+
   return (
-    <>
-      <FitChessCamera />
-
-      {/* ── Lighting — staged like a product shot of a tournament set ───── */}
-      <hemisphereLight args={['#ffe4b8', '#120a06', 0.55]} />
-      {/* Warm key — drives clearcoat specular + soft PCF shadows */}
-      <directionalLight
-        position={[5.2, 11, 5.5]}
-        intensity={1.65}
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-camera-left={-7}
-        shadow-camera-right={7}
-        shadow-camera-top={7}
-        shadow-camera-bottom={-7}
-        shadow-camera-near={1}
-        shadow-camera-far={26}
-        shadow-bias={-0.00035}
-        shadow-normalBias={0.03}
+    <group
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={stopDrag}
+      onPointerLeave={stopDrag}
+    >
+      <CameraRig
+        preset={cameraPreset}
+        resetTick={cameraResetTick}
+        orbitTargetRef={orbitTargetRef}
       />
-      {/* Cool fill — keeps ebony readable without washing ivory */}
-      <directionalLight position={[-7, 6, -3]} intensity={0.35} color="#a8c4e8" />
-      {/* Rim — separation halo on the near rank */}
-      <directionalLight position={[-2, 4, -9]} intensity={0.35} color="#ffd9a0" />
-      {/* Soft overhead bounce — tiny specular pops on crowns / crosses */}
-      <pointLight position={[0, 5.5, 0]} intensity={0.45} distance={14} decay={2} color="#fff0d0" />
 
-      {/* ── Table felt ───────────────────────────────────────────────────── */}
-      <mesh position={[0, -0.27, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[20, 20]} />
-        <meshStandardMaterial color="#06241f" roughness={0.98} metalness={0} />
-      </mesh>
-      {/* Soft vignette ring — darker outer felt so the eye stays on the board */}
-      <mesh position={[0, -0.265, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[6.2, 11.5, 64]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0.45} depthWrite={false} />
-      </mesh>
+      {/* Studio 3-point lighting */}
+      <hemisphereLight args={['#dbeafe', '#1c1917', 0.65]} />
+      <directionalLight
+        position={[5.5, 11, 6.5]}
+        intensity={1.35}
+        color="#fff8eb"
+        castShadow
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.02}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-left={-6.5}
+        shadow-camera-right={6.5}
+        shadow-camera-top={6.5}
+        shadow-camera-bottom={-6.5}
+        shadow-camera-near={1}
+        shadow-camera-far={24}
+      />
+      <directionalLight position={[-6, 7.5, -5.5]} intensity={0.48} color="#93c5fd" />
+      <pointLight position={[0, 5.5, 0]} intensity={0.35} distance={18} color="#fef3c7" />
 
-      {/* ── Board frame (thick wood slab + raised lip) ───────────────────── */}
-      <mesh position={[0, -0.138, 0]} receiveShadow castShadow>
-        <boxGeometry args={[9.15, 0.275, 9.15]} />
-        <meshStandardMaterial
-          color={theme.frame3d}
-          roughness={0.42}
-          metalness={0.08}
-        />
-      </mesh>
-
-      {/* Brass inlay strip — thin metallic edge that reads "premium set" */}
-      {([-1, 1] as const).flatMap((side) => [
-        <mesh key={`brass-ns-${side}`} position={[0, 0.008, side * 4.52]} castShadow>
-          <boxGeometry args={[9.05, 0.012, 0.045]} />
-          <meshStandardMaterial color={BRASS} roughness={0.28} metalness={0.75} />
-        </mesh>,
-        <mesh key={`brass-ew-${side}`} position={[side * 4.52, 0.008, 0]} castShadow>
-          <boxGeometry args={[0.045, 0.012, 8.95]} />
-          <meshStandardMaterial color={BRASS} roughness={0.28} metalness={0.75} />
-        </mesh>,
-      ])}
-
-      {/* Lip between frame and checkers */}
-      {([-1, 1] as const).flatMap((side) => [
-        <mesh key={`lip-ns-${side}`} position={[0, 0.002, side * 4.275]} receiveShadow>
-          <boxGeometry args={[9.1, 0.008, 0.55]} />
-          <meshStandardMaterial color={theme.frame3d} roughness={0.4} metalness={0.06} />
-        </mesh>,
-        <mesh key={`lip-ew-${side}`} position={[side * 4.275, 0.002, 0]} receiveShadow>
-          <boxGeometry args={[0.55, 0.008, 8.0]} />
-          <meshStandardMaterial color={theme.frame3d} roughness={0.4} metalness={0.06} />
-        </mesh>,
-      ])}
-
-      {/* Dark groove underlay — squares are inset (0.94) so gaps read as
-          carved channels instead of a flat printed mat. */}
-      <mesh position={[0, -0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[8.05, 8.05]} />
-        <meshStandardMaterial color="#0a0705" roughness={0.9} metalness={0} />
+      {/* Invisible surrounding sphere catches drags outside the board bounds */}
+      <mesh>
+        <sphereGeometry args={[32, 12, 8]} />
+        <meshBasicMaterial side={THREE.BackSide} transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {squares.map((square) => (
-        <mesh
-          key={square.key}
-          position={[square.position[0], 0.004, square.position[2]]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          receiveShadow
-        >
-          <planeGeometry args={[SQ * 0.935, SQ * 0.935]} />
-          <meshStandardMaterial
-            color={square.light ? theme.squareLight3d : theme.squareDark3d}
-            roughness={square.light ? 0.38 : 0.62}
-            metalness={square.light ? 0.04 : 0.02}
-          />
+      {/* Moody study table */}
+      <mesh position={[0, -0.31, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <circleGeometry args={[18, 48]} />
+        <meshStandardMaterial color={theme.arenaFloor} roughness={0.92} metalness={0.05} />
+      </mesh>
+
+      {/* Stepped cabinet plinth */}
+      <mesh position={[0, -0.23, 0]} receiveShadow>
+        <boxGeometry args={[9.56, 0.14, 9.56]} />
+        <meshStandardMaterial color={theme.plinth} roughness={0.62} metalness={0.08} />
+      </mesh>
+
+      {/* Main wooden coordinate deck (top face sits below y=0 tiles) */}
+      <mesh position={[0, -0.095, 0]} material={frameMat} receiveShadow castShadow>
+        <boxGeometry args={[9.2, 0.16, 9.2]} />
+      </mesh>
+
+      {/* Brushed brass/gold inlay bezel around the 8×8 field */}
+      <mesh position={[0, -0.015, -4.04]} material={trimMat}>
+        <boxGeometry args={[8.14, 0.036, 0.06]} />
+      </mesh>
+      <mesh position={[0, -0.015, 4.04]} material={trimMat}>
+        <boxGeometry args={[8.14, 0.036, 0.06]} />
+      </mesh>
+      <mesh position={[-4.04, -0.015, 0]} material={trimMat}>
+        <boxGeometry args={[0.06, 0.036, 8.02]} />
+      </mesh>
+      <mesh position={[4.04, -0.015, 0]} material={trimMat}>
+        <boxGeometry args={[0.06, 0.036, 8.02]} />
+      </mesh>
+
+      {/* Corner brass studs */}
+      {[
+        [-4.4, -4.4],
+        [4.4, -4.4],
+        [-4.4, 4.4],
+        [4.4, 4.4],
+      ].map(([cx, cz], idx) => (
+        <mesh key={idx} position={[cx, -0.012, cz]} material={trimMat}>
+          <boxGeometry args={[0.14, 0.018, 0.14]} />
         </mesh>
       ))}
 
-      {/*
-       * Tap targets, one invisible column per square, standing from the
-       * board up past the tallest piece (the king's cross finial). A flat
-       * plane at y=0 only catches a tap that lands on bare felt — a piece is
-       * what you actually see and reach for, and from this camera's angle a
-       * tall piece's silhouette leans across the screen into a *neighbouring*
-       * square. Casting a ray through a flat plane alone would resolve that
-       * tap to whichever square the ray happens to cross y=0 in, which is
-       * not necessarily the piece's own square. A column the piece's own
-       * full height means the ray hits the right square the moment it
-       * touches the piece, before it can drift anywhere else. It has no
-       * geometry rendered (`visible={false}`) — three.js raycasting ignores
-       * `.visible` entirely, so it still catches every tap.
-       */}
+      {/* Coordinate strips along front & left border */}
+      <mesh position={[0, -0.012, 4.32]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[8, 0.44]} />
+        <meshBasicMaterial map={fileTex} transparent depthWrite={false} />
+      </mesh>
+      <mesh position={[-4.32, -0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.44, 8]} />
+        <meshBasicMaterial map={rankTex} transparent depthWrite={false} />
+      </mesh>
+
+      {/* 64 raised tactile tiles */}
+      {squares.map((square) => (
+        <mesh
+          key={square.key}
+          geometry={SQUARE_TILE_GEO}
+          material={square.light ? lightTileMat : darkTileMat}
+          position={[square.position[0], -0.018, square.position[2]]}
+          receiveShadow
+        />
+      ))}
+
+      {/* Full-height invisible tap columns */}
       {onSquarePress
         ? squares.map((square) => (
             <mesh
               key={`hit-${square.key}`}
+              geometry={HIT_COL_GEO}
               visible={false}
               position={[square.position[0], HIT_COLUMN_HEIGHT / 2, square.position[2]]}
               onClick={(event) => {
                 event.stopPropagation();
-                onSquarePress(chessIndexToSquare(square.index));
+                onSquarePress(square.square);
               }}
-            >
-              <boxGeometry args={[SQ, HIT_COLUMN_HEIGHT, SQ]} />
-            </mesh>
+            />
           ))
         : null}
 
+      {/* Last move highlight frames */}
       {lastMove ? (
         <>
-          {/* From-square: subtle full tint — the piece has already left */}
-          <Highlight
+          <SquareFrame
             position={squareToWorld(chessSquareToIndex(lastMove.from), flip)}
-            color={LAST_MOVE}
-            opacity={0.22}
-            variant="tint"
+            color={LAST_MOVE_COLOR}
+            opacity={0.75}
+            fillOpacity={0.14}
           />
-          {/* To-square: ring to frame where the piece landed */}
-          <Highlight
+          <SquareFrame
             position={squareToWorld(chessSquareToIndex(lastMove.to), flip)}
-            color={LAST_MOVE}
-            opacity={0.72}
-            variant="ring"
+            color={LAST_MOVE_COLOR}
+            opacity={0.9}
+            fillOpacity={0.22}
           />
         </>
       ) : null}
 
-      {selected ? (
-        <Highlight
-          position={squareToWorld(chessSquareToIndex(selected), flip)}
-          color={SELECT}
-          opacity={0.88}
-          variant="ring"
+      {/* King in check warning */}
+      {checkSquare ? (
+        <SquareFrame
+          position={squareToWorld(chessSquareToIndex(checkSquare), flip)}
+          color={CHECK_COLOR}
+          opacity={0.95}
+          fillOpacity={0.34}
+          pulse
         />
       ) : null}
 
-      {[...targetSet].map((square) => (
-        // Small dot in the square centre — premium apps (Lichess, Chess.com)
-        // use this convention; it doesn't cover the piece's base.
-        <Highlight
-          key={`t-${square}`}
-          position={squareToWorld(chessSquareToIndex(square), flip)}
-          color={TARGET}
-          opacity={0.72}
-          variant="dot"
+      {/* Selected square glow */}
+      {selected ? (
+        <SquareFrame
+          position={squareToWorld(chessSquareToIndex(selected), flip)}
+          color={SELECT_COLOR}
+          opacity={0.98}
+          fillOpacity={0.28}
+          pulse
         />
-      ))}
+      ) : null}
 
+      {/* Legal target beacons (emerald dot vs crimson capture ring) */}
+      {[...targetSet].map((square) => {
+        const idx = chessSquareToIndex(square);
+        return (
+          <TargetBeacon
+            key={`t-${square}`}
+            position={squareToWorld(idx, flip)}
+            isCapture={!!board[idx]}
+          />
+        );
+      })}
+
+      {/* Chess pieces */}
       {pieceEntries.map(({ id, index }) => {
         const piece = board[index];
         if (!piece) return null;
+        const sq = chessIndexToSquare(index);
         return (
-          <PieceMesh key={id} piece={piece} position={squareToWorld(index, flip)} />
+          <PieceMesh
+            key={id}
+            piece={piece}
+            position={squareToWorld(index, flip)}
+            flip={flip}
+            isSelected={selected === sq}
+            theme={theme}
+          />
         );
       })}
-    </>
+    </group>
   );
 }
 

@@ -41,6 +41,7 @@ export class MediaService {
     fileKey: string,
     type: 'IMAGE' | 'VIDEO',
     caption?: string,
+    opts?: { notifyCoaches?: boolean },
   ) {
     const membership = await this.prisma.membership.findFirst({
       where: { userId },
@@ -64,14 +65,19 @@ export class MediaService {
       `[media] MediaPost created id=${post.id} org=${membership.orgId} uploader=${userId} type=${type} fileKey=${fileKey}`,
     );
 
-    this.notifyCoaches(
-      membership.orgId,
-      userId,
-      membership.user.name,
-      type,
-    ).catch((err) =>
-      this.logger.warn(`Push notification failed: ${err.message}`),
-    );
+    // Chat photos already notify the people in that thread. Mirroring the
+    // file into the Media feed must not also fan a "uploaded a image" push
+    // to every coach, including ones who are not in that chat.
+    if (opts?.notifyCoaches !== false) {
+      this.notifyCoaches(
+        membership.orgId,
+        userId,
+        membership.user.name,
+        type,
+      ).catch((err) =>
+        this.logger.warn(`Push notification failed: ${err.message}`),
+      );
+    }
     this.realtime.publish(membership.orgId, 'media.changed');
 
     return this.toResponse(post, membership.user.name, userId);

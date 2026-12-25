@@ -1,6 +1,11 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { parsePushTokens, removePushToken } from './push-tokens';
+import {
+  barePushToken,
+  parsePushEntries,
+  pushTokenPlatform,
+  removePushToken,
+} from './push-tokens';
 
 export interface PushMessage {
   to: string;
@@ -9,6 +14,8 @@ export interface PushMessage {
   data?: Record<string, unknown>;
   /** Collapse same-channel pushes into one tray entry that updates the count. */
   collapseId?: string;
+  /** Android: replace an already-displayed notification with the same tag. */
+  tag?: string;
   /** Android notification channel (must match client setNotificationChannelAsync). */
   channelId?: string;
   /** iOS / Android action category (e.g. reply-from-shade). */
@@ -21,11 +28,12 @@ export interface PushMessage {
 
 type ExpoMessage = {
   to: string;
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   data?: Record<string, unknown>;
-  sound: 'default';
+  sound?: 'default';
   collapseId?: string;
+  tag?: string;
   channelId?: string;
   categoryId?: string;
   badge?: number;
@@ -73,13 +81,18 @@ export class PushNotificationService {
   constructor(@Optional() private readonly prisma?: PrismaService) {}
 
   isValidExpoPushToken(token: string | null | undefined): token is string {
-    return typeof token === 'string' && EXPO_PUSH_TOKEN_REGEX.test(token);
+    return (
+      typeof token === 'string' &&
+      EXPO_PUSH_TOKEN_REGEX.test(barePushToken(token))
+    );
   }
 
   /** Expand a user's stored token field (may be pipe-separated multi-device). */
   tokensFor(raw: string | null | undefined): string[] {
-    return parsePushTokens(raw).filter(
-      (t) => this.isValidExpoPushToken(t) && !this.deadTokens.has(t),
+    return parsePushEntries(raw).filter(
+      (t) =>
+        this.isValidExpoPushToken(t) &&
+        !this.deadTokens.has(barePushToken(t)),
     );
   }
 
@@ -90,9 +103,11 @@ export class PushNotificationService {
     // after the first mixed-project rejection we stop paying for it.
     const byProject = new Map<string, ExpoMessage[]>();
     for (const m of messages) {
-      if (this.deadTokens.has(m.to)) continue;
-      const key = this.projectByToken.get(m.to) ?? '';
+      const to = barePushToken(m.to);
+      if (this.deadTokens.has(to) || this.deadTokens.has(m.to)) continue;
+      const key = this.projectByToken.get(to) ?? '';
       const list = byProject.get(key) ?? [];
+      const platform = pushTokenPlatform(m.to);
       // Mirror categoryId into data too — some Android OEMs / older Expo
       // notification builders only wire shade actions from the data payload.
       const data =
@@ -101,22 +116,52 @@ export class PushNotificationService {
           : m.categoryId
             ? { ...(m.data ?? {}), categoryId: m.categoryId }
             : m.data;
-      list.push({
-        to: m.to,
-        title: m.title,
-        body: m.body,
-        data,
-        sound: 'default' as const,
-        priority: m.priority ?? 'high',
-        ...(m.collapseId ? { collapseId: m.collapseId } : {}),
-        ...(m.channelId ? { channelId: m.channelId } : {}),
-        ...(m.categoryId ? { categoryId: m.categoryId } : {}),
-        ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
-        // chat_reply pushes carry the shade actions (Reply / Mark as read /
-        // Mute). Setting _contentAvailable also wakes iOS background tasks
-        // so the app can POST /chat/delivered without the user opening it.
-        ...(m.categoryId === 'chat_reply' ? { _contentAvailable: true as const } : {}),
-      });
+      const tag = m.tag ?? m.collapseId;
+      // Android FCM auto-displays a notification-message (top-level title +
+      // body) while the app is backgrounded/killed, and that OS tray entry
+      // never carries category actions. A data-only payload lets
+      // expo-notifications build the notification itself, with Reply /
+      // Mark as read / Mute attached whether the body is one short line
+      // or a stacked thread. iOS still needs the alert title/body.
+      const androidChat =
+        platform === 'android' && m.categoryId === 'chat_reply';
+      if (androidChat) {
+        list.push({
+          to,
+          data: {
+            ...(data ?? {}),
+            title: m.title,
+            message: m.body,
+            categoryId: m.categoryId,
+            ...(m.channelId ? { channelId: m.channelId } : {}),
+          },
+          priority: m.priority ?? 'high',
+          ...(m.collapseId ? { collapseId: m.collapseId } : {}),
+          ...(tag ? { tag } : {}),
+          ...(m.channelId ? { channelId: m.channelId } : {}),
+          ...(m.categoryId ? { categoryId: m.categoryId } : {}),
+          ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
+          _contentAvailable: true as const,
+        });
+      } else {
+        list.push({
+          to,
+          title: m.title,
+          body: m.body,
+          data,
+          sound: 'default' as const,
+          priority: m.priority ?? 'high',
+          ...(m.collapseId ? { collapseId: m.collapseId } : {}),
+          ...(tag ? { tag } : {}),
+          ...(m.channelId ? { channelId: m.channelId } : {}),
+          ...(m.categoryId ? { categoryId: m.categoryId } : {}),
+          ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
+          // chat_reply pushes carry the shade actions (Reply / Mark as read /
+          // Mute). Setting _contentAvailable also wakes iOS background tasks
+          // so the app can POST /chat/delivered without the user opening it.
+          ...(m.categoryId === 'chat_reply' ? { _contentAvailable: true as const } : {}),
+        });
+      }
       byProject.set(key, list);
     }
 

@@ -634,6 +634,8 @@ export class ChatController {
           userId,
           fileKey,
           mediaType,
+          undefined,
+          { notifyCoaches: false },
         );
         mediaPostId = post.id;
         this.logger.log(

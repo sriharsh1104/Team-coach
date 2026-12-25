@@ -45,9 +45,9 @@ export function AppUpdatePrompt() {
     const result = await downloadAndInstall(info.apkUrl, setProgress);
     setProgress(null);
     if (result === 'failed') {
-      emitToast('Could not download the update. Check your internet and try again.');
-    } else if (result === 'opened-in-browser') {
-      emitToast('Download the APK from your browser, then open it to install.');
+      emitToast('Could not install the update. Check your internet and tap Update now again.');
+    } else if (result === 'permission-required') {
+      emitToast('Allow installs from this app, then come back and tap Update now again.');
     }
   };
 

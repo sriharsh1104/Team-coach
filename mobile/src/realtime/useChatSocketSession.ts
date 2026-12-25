@@ -8,11 +8,14 @@ import {
   subscribeChatInbox,
   subscribeChatMessages,
 } from '../api/chat';
+import { getChatChannels } from '../api/chat';
+import { CacheKeys, cacheSet } from '../api/queryCache';
 import {
   prefetchChannelHistory,
   prefetchChatHistories,
   warmChatCacheFromLiveMessage,
 } from '../chat/prefetchChatHistories';
+import { startOutboxWatch } from '../chat/outboxFlush';
 
 /**
  * Keeps one chat socket open for the whole signed-in session (inside an org),
@@ -44,6 +47,7 @@ export function useChatSocketSession() {
       disconnectChatSocket();
       connectChatSocket(token);
       void prefetchChatHistories({ force: true });
+      startOutboxWatch();
     });
     return () => {
       cancelled = true;
@@ -62,8 +66,13 @@ export function useChatSocketSession() {
   useEffect(() => {
     if (!ready) return;
     return subscribeChatInbox((channelKey) => {
-      if (!channelKey) return;
-      void prefetchChannelHistory(channelKey).catch(() => undefined);
+      if (channelKey) {
+        void prefetchChannelHistory(channelKey).catch(() => undefined);
+      }
+      // Keep inbox badges current even when ChatHub is not on screen.
+      void getChatChannels()
+        .then((summary) => cacheSet(CacheKeys.chatInbox(), summary))
+        .catch(() => undefined);
     });
   }, [ready]);
 
@@ -72,7 +81,8 @@ export function useChatSocketSession() {
     if (!ready) return;
     const onChange = (state: AppStateStatus) => {
       if (state === 'active') {
-        void prefetchChatHistories();
+        void prefetchChatHistories({ force: true });
+        startOutboxWatch();
       }
     };
     const sub = AppState.addEventListener('change', onChange);

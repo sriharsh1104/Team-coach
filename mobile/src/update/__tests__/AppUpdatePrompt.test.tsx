@@ -11,6 +11,7 @@ jest.mock('expo-file-system', () => ({
   deleteAsync: jest.fn(),
   createDownloadResumable: jest.fn(),
   getContentUriAsync: jest.fn(),
+  getInfoAsync: jest.fn(),
 }));
 jest.mock('expo-intent-launcher', () => ({ startActivityAsync: jest.fn() }));
 
@@ -104,7 +105,7 @@ describe('checkForUpdate', () => {
 });
 
 describe('downloadAndInstall', () => {
-  it('falls back to opening the link when the in-app download fails', async () => {
+  it('stays in the app when the download fails instead of opening the browser', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FileSystem = require('expo-file-system');
     FileSystem.createDownloadResumable.mockImplementation(() => {
@@ -113,7 +114,38 @@ describe('downloadAndInstall', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Linking } = require('react-native');
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
-    expect(await appUpdate.downloadAndInstall('https://example.com/app.apk')).toBe('opened-in-browser');
-    expect(open).toHaveBeenCalledWith('https://example.com/app.apk');
+    expect(await appUpdate.downloadAndInstall('https://example.com/app.apk')).toBe('failed');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('opens the installer for the APK downloaded inside the app', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.deleteAsync.mockResolvedValue(undefined);
+    FileSystem.createDownloadResumable.mockImplementation(() => ({
+      downloadAsync: async () => ({
+        uri: 'file:///cache/sacred-update.apk',
+        status: 200,
+        headers: { 'Content-Length': '2048' },
+      }),
+    }));
+    FileSystem.getInfoAsync.mockResolvedValue({ exists: true, size: 2048 });
+    FileSystem.getContentUriAsync.mockResolvedValue('content://com.teamcoach.app/cache/sacred-update.apk');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const IntentLauncher = require('expo-intent-launcher');
+    IntentLauncher.startActivityAsync.mockResolvedValue({ resultCode: 0 });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Linking } = require('react-native');
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+
+    expect(await appUpdate.downloadAndInstall('https://example.com/app.apk')).toBe('installer-opened');
+    expect(IntentLauncher.startActivityAsync).toHaveBeenCalledWith(
+      'android.intent.action.VIEW',
+      expect.objectContaining({
+        data: 'content://com.teamcoach.app/cache/sacred-update.apk',
+        type: 'application/vnd.android.package-archive',
+      }),
+    );
+    expect(open).not.toHaveBeenCalled();
   });
 });

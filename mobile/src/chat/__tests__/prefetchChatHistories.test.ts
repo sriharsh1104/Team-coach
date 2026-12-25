@@ -61,6 +61,16 @@ describe('pickChannelsToPrefetch', () => {
   it('falls back to org/guild when inbox is empty', () => {
     expect(pickChannelsToPrefetch([])).toEqual(['org', 'guild']);
   });
+
+  it('warms every inbox thread by default so opening a chat is a cache hit', () => {
+    const channels = Array.from({ length: 12 }, (_, i) =>
+      channel({
+        channelKey: `dm:${i}`,
+        lastMessageAt: `2024-06-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+      }),
+    );
+    expect(pickChannelsToPrefetch(channels)).toHaveLength(12);
+  });
 });
 
 describe('warmChatCacheFromLiveMessage', () => {

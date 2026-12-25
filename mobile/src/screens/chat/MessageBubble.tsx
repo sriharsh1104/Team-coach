@@ -16,6 +16,7 @@ import { CreatorBadge, EditorBadge, ManagerBadge, OwnerBadge, ProBadge } from '.
 import { visibleMessageBadges } from '../../ui/nameBadges';
 import { formatMessageTime, formatSenderLabel, gameTagColor, senderGameTag } from './messageFormat';
 import { PendingMediaOverlay } from './PendingMediaOverlay';
+import { ChatImageBubble } from './ChatImageBubble';
 import { PendingUpload } from './pendingUpload';
 import { VoiceNoteBubble } from './VoiceNoteBubble';
 import { PollMessageCard } from './PollMessageCard';
@@ -295,21 +296,28 @@ function MessageBubbleInner({
                       : 'View image'
                 }
               >
-                <Image
-                  source={{ uri: mediaUri }}
-                  style={mediaOnly ? styles.mediaFlush : styles.media}
-                  contentFit="cover"
-                  // Disk cache: first open hits the URL; later opens
-                  // (and other chats reusing the same file) read cache.
-                  // Pending bubbles use file:/content: URIs — shown
-                  // straight from the device, never re-downloaded.
-                  cachePolicy="memory-disk"
-                  recyclingKey={message.id}
-                  // Dark placeholder so a failed CDN/proxy load is
-                  // obvious instead of looking like a missing bubble.
-                  placeholder={{ color: 'rgba(255,255,255,0.08)' }}
-                  transition={pending ? 0 : 200}
-                />
+                {pending ? (
+                  <Image
+                    source={{ uri: mediaUri }}
+                    style={mediaOnly ? styles.mediaFlush : styles.media}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    recyclingKey={message.id}
+                    placeholder={{ color: 'rgba(255,255,255,0.08)' }}
+                    transition={0}
+                  />
+                ) : (
+                  <ChatImageBubble
+                    remoteUri={mediaUri}
+                    localUri={/^(file|content|ph|assets-library|data|blob):/i.test(
+                      mediaUri,
+                    )}
+                    style={mediaOnly ? styles.mediaFlush : styles.media}
+                    recyclingKey={message.id}
+                    accessibilityLabel="View image"
+                    onOpen={() => onOpenMedia({ type: 'IMAGE', uri: mediaUri })}
+                  />
+                )}
                 {pending ? (
                   <PendingMediaOverlay
                     status={pending.status}
@@ -518,6 +526,12 @@ function MessageBubbleInner({
                 >
                   Not sent · tap to retry
                 </Text>
+              ) : message.sendPending || message.id.startsWith('pending:') ? (
+                <AppIcon
+                  name="alarm-outline"
+                  size={12}
+                  color={isMine ? colors.chromeInk : colors.textDim}
+                />
               ) : null}
               {message.editedAt ? (
                 <Text

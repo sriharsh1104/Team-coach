@@ -52,6 +52,37 @@ describe('PushNotificationService', () => {
     expect(body[0].priority).toBe('high');
   });
 
+  it('sends Android chat_reply pushes as data-only so shade actions attach in background', async () => {
+    fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
+    await new PushNotificationService().send([
+      {
+        to: `${A}~android`,
+        title: 'Rhea',
+        body: 'gg',
+        categoryId: 'chat_reply',
+        channelId: 'chat',
+        data: { type: 'chat_unread', channelKey: 'dm:a:b' },
+      },
+    ]);
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0][1] as RequestInit).body as string,
+    ) as Array<{
+      to: string;
+      title?: string;
+      body?: string;
+      data?: { title?: string; message?: string; categoryId?: string };
+    }>;
+    expect(body[0].to).toBe(A);
+    expect(body[0].title).toBeUndefined();
+    expect(body[0].body).toBeUndefined();
+    expect(body[0].data).toMatchObject({
+      title: 'Rhea',
+      message: 'gg',
+      categoryId: 'chat_reply',
+      channelKey: 'dm:a:b',
+    });
+  });
+
   it('splits a mixed-project request by project so every device still gets its push', async () => {
     fetchMock
       .mockResolvedValueOnce(res(400, MIXED_BODY))

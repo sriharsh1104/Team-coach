@@ -15,7 +15,7 @@ const PERSIST_PREFIXES = [
 ] as const;
 
 const DISK_FILE = 'team-coach.query-cache.json';
-const MAX_DISK_ENTRIES = 48;
+const MAX_DISK_ENTRIES = 80;
 /** Cap durable chat threads so disk stays light; older pages re-fetch on scroll. */
 export const MAX_CACHED_CHAT_MESSAGES = 200;
 let hydratePromise: Promise<void> | null = null;

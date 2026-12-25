@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@config-plugins/react-native-webrtc": "10.0.0",
+    "apk-installer": "file:modules/apk-installer",
     "@expo/metro-runtime": "~4.0.1",
     "@expo/vector-icons": "~14.0.4",
     "@livekit/react-native": "^3.1.0",

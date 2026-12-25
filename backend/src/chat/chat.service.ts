@@ -2253,6 +2253,7 @@ export class ChatService {
             preview: preview || null,
           },
           collapseId: `chat-mention:${orgId}:${channelKey}:${u.id}`,
+          tag: `chat-mention:${orgId}:${channelKey}:${u.id}`,
           channelId: 'chat',
           categoryId: 'chat_reply',
         });
@@ -2447,6 +2448,7 @@ export class ChatService {
             preview: body,
           },
           collapseId: `chat:${orgId}:${channelKey}:${senderId}`,
+          tag: `chat:${orgId}:${channelKey}:${senderId}`,
           channelId: 'chat',
           // Inline Reply on the notification shade (DM + group).
           categoryId: 'chat_reply',

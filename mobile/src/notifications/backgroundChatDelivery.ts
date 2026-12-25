@@ -108,6 +108,20 @@ TaskManager.defineTask(
         },
         body: JSON.stringify({ channelKey }),
       });
+      // Pull the new messages into SQLite while the app is still in the
+      // background so opening the thread later paints them immediately
+      // instead of waiting on HTTP after the chat is already on screen.
+      const historyRes = await fetch(
+        `${apiBase}/chat/messages?channelKey=${encodeURIComponent(channelKey)}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (historyRes.ok) {
+        const rows = (await historyRes.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(rows) && rows.length) {
+          const { upsertLocalMessages } = await import('../chat/localDb');
+          await upsertLocalMessages('', channelKey, rows);
+        }
+      }
     } catch (err) {
       // Soft-fail — a missed delivery tick is never fatal.
       console.warn('[bgDelivery] POST /chat/delivered failed:', err);

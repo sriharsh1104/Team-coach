@@ -23,4 +23,12 @@ describe('push-tokens', () => {
     expect(removePushToken('a|b|c', 'b')).toBe('a|c');
     expect(removePushToken('only', 'only')).toBeNull();
   });
+
+  it('strips platform suffixes when matching a dead token', () => {
+    expect(removePushToken('tok~android|other~ios', 'tok')).toBe('other~ios');
+  });
+
+  it('replaces the same device when the platform suffix is added later', () => {
+    expect(mergePushToken('tok|other', 'tok~android')).toBe('tok~android|other');
+  });
 });

@@ -203,6 +203,10 @@ const expoConfig: ExpoConfig = {
     // "Could not get unknown property 'release' for SoftwareComponent container"
     // with Gradle 8.x + expo-modules-core <=2.2.3 (Expo SDK 52).
     './plugins/withPatchExpoModulesCore',
+    // Chat shade actions stay visible on collapsed notifications, and the
+    // native builder is patched so Reply / Mark as read / Mute are tappable
+    // without expanding a one-line message. Needs a native rebuild.
+    './plugins/withChatNotificationActions',
   ],
   extra: {
     // Release APKs must reach the public API. Localhost is only a development fallback.

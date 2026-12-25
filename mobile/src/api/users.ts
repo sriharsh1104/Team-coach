@@ -138,15 +138,19 @@ export function removePersonalLink(id: string) {
   return apiClient.delete(`/users/me/personal-links/${id}`);
 }
 
-export function setPushToken(token: string) {
+export function setPushToken(token: string, platform?: 'ios' | 'android') {
   // A background/foreground cycle re-registers this on its own (see
   // registerPushToken.ts) — if one slips through right around logout, a 401
   // here is expected, not something the user needs an "Unauthorized" toast
   // about.
-  return apiClient.patch('/users/me/push-token', { token }, {
-    skipErrorToast: true,
-    skipLoader: true,
-  } as ApiRequestConfig);
+  return apiClient.patch(
+    '/users/me/push-token',
+    { token, ...(platform ? { platform } : {}) },
+    {
+      skipErrorToast: true,
+      skipLoader: true,
+    } as ApiRequestConfig,
+  );
 }
 
 /** Drop this device's Expo token from the signed-in user (logout). */

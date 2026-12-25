@@ -159,6 +159,8 @@ export interface ChatMessage {
   clientId?: string;
   /** Local-only: optimistic send did not confirm. Tap retries. */
   sendFailed?: boolean;
+  /** Local-only: still in the outbox, waiting for network / retry. */
+  sendPending?: boolean;
   viewOnce?: boolean;
   viewOnceOpened?: boolean;
   encrypted?: boolean;

@@ -70,7 +70,10 @@ describe('registerPushTokenWithBackend', () => {
   it('registers the push token normally when a session exists', async () => {
     (getToken as jest.Mock).mockResolvedValue('real-token');
     await registerPushTokenWithBackend();
-    expect(usersApi.setPushToken).toHaveBeenCalledWith('fake-token');
+    expect(usersApi.setPushToken).toHaveBeenCalledWith(
+      'fake-token',
+      expect.anything(),
+    );
   });
 
   // The listener is attached once (module-level guard) the first time
