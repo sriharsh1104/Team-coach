@@ -125,6 +125,10 @@ beforeEach(() => {
   mockedChatApi.getReadReceipts = jest.fn().mockResolvedValue([]);
   mockedChatApi.getDeliveryReceipts = jest.fn().mockResolvedValue([]);
   mockedChatApi.searchChatMessages = jest.fn().mockResolvedValue([]);
+  mockedChatApi.getChatEncryption = jest.fn().mockResolvedValue({
+    enabled: false,
+    peerPublicKey: null,
+  });
   mockedChatApi.resolveChatMediaUrl = jest.fn(
     (url) => (url ? `http://localhost:3000${url}` : null),
   ) as any;

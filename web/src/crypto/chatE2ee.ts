@@ -26,6 +26,9 @@ const nacl = naclModule as {
 const SECRET_KEY = 'team-coach.chat.e2ee.sk';
 export const E2EE_PREFIX = 'e2e.v1.';
 
+let cachedPair: { publicKey: string; secretKey: Uint8Array } | null = null;
+let publishPromise: Promise<void> | null = null;
+
 function b64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
@@ -39,22 +42,45 @@ function fromB64(value: string): Uint8Array {
   return out;
 }
 
-export async function ensureChatKeyPair(): Promise<{
+async function loadLocalKeyPair(): Promise<{
   publicKey: string;
   secretKey: Uint8Array;
 }> {
+  if (cachedPair) return cachedPair;
   const existing = localStorage.getItem(SECRET_KEY);
   if (existing) {
     const secretKey = fromB64(existing);
     const publicKey = b64(nacl.box.keyPair.fromSecretKey(secretKey).publicKey);
-    await apiClient.put('/users/me/chat-key', { publicKey });
-    return { publicKey, secretKey };
+    cachedPair = { publicKey, secretKey };
+    return cachedPair;
   }
   const pair = nacl.box.keyPair();
   const publicKey = b64(pair.publicKey);
   localStorage.setItem(SECRET_KEY, b64(pair.secretKey));
-  await apiClient.put('/users/me/chat-key', { publicKey });
-  return { publicKey, secretKey: pair.secretKey };
+  cachedPair = { publicKey, secretKey: pair.secretKey };
+  return cachedPair;
+}
+
+async function publishPublicKey(publicKey: string) {
+  if (!publishPromise) {
+    publishPromise = apiClient
+      .put('/users/me/chat-key', { publicKey })
+      .then(() => undefined)
+      .catch((err) => {
+        publishPromise = null;
+        throw err;
+      });
+  }
+  await publishPromise;
+}
+
+export async function ensureChatKeyPair(): Promise<{
+  publicKey: string;
+  secretKey: Uint8Array;
+}> {
+  const pair = await loadLocalKeyPair();
+  await publishPublicKey(pair.publicKey);
+  return pair;
 }
 
 export async function fetchPeerPublicKey(userId: string): Promise<string | null> {
@@ -93,9 +119,8 @@ export async function revealChatText(
 ): Promise<string | null> {
   if (!text) return text ?? null;
   if (!encrypted && !isEncryptedPayload(text)) return text;
-  if (!peerPublicKeyB64) return 'Encrypted message';
-  const opened = await decryptChatText(text, peerPublicKeyB64);
-  return opened ?? 'Unable to decrypt this message';
+  if (!peerPublicKeyB64) return null;
+  return decryptChatText(text, peerPublicKeyB64);
 }
 
 export async function decryptChatText(
@@ -104,7 +129,7 @@ export async function decryptChatText(
 ): Promise<string | null> {
   if (!isEncryptedPayload(payload)) return payload;
   try {
-    const { secretKey } = await ensureChatKeyPair();
+    const { secretKey } = await loadLocalKeyPair();
     const packed = fromB64(payload.slice(E2EE_PREFIX.length));
     const nonce = packed.subarray(0, nacl.box.nonceLength);
     const boxed = packed.subarray(nacl.box.nonceLength);

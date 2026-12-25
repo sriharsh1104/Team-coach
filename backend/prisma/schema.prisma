@@ -864,7 +864,7 @@ model ChatViewOnceOpen {
 model ChatDmEncryption {
   orgId      String
   channelKey String
-  enabled    Boolean  @default(false)
+  enabled    Boolean  @default(true)
   updatedAt  DateTime @updatedAt
 
   @@id([orgId, channelKey])

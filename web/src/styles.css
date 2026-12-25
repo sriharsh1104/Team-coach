@@ -11026,6 +11026,17 @@ input[type='checkbox'][switch]:focus-visible {
   height: 16px;
 }
 
+/* Editor illustration reads smaller at the shared box size, so give it more room. */
+.role-badge-img.role-badge-img--editor {
+  width: 1.74rem;
+  height: 1.74rem;
+}
+
+.role-badge-img.role-badge-img--editor.role-badge-img--sm {
+  width: 19px;
+  height: 19px;
+}
+
 .owner-badge {
   display: inline-flex;
   align-items: center;

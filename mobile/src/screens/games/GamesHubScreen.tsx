@@ -22,6 +22,21 @@ import { confirmAsync } from '../../ui/confirmAsync';
 /** FlatList needs a stable empty `data` — open rooms render in the header. */
 const EMPTY_HUB_ROWS: RoomView[] = [];
 
+const GAME_ACCENT: Record<GameKind, { color: string; tint: string; badge?: string }> = {
+  chess: { color: '#e0b84a', tint: 'rgba(224,184,74,0.14)', badge: '3D' },
+  ludo: { color: '#f59e0b', tint: 'rgba(245,158,11,0.14)', badge: '3D' },
+  rps: { color: '#38bdf8', tint: 'rgba(56,189,248,0.14)', badge: '3D' },
+  race: { color: '#ef4444', tint: 'rgba(239,68,68,0.14)', badge: '3D' },
+  pool: { color: '#22c55e', tint: 'rgba(34,197,94,0.14)', badge: 'PHYSICS' },
+  carrom: { color: '#fb923c', tint: 'rgba(251,146,60,0.14)', badge: 'PHYSICS' },
+  uno: { color: '#f43f5e', tint: 'rgba(244,63,94,0.14)' },
+  boots: { color: '#06b6d4', tint: 'rgba(6,182,212,0.14)' },
+  cut: { color: '#34d399', tint: 'rgba(52,211,153,0.14)' },
+  colorstack: { color: '#a855f7', tint: 'rgba(168,85,247,0.14)' },
+  sudoku: { color: '#60a5fa', tint: 'rgba(96,165,250,0.14)' },
+  tictactoe: { color: '#f472b6', tint: 'rgba(244,114,182,0.14)' },
+};
+
 /** Green "voice is live in this room" badge — tapping the room itself (not
  * this badge) is what navigates in, same as any other room row. */
 function VoiceBadge({ count }: { count: number }) {
@@ -333,24 +348,55 @@ export function GamesHubScreen() {
 
             <Text style={styles.section}>Create a game</Text>
             <View style={staticStyles.cards}>
-              {GAME_CATALOG.map((g) => (
-                <Pressable
-                  key={g.id}
-                  style={styles.card}
-                  onPress={() => void create(g.id)}
-                  disabled={busy}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Create ${g.title} room`}
-                >
-                  <Text style={staticStyles.cardEmoji}>{g.emoji}</Text>
-                  <Text style={styles.cardTitle}>{g.title}</Text>
-                  <Text style={styles.cardTag}>{g.tagline}</Text>
-                  <View style={styles.cardPill}>
-                    <Text style={styles.cardPillText}>{g.players}</Text>
-                  </View>
-                  <Text style={styles.cardCta}>Create room</Text>
-                </Pressable>
-              ))}
+              {GAME_CATALOG.map((g) => {
+                const accent = GAME_ACCENT[g.id];
+                return (
+                  <Pressable
+                    key={g.id}
+                    style={({ pressed }) => [
+                      styles.card,
+                      { borderColor: accent.tint },
+                      pressed && staticStyles.cardPressed,
+                    ]}
+                    onPress={() => void create(g.id)}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Create ${g.title} room`}
+                  >
+                    <View style={[staticStyles.cardTopBar, { backgroundColor: accent.color }]} />
+                    <View style={staticStyles.cardHead}>
+                      <View
+                        style={[
+                          staticStyles.cardIconBox,
+                          { backgroundColor: accent.tint, borderColor: accent.color },
+                        ]}
+                      >
+                        <Text style={staticStyles.cardEmoji}>{g.emoji}</Text>
+                      </View>
+                      {accent.badge ? (
+                        <View
+                          style={[
+                            staticStyles.modeTag,
+                            { backgroundColor: accent.tint, borderColor: accent.color },
+                          ]}
+                        >
+                          <Text style={[staticStyles.modeTagText, { color: accent.color }]}>
+                            {accent.badge}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.cardTitle}>{g.title}</Text>
+                    <Text style={styles.cardTag}>{g.tagline}</Text>
+                    <View style={staticStyles.cardFoot}>
+                      <View style={styles.cardPill}>
+                        <Text style={styles.cardPillText}>{g.players}</Text>
+                      </View>
+                      <Text style={[styles.cardCta, { color: accent.color }]}>Create room</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         }
@@ -459,7 +505,32 @@ const staticStyles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   flex: { flex: 1 },
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 14 },
-  cardEmoji: { fontSize: 34 },
+  cardPressed: { transform: [{ scale: 0.97 }] },
+  cardTopBar: { height: 3, borderRadius: 2, marginBottom: 10, opacity: 0.9 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cardIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  modeTagText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  cardEmoji: { fontSize: 26 },
+  cardFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    gap: 6,
+  },
   roomEmoji: { fontSize: 26, marginRight: 12 },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#22c55e', marginRight: 10 },
   roomTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -540,18 +611,24 @@ function hubStyles(c: ThemeColors) {
     mineSub: { color: c.textMuted, fontSize: 12, marginTop: 2 },
     card: {
       flex: 1,
-      minWidth: 140,
-      padding: 14,
-      borderRadius: 16,
+      minWidth: 148,
+      padding: 13,
+      paddingTop: 10,
+      borderRadius: 18,
       backgroundColor: c.surface,
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: c.border,
+      shadowColor: '#000',
+      shadowOpacity: 0.22,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 4,
     },
-    cardTitle: { color: c.text, fontWeight: '800' as const, fontSize: 15, marginTop: 8 },
-    cardTag: { color: c.textMuted, fontSize: 12, marginTop: 2, minHeight: 32 },
-    cardPill: { alignSelf: 'flex-start' as const, marginTop: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-    cardPillText: { color: c.textMuted, fontSize: 11, fontWeight: '700' as const },
-    cardCta: { color: c.link, fontWeight: '800' as const, marginTop: 12, fontSize: 13 },
+    cardTitle: { color: c.text, fontWeight: '800' as const, fontSize: 15, marginTop: 10 },
+    cardTag: { color: c.textMuted, fontSize: 12, marginTop: 3, minHeight: 32 },
+    cardPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border },
+    cardPillText: { color: c.textMuted, fontSize: 10, fontWeight: '700' as const },
+    cardCta: { color: c.link, fontWeight: '800' as const, fontSize: 12 },
     section: { color: c.textMuted, fontSize: 11, fontWeight: '800' as const, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginTop: 24, marginBottom: 8 },
     empty: { color: c.textDim, fontSize: 13, lineHeight: 18 },
     room: {

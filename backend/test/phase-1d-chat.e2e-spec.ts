@@ -559,6 +559,11 @@ describe('Phase 1D — Chat (e2e)', () => {
 
       await emitAck(coachSocket, 'channel:join', { channelKey: dmChannelKey });
       await emitAck(playerSocket, 'channel:join', { channelKey: dmChannelKey });
+      await request(server)
+        .post('/chat/encryption')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({ channelKey: dmChannelKey, enabled: false })
+        .expect(201);
       const received = waitForEvent(playerSocket, 'message:new');
       coachSocket.emit('message:send', {
         channelKey: dmChannelKey,

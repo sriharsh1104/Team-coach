@@ -88,7 +88,11 @@ function Tube({
               slot,
               color ? { backgroundColor: colorStackHex[color] } : styles.slotEmpty,
             ]}
-          />
+          >
+            {color ? (
+              <View style={size === 'large' ? styles.ballGlossLarge : styles.ballGlossSmall} />
+            ) : null}
+          </View>
         );
       })}
     </View>
@@ -396,51 +400,86 @@ function boardStyles(c: ThemeColors) {
 
     tubeLarge: {
       flexDirection: 'column-reverse' as const,
-      width: 26,
-      padding: 3,
-      borderRadius: 13,
-      backgroundColor: c.bg,
-      borderWidth: 1,
-      borderColor: c.border,
-      gap: 2,
+      width: 32,
+      padding: 4,
+      paddingTop: 7,
+      borderTopLeftRadius: 8,
+      borderTopRightRadius: 8,
+      borderBottomLeftRadius: 16,
+      borderBottomRightRadius: 16,
+      backgroundColor: 'rgba(15,23,42,0.55)',
+      borderWidth: 1.5,
+      borderColor: 'rgba(148,163,184,0.35)',
+      gap: 3,
+      alignItems: 'center' as const,
     },
     tubeSmall: {
       flexDirection: 'column-reverse' as const,
-      width: 14,
+      width: 17,
       padding: 2,
-      borderRadius: 7,
-      backgroundColor: c.bg,
+      paddingTop: 4,
+      borderTopLeftRadius: 5,
+      borderTopRightRadius: 5,
+      borderBottomLeftRadius: 9,
+      borderBottomRightRadius: 9,
+      backgroundColor: 'rgba(15,23,42,0.45)',
       borderWidth: 1,
-      borderColor: c.border,
-      gap: 1,
+      borderColor: 'rgba(148,163,184,0.3)',
+      gap: 2,
+      alignItems: 'center' as const,
     },
     tubeSelected: {
       borderColor: '#facc15',
       borderWidth: 2,
+      backgroundColor: 'rgba(250,204,21,0.12)',
+      transform: [{ translateY: -4 }],
     },
     tubeHover: {
       borderColor: '#38bdf8',
       borderWidth: 2,
-      backgroundColor: 'rgba(56,189,248,0.1)',
+      backgroundColor: 'rgba(56,189,248,0.16)',
     },
     tubeDone: {
-      borderColor: 'rgba(34,197,94,0.6)',
+      borderColor: 'rgba(52,211,153,0.75)',
+      backgroundColor: 'rgba(16,185,129,0.1)',
     },
     tubeLifted: {
       opacity: 0.45,
     },
 
     slotLarge: {
-      width: 18,
-      height: 16,
-      borderRadius: 8,
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      overflow: 'hidden' as const,
+      borderWidth: 1,
+      borderColor: 'rgba(0,0,0,0.28)',
     },
     slotSmall: {
-      width: 9,
-      height: 8,
-      borderRadius: 4,
+      width: 11,
+      height: 11,
+      borderRadius: 6,
+      overflow: 'hidden' as const,
     },
-    slotEmpty: { backgroundColor: 'transparent' },
+    slotEmpty: { backgroundColor: 'transparent', borderWidth: 0 },
+    ballGlossLarge: {
+      position: 'absolute' as const,
+      top: 3,
+      left: 4,
+      width: 7,
+      height: 5,
+      borderRadius: 4,
+      backgroundColor: 'rgba(255,255,255,0.55)',
+    },
+    ballGlossSmall: {
+      position: 'absolute' as const,
+      top: 2,
+      left: 2,
+      width: 4,
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: 'rgba(255,255,255,0.5)',
+    },
 
     others: { gap: 10 },
     otherBoard: {

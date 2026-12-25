@@ -117,12 +117,12 @@ export function ManagerBadge({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Editor mark — org editor, assigned by the owner. Same box size as the other image badges. */
+/** Editor mark — org editor, assigned by the owner. Drawn larger so it matches Pro/Creator. */
 export function EditorBadge({ compact = false }: { compact?: boolean }) {
-  const size = compact ? 16 : 22;
+  const size = compact ? 19 : 26;
   return (
     <img
-      className={`role-badge-img${compact ? ' role-badge-img--sm' : ''}`}
+      className={`role-badge-img role-badge-img--editor${compact ? ' role-badge-img--sm' : ''}`}
       src="/badges/editor-badge.png"
       alt=""
       title="Editor"

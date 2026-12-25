@@ -17,15 +17,18 @@ function PlayerBox({
   isYou,
   isTurn,
   cut,
+  lastDraw,
   styles,
 }: {
   name: string;
   isYou: boolean;
   isTurn: boolean;
   cut: number[];
+  lastDraw: number | null;
   styles: ReturnType<typeof cutStyles>;
 }) {
   const done = useMemo(() => new Set(cut), [cut]);
+  const pct = `${Math.round((cut.length / CUT_NUMBERS.length) * 100)}%` as `${number}%`;
   return (
     <View style={[styles.playerBox, isTurn && styles.playerBoxActive]}>
       <View style={styles.playerHead}>
@@ -37,13 +40,17 @@ function PlayerBox({
           {cut.length}/{CUT_NUMBERS.length}
         </Text>
       </View>
+      <View style={styles.progressTrack}>
+        <View style={[styles.progressFill, { width: pct }]} />
+      </View>
       <View style={styles.numberGrid}>
         {CUT_NUMBERS.map((n) => {
           const isCut = done.has(n);
+          const isJust = lastDraw === n;
           return (
             <View
               key={n}
-              style={[styles.block, isCut && styles.blockCut]}
+              style={[styles.block, isCut && styles.blockCut, isJust && styles.blockJust]}
               accessibilityLabel={`${name} ${n}${isCut ? ', cut' : ''}`}
             >
               <Text style={[styles.blockText, isCut && styles.blockTextCut]}>
@@ -114,6 +121,7 @@ export function CutBoard({ room, meId, busy, onDraw }: Props) {
               isYou={id === meId}
               isTurn={cut.phase === 'play' && cut.turnId === id}
               cut={cut.cut[id] ?? []}
+              lastDraw={cut.lastDrawBy === id ? cut.lastDraw : null}
               styles={styles}
             />
           ))}
@@ -131,10 +139,22 @@ export function CutBoard({ room, meId, busy, onDraw }: Props) {
               styles.card,
               cut.lastDraw != null && cut.lastWasRepeat && styles.cardRepeat,
               cut.lastDraw != null && !cut.lastWasRepeat && styles.cardHit,
-              { transform: [{ scale: pop }] },
+              {
+                transform: [
+                  { scale: pop },
+                  {
+                    rotate: pop.interpolate({
+                      inputRange: [0.6, 1],
+                      outputRange: ['-6deg', '0deg'],
+                    }),
+                  },
+                ],
+              },
             ]}
           >
-            <Text style={styles.cardNumber}>{cut.lastDraw ?? '–'}</Text>
+            <View style={styles.cardInnerRim}>
+              <Text style={styles.cardNumber}>{cut.lastDraw ?? '–'}</Text>
+            </View>
           </Animated.View>
           <Text style={styles.cardNote} numberOfLines={2}>
             {cut.lastDraw == null
@@ -234,6 +254,17 @@ function cutStyles(c: ThemeColors) {
       fontVariant: ['tabular-nums'] as never,
     },
     playerCountActive: { color: '#22c55e' },
+    progressTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: c.bg,
+      overflow: 'hidden' as const,
+    },
+    progressFill: {
+      height: '100%' as const,
+      borderRadius: 2,
+      backgroundColor: '#22c55e',
+    },
 
     numberGrid: {
       flexDirection: 'row' as const,
@@ -241,18 +272,25 @@ function cutStyles(c: ThemeColors) {
       gap: 6,
     },
     block: {
-      width: 30,
-      height: 30,
-      borderRadius: 8,
+      width: 31,
+      height: 31,
+      borderRadius: 9,
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
       backgroundColor: c.bg,
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: c.border,
     },
     blockCut: {
-      backgroundColor: 'rgba(34,197,94,0.16)',
-      borderColor: 'rgba(34,197,94,0.45)',
+      backgroundColor: 'rgba(34,197,94,0.18)',
+      borderColor: 'rgba(34,197,94,0.55)',
+    },
+    blockJust: {
+      borderColor: '#facc15',
+      shadowColor: '#facc15',
+      shadowOpacity: 0.4,
+      shadowRadius: 6,
+      elevation: 3,
     },
     blockText: {
       color: c.text,
@@ -279,19 +317,26 @@ function cutStyles(c: ThemeColors) {
       textTransform: 'uppercase' as const,
     },
     card: {
-      width: 92,
-      height: 120,
-      borderRadius: 14,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
+      width: 96,
+      height: 126,
+      padding: 6,
+      borderRadius: 16,
       backgroundColor: c.surface,
       borderWidth: 2,
       borderColor: c.border,
       shadowColor: '#000',
-      shadowOpacity: 0.3,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 5 },
-      elevation: 5,
+      shadowOpacity: 0.35,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 6,
+    },
+    cardInnerRim: {
+      flex: 1,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.12)',
+      alignItems: 'center' as const,
+      justifyContent: 'center' as const,
     },
     cardHit: {
       borderColor: 'rgba(34,197,94,0.75)',

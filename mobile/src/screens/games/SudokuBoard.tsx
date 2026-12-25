@@ -16,14 +16,15 @@ type Props = {
 };
 
 /**
- * Shared 9×9 Sudoku. Clues stay locked. A correct fill scores a point and
- * passes the turn; a miss costs a life. Notes stay on this device only.
+ * Shared 9×9 Sudoku — alternating 3×3 block shading, peer/matching-number
+ * highlights, glowing active player pill, and tactile numpad with remaining
+ * counts.
  */
 export function SudokuBoard({ room, meId, busy, onMove }: Props) {
   const styles = useThemedStyles(boardStyles);
   const s = room.sudoku as SudokuPublicState;
   const { width } = useWindowDimensions();
-  const size = Math.min(width - 24, 420);
+  const size = Math.min(width - 28, 410);
   const cellSize = Math.floor(size / 9);
   const boardSize = cellSize * 9;
 
@@ -85,8 +86,13 @@ export function SudokuBoard({ room, meId, busy, onMove }: Props) {
 
   return (
     <View style={styles.root}>
-      <Text style={styles.title}>Sudoku</Text>
-      <Text style={[styles.status, isMyTurn && styles.statusMine]}>{status}</Text>
+      <View style={styles.headRow}>
+        <Text style={styles.title}>Sudoku</Text>
+        <View style={[styles.statusPill, isMyTurn && styles.statusPillLive]}>
+          {isMyTurn ? <View style={styles.statusDot} /> : null}
+          <Text style={[styles.status, isMyTurn && styles.statusMine]}>{status}</Text>
+        </View>
+      </View>
 
       <View style={styles.players}>
         {s.playerIds.map((id) => (
@@ -97,56 +103,62 @@ export function SudokuBoard({ room, meId, busy, onMove }: Props) {
             <Text style={styles.playerName} numberOfLines={1}>
               {nameOf(id)}
             </Text>
-            <Text style={styles.playerStat}>{`Score ${s.scores[id]}`}</Text>
-            <Text style={styles.hearts}>{s.out[id] ? 'Out' : '♥'.repeat(Math.max(0, s.lives[id]))}</Text>
+            <View style={styles.playerMetaRow}>
+              <Text style={styles.playerStat}>{`Score ${s.scores[id]}`}</Text>
+              <Text style={styles.hearts}>{s.out[id] ? 'Out' : '♥'.repeat(Math.max(0, s.lives[id]))}</Text>
+            </View>
           </View>
         ))}
       </View>
 
-      <View style={{ width: boardSize, height: boardSize }}>
-        {Array.from({ length: 9 }, (_, r) => (
-          <View key={r} style={styles.row}>
-            {Array.from({ length: 9 }, (_, c) => {
-              const i = r * 9 + c;
-              const v = s.grid[i];
-              const same = selValue !== 0 && v === selValue;
-              const owner = s.filledBy[i];
-              return (
-                <Pressable
-                  key={i}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Row ${r + 1} Column ${c + 1} ${v || 'Empty'}`}
-                  onPress={() => setSel(i)}
-                  style={[
-                    styles.cell,
-                    { width: cellSize, height: cellSize },
-                    peer(i) && styles.cellPeer,
-                    same && styles.cellSame,
-                    sel === i && styles.cellSelected,
-                    {
-                      borderRightWidth: c % 3 === 2 && c < 8 ? 2 : StyleSheet.hairlineWidth,
-                      borderBottomWidth: r % 3 === 2 && r < 8 ? 2 : StyleSheet.hairlineWidth,
-                    },
-                  ]}
-                >
-                  {v !== 0 ? (
-                    <Text
-                      style={[
-                        styles.digit,
-                        { fontSize: cellSize * 0.55 },
-                        s.given[i] ? styles.digitGiven : owner === meId ? styles.digitMine : styles.digitTheirs,
-                      ]}
-                    >
-                      {v}
-                    </Text>
-                  ) : (notes[i]?.length ?? 0) > 0 ? (
-                    <Text style={[styles.note, { fontSize: cellSize * 0.22 }]}>{notes[i].join(' ')}</Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
+      <View style={styles.boardFrame}>
+        <View style={[styles.gridBox, { width: boardSize, height: boardSize }]}>
+          {Array.from({ length: 9 }, (_, r) => (
+            <View key={r} style={styles.row}>
+              {Array.from({ length: 9 }, (_, c) => {
+                const i = r * 9 + c;
+                const v = s.grid[i];
+                const same = selValue !== 0 && v === selValue;
+                const owner = s.filledBy[i];
+                const altBox = (Math.floor(r / 3) + Math.floor(c / 3)) % 2 === 1;
+                return (
+                  <Pressable
+                    key={i}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Row ${r + 1} Column ${c + 1} ${v || 'Empty'}`}
+                    onPress={() => setSel(i)}
+                    style={[
+                      styles.cell,
+                      { width: cellSize, height: cellSize },
+                      altBox && styles.cellAltBox,
+                      peer(i) && styles.cellPeer,
+                      same && styles.cellSame,
+                      sel === i && styles.cellSelected,
+                      {
+                        borderRightWidth: c % 3 === 2 && c < 8 ? 2 : StyleSheet.hairlineWidth,
+                        borderBottomWidth: r % 3 === 2 && r < 8 ? 2 : StyleSheet.hairlineWidth,
+                      },
+                    ]}
+                  >
+                    {v !== 0 ? (
+                      <Text
+                        style={[
+                          styles.digit,
+                          { fontSize: cellSize * 0.56 },
+                          s.given[i] ? styles.digitGiven : owner === meId ? styles.digitMine : styles.digitTheirs,
+                        ]}
+                      >
+                        {v}
+                      </Text>
+                    ) : (notes[i]?.length ?? 0) > 0 ? (
+                      <Text style={[styles.note, { fontSize: cellSize * 0.22 }]}>{notes[i].join(' ')}</Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </View>
       </View>
 
       <View style={styles.tools}>
@@ -157,7 +169,9 @@ export function SudokuBoard({ room, meId, busy, onMove }: Props) {
           accessibilityRole="button"
           accessibilityLabel={notesOn ? 'Notes On' : 'Notes Off'}
         >
-          <Text style={styles.toolText}>{notesOn ? 'Notes On' : 'Notes Off'}</Text>
+          <Text style={[styles.toolText, notesOn && styles.toolTextOn]}>
+            {notesOn ? 'Notes On' : 'Notes Off'}
+          </Text>
         </Pressable>
         <Pressable
           disabled={!canAct || !selEmpty || (s.hintsLeft[meId] ?? 0) <= 0}
@@ -182,12 +196,18 @@ export function SudokuBoard({ room, meId, busy, onMove }: Props) {
               key={v}
               disabled={off}
               onPress={() => press(v)}
-              style={[styles.padKey, off && styles.disabled]}
+              style={({ pressed }) => [
+                styles.padKey,
+                off && styles.disabled,
+                pressed && !off && styles.padKeyPressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel={`Place ${v}`}
             >
               <Text style={styles.padDigit}>{v}</Text>
-              <Text style={styles.padLeft}>{s.remaining[k]}</Text>
+              <View style={styles.padLeftPill}>
+                <Text style={styles.padLeft}>{s.remaining[k]}</Text>
+              </View>
             </Pressable>
           );
         })}
@@ -202,73 +222,130 @@ function boardStyles(c: ThemeColors) {
   return {
     root: {
       alignItems: 'center' as const,
-      paddingTop: 12,
+      paddingTop: 10,
       paddingHorizontal: 12,
-      paddingBottom: 8,
+      paddingBottom: 12,
     },
-    title: { color: c.text, fontSize: 22, fontWeight: '800' as const },
-    status: { color: c.textMuted, fontSize: 16, fontWeight: '700' as const, marginTop: 4, marginBottom: 10 },
+    headRow: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      justifyContent: 'space-between' as const,
+      width: '100%' as const,
+      maxWidth: 410,
+      marginBottom: 10,
+    },
+    title: { color: c.text, fontSize: 20, fontWeight: '900' as const, letterSpacing: 0.4 },
+    statusPill: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 7,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.border,
+    },
+    statusPillLive: {
+      borderColor: 'rgba(52,211,153,0.55)',
+      backgroundColor: 'rgba(52,211,153,0.12)',
+    },
+    statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#34d399' },
+    status: { color: c.textMuted, fontSize: 13, fontWeight: '800' as const },
     statusMine: { color: '#34d399' },
     players: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8, marginBottom: 12, justifyContent: 'center' as const },
     player: {
       backgroundColor: c.surface,
-      borderRadius: 10,
-      paddingVertical: 6,
-      paddingHorizontal: 10,
-      alignItems: 'center' as const,
-      borderWidth: 1,
+      borderRadius: 12,
+      paddingVertical: 7,
+      paddingHorizontal: 11,
+      borderWidth: 1.5,
       borderColor: c.border,
-      minWidth: 84,
-      maxWidth: 120,
+      minWidth: 96,
+      maxWidth: 140,
+      gap: 3,
     },
-    playerTurn: { borderColor: '#34d399' },
+    playerTurn: {
+      borderColor: 'rgba(52,211,153,0.65)',
+      backgroundColor: 'rgba(52,211,153,0.10)',
+    },
     playerOut: { opacity: 0.4 },
-    playerName: { color: c.text, fontSize: 13, fontWeight: '700' as const },
-    playerStat: { color: c.textMuted, fontSize: 12 },
-    hearts: { color: '#f87171', fontSize: 12, minHeight: 16 },
+    playerName: { color: c.text, fontSize: 13, fontWeight: '800' as const },
+    playerMetaRow: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, gap: 8 },
+    playerStat: { color: c.textMuted, fontSize: 11, fontWeight: '700' as const },
+    hearts: { color: '#f87171', fontSize: 11, minHeight: 14 },
+    boardFrame: {
+      padding: 5,
+      borderRadius: 14,
+      backgroundColor: c.surface,
+      borderWidth: 2,
+      borderColor: c.border,
+      shadowColor: '#000',
+      shadowOpacity: 0.3,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 7,
+    },
+    gridBox: { borderRadius: 9, overflow: 'hidden' as const },
     row: { flexDirection: 'row' as const },
     cell: {
-      backgroundColor: c.surface,
+      backgroundColor: c.bg,
       borderColor: c.border,
       alignItems: 'center' as const,
       justifyContent: 'center' as const,
     },
-    cellPeer: { backgroundColor: 'rgba(168,176,255,0.10)' },
-    cellSame: { backgroundColor: 'rgba(96,165,250,0.22)' },
-    cellSelected: { backgroundColor: 'rgba(43,79,133,0.85)' },
-    digit: { fontWeight: '700' as const },
+    cellAltBox: { backgroundColor: c.surface },
+    cellPeer: { backgroundColor: 'rgba(56,189,248,0.10)' },
+    cellSame: { backgroundColor: 'rgba(56,189,248,0.24)' },
+    cellSelected: {
+      backgroundColor: 'rgba(37,99,235,0.45)',
+      borderColor: '#60a5fa',
+    },
+    digit: { fontWeight: '800' as const },
     digitGiven: { color: c.text },
-    digitMine: { color: '#60a5fa' },
+    digitMine: { color: '#38bdf8' },
     digitTheirs: { color: '#f472b6' },
     note: { color: c.textMuted, textAlign: 'center' as const },
-    tools: { flexDirection: 'row' as const, gap: 12, marginTop: 16 },
+    tools: { flexDirection: 'row' as const, gap: 10, marginTop: 14 },
     tool: {
       backgroundColor: c.surface,
-      borderRadius: 10,
-      paddingVertical: 12,
+      borderRadius: 12,
+      paddingVertical: 10,
       paddingHorizontal: 18,
-      minHeight: 44,
+      minHeight: 42,
       justifyContent: 'center' as const,
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: c.border,
     },
-    toolOn: { backgroundColor: 'rgba(43,79,133,0.85)' },
-    toolText: { color: c.text, fontSize: 14, fontWeight: '700' as const },
-    pad: { flexDirection: 'row' as const, gap: 4, marginTop: 14, flexWrap: 'wrap' as const, justifyContent: 'center' as const },
+    toolOn: {
+      borderColor: '#38bdf8',
+      backgroundColor: 'rgba(56,189,248,0.16)',
+    },
+    toolText: { color: c.text, fontSize: 13, fontWeight: '800' as const },
+    toolTextOn: { color: '#7dd3fc' },
+    pad: { flexDirection: 'row' as const, gap: 5, marginTop: 12, flexWrap: 'wrap' as const, justifyContent: 'center' as const },
     padKey: {
       minWidth: 36,
-      minHeight: 44,
+      minHeight: 48,
       backgroundColor: c.surface,
-      borderRadius: 8,
-      paddingVertical: 6,
-      paddingHorizontal: 6,
+      borderRadius: 10,
+      paddingVertical: 5,
+      paddingHorizontal: 7,
       alignItems: 'center' as const,
-      borderWidth: 1,
+      justifyContent: 'center' as const,
+      borderWidth: 1.5,
       borderColor: c.border,
+      gap: 2,
     },
-    padDigit: { color: c.link, fontSize: 20, fontWeight: '800' as const },
-    padLeft: { color: c.textMuted, fontSize: 11 },
+    padKeyPressed: { transform: [{ scale: 0.94 }] },
+    padDigit: { color: c.link, fontSize: 19, fontWeight: '900' as const },
+    padLeftPill: {
+      paddingHorizontal: 5,
+      borderRadius: 6,
+      backgroundColor: c.bg,
+    },
+    padLeft: { color: c.textMuted, fontSize: 10, fontWeight: '700' as const },
     disabled: { opacity: 0.35 },
-    event: { color: c.textMuted, fontSize: 13, marginTop: 16, textAlign: 'center' as const },
+    event: { color: c.textMuted, fontSize: 12, marginTop: 12, textAlign: 'center' as const },
   };
 }

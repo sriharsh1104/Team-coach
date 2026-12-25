@@ -463,6 +463,12 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const peerChatKeyRef = useRef<string | null>(null);
   peerChatKeyRef.current = peerChatKey;
   const [plainById, setPlainById] = useState<Record<string, string>>({});
+  const plainByIdRef = useRef(plainById);
+  plainByIdRef.current = plainById;
+  const sentPlainRef = useRef<Record<string, string>>({});
+  const decryptingRef = useRef(false);
+  const decryptAgainRef = useRef(false);
+  const decryptAliveRef = useRef(true);
   const [viewOncePhoto, setViewOncePhoto] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
   // Per-page (not module-level) so one account's messages can never leak into
@@ -480,11 +486,14 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   useEffect(() => {
     let cancelled = false;
     setPlainById({});
+    sentPlainRef.current = {};
+    decryptAliveRef.current = true;
     if (!activeKey?.startsWith('dm:')) {
       setEncryptOn(false);
       setPeerChatKey(null);
       return;
     }
+    setEncryptOn(true);
     void (async () => {
       try {
         await ensureChatKeyPair();
@@ -505,29 +514,42 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     })();
     return () => {
       cancelled = true;
+      decryptAliveRef.current = false;
     };
   }, [activeKey, user?.id]);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const next: Record<string, string> = {};
-      for (const message of messages) {
-        if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
-          continue;
-        }
-        if (plainById[message.id]) continue;
-        const opened = await revealChatText(message.text, true, peerChatKey);
-        if (opened) next[message.id] = opened;
+    const run = async () => {
+      if (decryptingRef.current) {
+        decryptAgainRef.current = true;
+        return;
       }
-      if (!cancelled && Object.keys(next).length) {
-        setPlainById((prev) => ({ ...prev, ...next }));
+      decryptingRef.current = true;
+      try {
+        do {
+          decryptAgainRef.current = false;
+          const key = peerChatKeyRef.current;
+          if (!key) break;
+          const next: Record<string, string> = {};
+          for (const message of messagesRef.current) {
+            if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
+              continue;
+            }
+            if (plainByIdRef.current[message.id] || next[message.id]) continue;
+            const opened = await revealChatText(message.text, true, key);
+            if (opened) next[message.id] = opened;
+          }
+          if (decryptAliveRef.current && Object.keys(next).length) {
+            plainByIdRef.current = { ...plainByIdRef.current, ...next };
+            setPlainById((prev) => ({ ...prev, ...next }));
+          }
+        } while (decryptAgainRef.current && decryptAliveRef.current);
+      } finally {
+        decryptingRef.current = false;
       }
-    })();
-    return () => {
-      cancelled = true;
     };
-  }, [messages, peerChatKey, plainById]);
+    void run();
+  }, [messages, peerChatKey, activeKey]);
 
   async function sealOutgoingText(text: string | undefined) {
     if (!encryptOnRef.current || !text?.trim() || !activeKey?.startsWith('dm:')) {
@@ -948,6 +970,15 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     const onMessage = (message: ChatMessage) => {
       if (message.channelKey && message.channelKey !== activeKey) return;
       if (!historyLoaded) liveDuringFetch.push(message);
+      if (message.clientId) {
+        const kept = sentPlainRef.current[message.clientId];
+        if (kept && !isEncryptedPayload(kept)) {
+          sentPlainRef.current[message.id] = kept;
+          setPlainById((current) =>
+            current[message.id] ? current : { ...current, [message.id]: kept },
+          );
+        }
+      }
       setMessages((prev) => {
         if (prev.some((m) => m.id === message.id)) return prev;
         if (message.clientId) {
@@ -1031,6 +1062,20 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
               ),
           ),
         ];
+        const restored: Record<string, string> = {};
+        for (const row of list) {
+          const kept =
+            (row.clientId && sentPlainRef.current[row.clientId]) ||
+            sentPlainRef.current[row.id];
+          if (kept && !isEncryptedPayload(kept)) {
+            sentPlainRef.current[row.id] = kept;
+            restored[row.id] = kept;
+          }
+        }
+        if (Object.keys(restored).length) {
+          plainByIdRef.current = { ...plainByIdRef.current, ...restored };
+          setPlainById((prev) => ({ ...prev, ...restored }));
+        }
         historyCacheRef.current.set(activeKey, list);
         persistWebChatHistory(historyCacheRef.current);
         setMessages(list);
@@ -1180,6 +1225,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     const text = draft.trim();
     if (!text || !socketRef.current || !activeKey || uploadPct != null) return;
     const clientId = nextClientId();
+    sentPlainRef.current[clientId] = text;
     const optimistic: ChatMessage = {
       id: clientId,
       clientId,
@@ -1762,8 +1808,19 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                         ) : null}
                         <MessageBubble
                           m={
-                            plainById[m.id]
-                              ? { ...m, text: plainById[m.id] }
+                            plainById[m.id] ||
+                            (m.clientId ? sentPlainRef.current[m.clientId] : undefined) ||
+                            sentPlainRef.current[m.id]
+                              ? {
+                                  ...m,
+                                  text:
+                                    plainById[m.id] ||
+                                    (m.clientId
+                                      ? sentPlainRef.current[m.clientId]
+                                      : undefined) ||
+                                    sentPlainRef.current[m.id] ||
+                                    m.text,
+                                }
                               : m.encrypted && isEncryptedPayload(m.text)
                                 ? { ...m, text: 'Encrypted message' }
                                 : m

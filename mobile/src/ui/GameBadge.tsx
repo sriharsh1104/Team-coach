@@ -15,6 +15,12 @@ const EDITOR_BADGE = require('../../assets/badges/editor-badge.png');
 
 /** Shared on-screen size — both image badges match. */
 const BADGE_SIZE = 22;
+/** Editor art is a detailed illustration, so draw it larger to match Pro/Creator weight. */
+const EDITOR_BADGE_SCALE = 1.2;
+
+function editorBadgeSize(size: number) {
+  return Math.max(1, Math.round(size * EDITOR_BADGE_SCALE));
+}
 
 const META: Record<string, { letter: string; label: string; bg: string; fg: string }> = {
   FREE_FIRE: { letter: 'V', label: 'Free Fire', bg: '#f97316', fg: '#1a0a00' },
@@ -142,12 +148,13 @@ export function ManagerBadge({ size = BADGE_SIZE }: { size?: number }) {
   );
 }
 
-/** Editor mark — org editor, assigned by the owner. Same box size as the other image badges. */
+/** Editor mark — org editor, assigned by the owner. Drawn larger so it matches Pro/Creator. */
 export function EditorBadge({ size = BADGE_SIZE }: { size?: number }) {
+  const shown = editorBadgeSize(size);
   return (
     <Image
       source={EDITOR_BADGE}
-      style={[styles.imgBadge, { width: size, height: size }]}
+      style={[styles.imgBadge, { width: shown, height: shown }]}
       accessibilityLabel="Editor"
       accessibilityRole="image"
     />

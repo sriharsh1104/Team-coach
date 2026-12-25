@@ -111,6 +111,40 @@ export { formatMessageTime };
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+function visibleChatPlain(
+  message: ChatMessage,
+  plainById: Record<string, string>,
+  sentPlain: Record<string, string>,
+): string | undefined {
+  return (
+    plainById[message.id] ||
+    (message.clientId ? plainById[message.clientId] : undefined) ||
+    sentPlain[message.id] ||
+    (message.clientId ? sentPlain[message.clientId] : undefined)
+  );
+}
+
+function displayChatMessage(
+  message: ChatMessage,
+  plainById: Record<string, string>,
+  sentPlain: Record<string, string>,
+): ChatMessage {
+  const plain = visibleChatPlain(message, plainById, sentPlain);
+  let next = message;
+  if (plain) next = { ...next, text: plain };
+  else if (message.encrypted && isEncryptedPayload(message.text)) {
+    next = { ...next, text: 'Encrypted message' };
+  }
+  if (next.replyTo) {
+    const replyPlain =
+      plainById[next.replyTo.id] || sentPlain[next.replyTo.id];
+    if (replyPlain) {
+      next = { ...next, replyTo: { ...next.replyTo, text: replyPlain } };
+    }
+  }
+  return next;
+}
+
 
 export function ChatScreen({
   embedded = false,
@@ -156,13 +190,19 @@ export function ChatScreen({
     if (!channelKey.startsWith('dm:') || !user?.id) return null;
     return channelKey.slice(3).split(':').find((id) => id !== user.id) ?? null;
   }, [channelKey, user?.id]);
-  const [encryptOn, setEncryptOn] = useState(false);
+  const [encryptOn, setEncryptOn] = useState(() => !!dmPeerId);
   const encryptOnRef = useRef(false);
   encryptOnRef.current = encryptOn;
   const [peerChatKey, setPeerChatKey] = useState<string | null>(null);
   const peerChatKeyRef = useRef<string | null>(null);
   peerChatKeyRef.current = peerChatKey;
   const [plainById, setPlainById] = useState<Record<string, string>>({});
+  const plainByIdRef = useRef(plainById);
+  plainByIdRef.current = plainById;
+  const sentPlainRef = useRef<Record<string, string>>({});
+  const decryptingRef = useRef(false);
+  const decryptAgainRef = useRef(false);
+  const decryptAliveRef = useRef(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   // Media bubbles that are still uploading / sending / failed, keyed by the
   // optimistic message id (clientId). The bubble shows the picked file from
@@ -383,6 +423,19 @@ export function ChatScreen({
   // older scrolled-in pages and only upsert by id (incoming wins).
   const applyHistory = useCallback(
     (incoming: ChatMessage[], mode: 'replace' | 'merge') => {
+      const restored: Record<string, string> = {};
+      for (const m of incoming) {
+        const kept =
+          (m.clientId && sentPlainRef.current[m.clientId]) ||
+          sentPlainRef.current[m.id];
+        if (kept && !isEncryptedPayload(kept)) {
+          sentPlainRef.current[m.id] = kept;
+          restored[m.id] = kept;
+        }
+      }
+      if (Object.keys(restored).length) {
+        setPlainById((prev) => ({ ...prev, ...restored }));
+      }
       setMessages((prev) => {
         const pending = prev.filter(
           (m) =>
@@ -430,6 +483,15 @@ export function ChatScreen({
   );
 
   useEffect(() => {
+    decryptAliveRef.current = true;
+    setPlainById({});
+    sentPlainRef.current = {};
+    return () => {
+      decryptAliveRef.current = false;
+    };
+  }, [channelKey]);
+
+  useEffect(() => {
     let cancelled = false;
     void ensureChatKeyPair().catch(() => undefined);
     if (!dmPeerId) {
@@ -437,6 +499,7 @@ export function ChatScreen({
       setPeerChatKey(null);
       return;
     }
+    setEncryptOn(true);
     void (async () => {
       try {
         const state = await chatApi.getChatEncryption(channelKey);
@@ -454,25 +517,37 @@ export function ChatScreen({
   }, [channelKey, dmPeerId]);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const next: Record<string, string> = {};
-      for (const message of messages) {
-        if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
-          continue;
-        }
-        if (plainById[message.id]) continue;
-        const opened = await revealChatText(message.text, true, peerChatKey);
-        if (opened) next[message.id] = opened;
+    const run = async () => {
+      if (decryptingRef.current) {
+        decryptAgainRef.current = true;
+        return;
       }
-      if (!cancelled && Object.keys(next).length) {
-        setPlainById((prev) => ({ ...prev, ...next }));
+      decryptingRef.current = true;
+      try {
+        do {
+          decryptAgainRef.current = false;
+          const key = peerChatKeyRef.current;
+          if (!key) break;
+          const next: Record<string, string> = {};
+          for (const message of messagesRef.current) {
+            if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
+              continue;
+            }
+            if (plainByIdRef.current[message.id] || next[message.id]) continue;
+            const opened = await revealChatText(message.text, true, key);
+            if (opened) next[message.id] = opened;
+          }
+          if (decryptAliveRef.current && Object.keys(next).length) {
+            plainByIdRef.current = { ...plainByIdRef.current, ...next };
+            setPlainById((prev) => ({ ...prev, ...next }));
+          }
+        } while (decryptAgainRef.current && decryptAliveRef.current);
+      } finally {
+        decryptingRef.current = false;
       }
-    })();
-    return () => {
-      cancelled = true;
     };
-  }, [messages, peerChatKey, plainById]);
+    void run();
+  }, [messages, peerChatKey, channelKey]);
 
   const newestDurableId = useCallback((rows: ChatMessage[]) => {
     for (let i = rows.length - 1; i >= 0; i -= 1) {
@@ -722,12 +797,26 @@ export function ChatScreen({
         // it), just don't render it here or mark it read.
         socket.emit('channel:delivered', { channelKey: message.channelKey });
         if (message.channelKey && message.channelKey !== channelKey) return;
+        if (message.clientId) {
+          const kept = sentPlainRef.current[message.clientId];
+          if (kept && !isEncryptedPayload(kept)) {
+            sentPlainRef.current[message.id] = kept;
+            setPlainById((current) =>
+              current[message.id] ? current : { ...current, [message.id]: kept },
+            );
+          }
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === message.id)) return prev;
           // Swap optimistic pending row (matched by clientId) for the real one.
           if (message.clientId) {
             const idx = prev.findIndex((m) => m.id === message.clientId);
             if (idx >= 0) {
+              const kept =
+                sentPlainRef.current[message.clientId] ?? prev[idx]?.text;
+              if (kept && !isEncryptedPayload(kept)) {
+                sentPlainRef.current[message.id] = kept;
+              }
               const next = prev.slice();
               next[idx] = message;
               return next;
@@ -1301,7 +1390,12 @@ export function ChatScreen({
     if (!m) return '';
     if (m.deleted || m.deletedAt) return 'This message has been deleted';
     if (m.viewOnce) return 'View once photo';
-    if (m.encrypted) return plainById[m.id]?.trim() || 'Encrypted message';
+    if (m.encrypted) {
+      return (
+        visibleChatPlain(m, plainById, sentPlainRef.current)?.trim() ||
+        'Encrypted message'
+      );
+    }
     if (m.text?.trim()) return m.text.trim();
     if (m.mediaType === 'VIDEO') return 'Video';
     if (m.mediaType === 'AUDIO') return 'Voice note';
@@ -1344,7 +1438,7 @@ export function ChatScreen({
             .filter(Boolean)
             .join('\n')
         : msg.encrypted
-          ? (plainById[msg.id]?.trim() ?? '')
+          ? (visibleChatPlain(msg, plainById, sentPlainRef.current)?.trim() ?? '')
           : (msg.text?.trim() ?? '');
       if (!body) return [];
       return [{ name: msg.senderName, body }];
@@ -1582,7 +1676,8 @@ export function ChatScreen({
         text: msg.viewOnce
           ? 'View once photo'
           : msg.encrypted
-            ? plainById[msg.id] || 'Encrypted message'
+            ? visibleChatPlain(msg, plainById, sentPlainRef.current) ||
+              'Encrypted message'
             : msg.text,
         mediaUrl,
         mediaType: msg.viewOnce ? null : msg.mediaType,
@@ -1728,6 +1823,9 @@ export function ChatScreen({
     }) => {
       let text = payload.text;
       let encrypted = false;
+      if (payload.clientId && text?.trim() && !isEncryptedPayload(text)) {
+        sentPlainRef.current[payload.clientId] = text;
+      }
       if (encryptOnRef.current && text?.trim() && dmPeerId) {
         try {
           await ensureChatKeyPair();
@@ -1955,7 +2053,8 @@ export function ChatScreen({
         ? {
             id: parent.id,
             text: parent.encrypted
-              ? 'Encrypted message'
+              ? visibleChatPlain(parent, plainById, sentPlainRef.current) ||
+                'Encrypted message'
               : parent.viewOnce
                 ? 'View once photo'
                 : parent.text,
@@ -2004,7 +2103,7 @@ export function ChatScreen({
       );
       if (online) void flushOutbox();
     });
-  }, [channelKey, clearTypingNow, draft, editingId, emitMessage, refreshHistory, replyTo, user]);
+  }, [channelKey, clearTypingNow, draft, editingId, emitMessage, plainById, refreshHistory, replyTo, user]);
 
   const pickMention = useCallback(
     (mate: ChatTeammate) => {
@@ -2824,13 +2923,11 @@ export function ChatScreen({
           // the memoized bubble re-renders only when its own row changes —
           // not on every composer keystroke.
           <MessageBubble
-            message={
-              plainById[item.message.id]
-                ? { ...item.message, text: plainById[item.message.id] }
-                : item.message.encrypted && isEncryptedPayload(item.message.text)
-                  ? { ...item.message, text: 'Encrypted message' }
-                  : item.message
-            }
+            message={displayChatMessage(
+              item.message,
+              plainById,
+              sentPlainRef.current,
+            )}
             styles={styles}
             colors={colors}
             isMine={item.message.senderId === user?.id}
@@ -3156,8 +3253,9 @@ export function ChatScreen({
                 <Text style={styles.composeBannerPreview} numberOfLines={1}>
                   {editingId
                     ? draft
-                    : replyTo && plainById[replyTo.id]
-                      ? plainById[replyTo.id]
+                    : replyTo &&
+                        visibleChatPlain(replyTo, plainById, sentPlainRef.current)
+                      ? visibleChatPlain(replyTo, plainById, sentPlainRef.current)
                       : replyTo?.encrypted
                         ? 'Encrypted message'
                         : replyTo?.viewOnce

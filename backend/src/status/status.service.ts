@@ -614,7 +614,7 @@ export class StatusService implements OnModuleInit, OnModuleDestroy {
     const { orgId, message } = await this.chat.createMessage(
       userId,
       profile?.name?.trim() || 'Someone',
-      { channelKey, text: body },
+      { channelKey, text: body, allowPlaintext: true },
     );
     this.chatGateway.broadcastNewMessage(orgId, channelKey, message);
     await this.prisma.statusReply.create({

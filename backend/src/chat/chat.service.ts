@@ -1007,6 +1007,8 @@ export class ChatService {
       forwarded?: boolean;
       viewOnce?: boolean;
       encrypted?: boolean;
+      /** Server-created DM rows (status reply / forward) cannot seal on device. */
+      allowPlaintext?: boolean;
     },
   ) {
     const channelKey = input.channelKey?.trim() || ORG_CHANNEL;
@@ -1063,7 +1065,8 @@ export class ChatService {
       const enc = await this.prisma.chatDmEncryption.findUnique({
         where: { orgId_channelKey: { orgId, channelKey } },
       });
-      if (enc?.enabled && text && !encrypted) {
+      const encryptionRequired = enc ? enc.enabled : true;
+      if (encryptionRequired && text && !encrypted && !input.allowPlaintext) {
         throw new BadRequestException(
           'This chat is encrypted — send an encrypted message',
         );
@@ -1371,6 +1374,7 @@ export class ChatService {
               (source.mediaType as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null) ??
               undefined,
             forwarded: true,
+            allowPlaintext: true,
           },
         );
         results.push({ channelKey: target, ok: true, orgId, message });
@@ -3178,7 +3182,8 @@ export class ChatService {
     ]);
     return {
       channelKey,
-      enabled: !!row?.enabled,
+      // Direct chats stay encrypted unless someone explicitly turned it off.
+      enabled: row ? row.enabled : true,
       myPublicKey: mine?.chatPublicKey ?? null,
       peerPublicKey: peer?.chatPublicKey ?? null,
     };
