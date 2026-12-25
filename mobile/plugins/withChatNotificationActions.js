@@ -18,6 +18,7 @@ const path = require('path');
 const BUILDER_PATCH_MARKER = '// [PATCHED: chat notification actions always visible]';
 const CONTENT_PATCH_MARKER = '// [PATCHED: chat notification body from Expo data]';
 const CHANNEL_PATCH_MARKER = '// [PATCHED: chat notification channel from Expo data]';
+const TAG_PATCH_MARKER = '// [PATCHED: chat notification tag from Expo data]';
 
 function applyRemoteNotificationContentPatch(src) {
   if (src.includes(CONTENT_PATCH_MARKER)) return src;
@@ -83,6 +84,27 @@ function applyChannelPatch(src) {
     val channelId = remoteMessage.notification?.channelId?.takeIf { it.isNotBlank() }
       ?: remoteMessage.data["channelId"]?.takeIf { it.isNotBlank() }
       ?: wrappedChannelId`,
+  );
+}
+
+function applyTagPatch(src) {
+  if (src.includes(TAG_PATCH_MARKER)) return src;
+  const needle =
+    '    return remoteMessage.data["tag"] ?: remoteMessage.messageId ?: UUID.randomUUID().toString()';
+  if (!src.includes(needle)) return src;
+  return src.replace(
+    needle,
+    `    ${TAG_PATCH_MARKER}
+    val wrappedTag = try {
+      remoteMessage.data["body"]?.let { org.json.JSONObject(it).optString("tag") }
+        ?.takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+      null
+    }
+    return remoteMessage.data["tag"]?.takeIf { it.isNotBlank() }
+      ?: wrappedTag
+      ?: remoteMessage.messageId
+      ?: UUID.randomUUID().toString()`,
   );
 }
 
@@ -189,6 +211,29 @@ function patchChannelTrigger(projectRoot) {
   );
 }
 
+function patchTagIdentifier(projectRoot) {
+  patchFile(
+    path.join(
+      projectRoot,
+      'node_modules',
+      'expo-notifications',
+      'android',
+      'src',
+      'main',
+      'java',
+      'expo',
+      'modules',
+      'notifications',
+      'service',
+      'delegates',
+      'FirebaseMessagingDelegate.kt',
+    ),
+    applyTagPatch,
+    'FirebaseMessagingDelegate.kt',
+    TAG_PATCH_MARKER,
+  );
+}
+
 function patchBuilder(projectRoot) {
   patchFile(
     path.join(
@@ -220,6 +265,7 @@ const withChatNotificationActions = (config) =>
       const root = config.modRequest.projectRoot;
       patchRemoteNotificationContent(root);
       patchChannelTrigger(root);
+      patchTagIdentifier(root);
       patchBuilder(root);
       return config;
     },
@@ -229,6 +275,8 @@ module.exports = withChatNotificationActions;
 module.exports.applyRemoteNotificationContentPatch = applyRemoteNotificationContentPatch;
 module.exports.applyChannelPatch = applyChannelPatch;
 module.exports.applyBuilderPatch = applyBuilderPatch;
+module.exports.applyTagPatch = applyTagPatch;
 module.exports.BUILDER_PATCH_MARKER = BUILDER_PATCH_MARKER;
 module.exports.CONTENT_PATCH_MARKER = CONTENT_PATCH_MARKER;
 module.exports.CHANNEL_PATCH_MARKER = CHANNEL_PATCH_MARKER;
+module.exports.TAG_PATCH_MARKER = TAG_PATCH_MARKER;

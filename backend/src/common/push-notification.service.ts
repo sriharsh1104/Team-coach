@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   barePushToken,
   parsePushEntries,
+  pushTokenPlatform,
   removePushToken,
 } from './push-tokens';
 
@@ -102,6 +103,7 @@ export class PushNotificationService {
     // after the first mixed-project rejection we stop paying for it.
     const byProject = new Map<string, ExpoMessage[]>();
     for (const m of messages) {
+      const platform = pushTokenPlatform(m.to);
       const to = barePushToken(m.to);
       if (this.deadTokens.has(to) || this.deadTokens.has(m.to)) continue;
       const key = this.projectByToken.get(to) ?? '';
@@ -127,28 +129,47 @@ export class PushNotificationService {
               }
             : m.data;
       const tag = m.tag ?? m.collapseId;
-      // Chat pushes must carry a visible title + body. Data-only Android
-      // payloads made Expo send blank title/message strings, so the tray
-      // showed the app name with no sender and no message. Reply / Mark as
-      // read / Mute still attach from categoryId when the app builds the
-      // notification; a tap always opens the thread.
-      list.push({
-        to,
-        title: m.title,
-        body: m.body,
-        data,
-        sound: 'default' as const,
-        priority: m.priority ?? 'high',
-        ...(m.collapseId ? { collapseId: m.collapseId } : {}),
-        ...(tag ? { tag } : {}),
-        ...(m.channelId ? { channelId: m.channelId } : {}),
-        ...(m.categoryId ? { categoryId: m.categoryId } : {}),
-        ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
-        // chat_reply pushes carry the shade actions (Reply / Mark as read /
-        // Mute). Setting _contentAvailable also wakes iOS background tasks
-        // so the app can POST /chat/delivered without the user opening it.
-        ...(m.categoryId === 'chat_reply' ? { _contentAvailable: true as const } : {}),
-      });
+      // Android chat actions only attach when the app itself builds the
+      // tray notification. Top-level title / body / channelId / tag make
+      // Expo send an FCM notification-message, which the OS draws in the
+      // background with the sender text and none of Reply / Mark as read /
+      // Mute. A data-only payload wakes expo-notifications so those
+      // category actions can be added. iOS still needs the alert fields.
+      if (platform === 'android' && m.categoryId === 'chat_reply') {
+        list.push({
+          to,
+          data: {
+            ...(data ?? {}),
+            title: m.title,
+            message: m.body,
+            categoryId: m.categoryId,
+            sound: 'default',
+            ...(m.channelId ? { channelId: m.channelId } : {}),
+            ...(tag ? { tag } : {}),
+          },
+          priority: m.priority ?? 'high',
+          _contentAvailable: true,
+          ...(m.collapseId ? { collapseId: m.collapseId } : {}),
+        });
+      } else {
+        list.push({
+          to,
+          title: m.title,
+          body: m.body,
+          data,
+          sound: 'default' as const,
+          priority: m.priority ?? 'high',
+          ...(m.collapseId ? { collapseId: m.collapseId } : {}),
+          ...(tag ? { tag } : {}),
+          ...(m.channelId ? { channelId: m.channelId } : {}),
+          ...(m.categoryId ? { categoryId: m.categoryId } : {}),
+          ...(typeof m.badge === 'number' ? { badge: m.badge } : {}),
+          // chat_reply pushes carry the shade actions (Reply / Mark as read /
+          // Mute). Setting _contentAvailable also wakes iOS background tasks
+          // so the app can POST /chat/delivered without the user opening it.
+          ...(m.categoryId === 'chat_reply' ? { _contentAvailable: true as const } : {}),
+        });
+      }
       byProject.set(key, list);
     }
 

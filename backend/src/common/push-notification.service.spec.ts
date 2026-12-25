@@ -52,7 +52,7 @@ describe('PushNotificationService', () => {
     expect(body[0].priority).toBe('high');
   });
 
-  it('keeps the sender name and message on Android chat pushes', async () => {
+  it('sends Android chat pushes as data-only so Reply actions can attach', async () => {
     fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
     await new PushNotificationService().send([
       {
@@ -61,6 +61,7 @@ describe('PushNotificationService', () => {
         body: 'gg',
         categoryId: 'chat_reply',
         channelId: 'chat',
+        tag: 'chat:org:dm:a:b:u1',
         data: { type: 'chat_unread', channelKey: 'dm:a:b' },
       },
     ]);
@@ -72,19 +73,57 @@ describe('PushNotificationService', () => {
       body?: string;
       channelId?: string;
       categoryId?: string;
-      data?: { title?: string; message?: string; categoryId?: string };
+      tag?: string;
+      sound?: string;
+      _contentAvailable?: boolean;
+      data?: {
+        title?: string;
+        message?: string;
+        categoryId?: string;
+        channelId?: string;
+        tag?: string;
+      };
     }>;
     expect(body[0].to).toBe(A);
-    expect(body[0].title).toBe('Rhea');
-    expect(body[0].body).toBe('gg');
-    expect(body[0].channelId).toBe('chat');
-    expect(body[0].categoryId).toBe('chat_reply');
+    expect(body[0].title).toBeUndefined();
+    expect(body[0].body).toBeUndefined();
+    expect(body[0].channelId).toBeUndefined();
+    expect(body[0].categoryId).toBeUndefined();
+    expect(body[0].tag).toBeUndefined();
+    expect(body[0].sound).toBeUndefined();
+    expect(body[0]._contentAvailable).toBe(true);
     expect(body[0].data).toMatchObject({
       title: 'Rhea',
       message: 'gg',
       categoryId: 'chat_reply',
+      channelId: 'chat',
       channelKey: 'dm:a:b',
+      tag: 'chat:org:dm:a:b:u1',
     });
+  });
+
+  it('keeps the visible alert on iOS chat pushes', async () => {
+    fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
+    await new PushNotificationService().send([
+      {
+        to: `${A}~ios`,
+        title: 'Rhea',
+        body: 'gg',
+        categoryId: 'chat_reply',
+        channelId: 'chat',
+        data: { type: 'chat_unread', channelKey: 'dm:a:b' },
+      },
+    ]);
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0][1] as RequestInit).body as string,
+    ) as Array<{
+      title?: string;
+      body?: string;
+      categoryId?: string;
+    }>;
+    expect(body[0].title).toBe('Rhea');
+    expect(body[0].body).toBe('gg');
+    expect(body[0].categoryId).toBe('chat_reply');
   });
 
   it('splits a mixed-project request by project so every device still gets its push', async () => {

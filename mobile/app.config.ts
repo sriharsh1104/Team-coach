@@ -207,9 +207,9 @@ const expoConfig: ExpoConfig = {
     // "Could not get unknown property 'release' for SoftwareComponent container"
     // with Gradle 8.x + expo-modules-core <=2.2.3 (Expo SDK 52).
     './plugins/withPatchExpoModulesCore',
-    // Chat data-only pushes arrive with blank Expo title/message strings.
-    // The native reader restores the sender text, channel, and Reply /
-    // Mark as read / Mute from the wrapped JSON. Needs a native rebuild.
+    // Android chat pushes are data-only so Reply / Mark as read / Mute can
+    // attach. Expo then blanks title/message; the native reader restores the
+    // sender text, channel, tag, and actions from the wrapped JSON.
     './plugins/withChatNotificationActions',
   ],
   extra: {

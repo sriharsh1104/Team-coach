@@ -4,9 +4,11 @@ const {
   applyRemoteNotificationContentPatch,
   applyChannelPatch,
   applyBuilderPatch,
+  applyTagPatch,
   BUILDER_PATCH_MARKER,
   CONTENT_PATCH_MARKER,
   CHANNEL_PATCH_MARKER,
+  TAG_PATCH_MARKER,
 } = require('./withChatNotificationActions');
 
 const contentPath = path.join(
@@ -41,6 +43,22 @@ const channelPath = path.join(
   'model',
   'triggers',
   'FirebaseNotificationTrigger.kt',
+);
+const tagPath = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo-notifications',
+  'android',
+  'src',
+  'main',
+  'java',
+  'expo',
+  'modules',
+  'notifications',
+  'service',
+  'delegates',
+  'FirebaseMessagingDelegate.kt',
 );
 const builderPath = path.join(
   __dirname,
@@ -80,6 +98,14 @@ describe('withChatNotificationActions', () => {
     expect(next).toContain(CHANNEL_PATCH_MARKER);
     expect(next).toContain('wrappedChannelId');
     expect(applyChannelPatch(next)).toBe(next);
+  });
+
+  it('reads the chat notification tag from Expo wrapped data.body', () => {
+    const src = fs.readFileSync(tagPath, 'utf8');
+    const next = applyTagPatch(src);
+    expect(next).toContain(TAG_PATCH_MARKER);
+    expect(next).toContain('wrappedTag');
+    expect(applyTagPatch(next)).toBe(next);
   });
 
   it('restores sender text on the system chat notification without a nested custom row', () => {

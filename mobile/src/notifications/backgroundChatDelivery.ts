@@ -16,7 +16,7 @@
  * (required by Expo's task manager).
  */
 
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
@@ -148,16 +148,84 @@ function isDataOnlyPush(
   return !title && !body;
 }
 
-async function presentChatPushIfNeeded(
+function presentedChannelKey(
+  notification: Notifications.Notification,
+): string | null {
+  const data = unwrapPushData(
+    notification.request.content.data as Record<string, unknown> | undefined,
+  );
+  return typeof data?.channelKey === 'string' ? data.channelKey : null;
+}
+
+function presentedHasChatActions(
+  notification: Notifications.Notification,
+): boolean {
+  // categoryId inside the push data is not proof the tray entry actually
+  // grew Reply / Mark as read / Mute. Only the built notification's
+  // categoryIdentifier means those buttons were attached.
+  const categoryIdentifier = (
+    notification.request.content as { categoryIdentifier?: string | null }
+  ).categoryIdentifier;
+  return categoryIdentifier === 'chat_reply';
+}
+
+async function dismissOtherChannelNotifications(
+  channelKey: string,
+  keepIdentifier: string,
+): Promise<void> {
+  const presented = await Notifications.getPresentedNotificationsAsync();
+  await Promise.all(
+    presented
+      .filter((notification) => {
+        if (notification.request.identifier === keepIdentifier) return false;
+        return presentedChannelKey(notification) === channelKey;
+      })
+      .map((notification) =>
+        Notifications.dismissNotificationAsync(
+          notification.request.identifier,
+        ).catch(() => undefined),
+      ),
+  );
+}
+
+/** Show a data-only chat push with Reply / Mark as read / Mute attached. */
+export async function presentChatPushIfNeeded(
   taskData: TaskManager.TaskManagerTaskBody['data'],
 ): Promise<void> {
   if (!isChatPush(taskData) || !isDataOnlyPush(taskData)) return;
+  // Foreground delivery already updates the open thread over the socket.
+  if (AppState.currentState === 'active') return;
   const preview = chatPushPreview(taskData);
   if (!preview) return;
   const channelKey =
     typeof preview.data.channelKey === 'string' ? preview.data.channelKey : 'org';
+  const identifier = `chat-push:${channelKey}`;
+
+  // Native presentation can finish a beat after this task starts. If that
+  // tray entry already has the shade actions, leave it alone.
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  const presented = await Notifications.getPresentedNotificationsAsync().catch(
+    () => [],
+  );
+  const nativeWithActions = presented.find((notification) => {
+    if (notification.request.identifier === identifier) return false;
+    if (presentedChannelKey(notification) !== channelKey) return false;
+    const body =
+      typeof notification.request.content.body === 'string'
+        ? notification.request.content.body.trim()
+        : '';
+    return !!body && presentedHasChatActions(notification);
+  });
+  if (nativeWithActions) {
+    await dismissOtherChannelNotifications(
+      channelKey,
+      nativeWithActions.request.identifier,
+    );
+    return;
+  }
+
   await Notifications.scheduleNotificationAsync({
-    identifier: `chat-push:${channelKey}`,
+    identifier,
     content: {
       title: preview.title,
       body: preview.body,
@@ -168,6 +236,7 @@ async function presentChatPushIfNeeded(
     },
     trigger: null,
   });
+  await dismissOtherChannelNotifications(channelKey, identifier);
 }
 
 TaskManager.defineTask(
