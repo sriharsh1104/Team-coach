@@ -116,7 +116,9 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
   }
 
   isSelfHosted(): boolean {
-    return this.configService.get('VOICE_SELF_HOSTED', 'true') === 'true';
+    // Sacred voice is mediasoup only. Hosted LiveKit Cloud is retired —
+    // VOICE_SELF_HOSTED=false must not switch the SFU back to LiveKit.
+    return true;
   }
 
   /** Subscribe to "these users are currently speaking in this org" updates. */
@@ -178,7 +180,7 @@ export class MediasoupSfuService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(
-        `mediasoup worker did not start (${message}). Voice stays off until VOICE_SELF_HOSTED=false or the worker binary is installed.`,
+        `mediasoup worker did not start (${message}). Voice stays off until the worker binary is installed.`,
       );
       this.worker = null;
     }

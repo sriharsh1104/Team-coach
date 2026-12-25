@@ -39,7 +39,7 @@ export function VoicePage({ room, peer }) {
                 if (cancelled)
                     return;
                 if (cfg.mode !== 'self') {
-                    setConfigError('This server uses hosted LiveKit voice. Desktop/web needs self-hosted mediasoup.');
+                    setConfigError('Voice is mediasoup only. This server returned a non-mediasoup config.');
                     return;
                 }
                 setModeReady(true);

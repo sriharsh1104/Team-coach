@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import { VoiceChannelController, VoiceRoomKind } from './types';
 import { setVoiceCallActive } from './voiceAudioProfile';
+import { ensureLiveKitGlobals } from './ensureLiveKitGlobals';
 
 export type VoiceActivation =
   // Hosted (LiveKit): url + room token from GET /voice/config.
@@ -82,54 +83,10 @@ const VoiceContext = createContext<VoiceContextValue>({
 export const useVoiceContext = () => useContext(VoiceContext);
 
 /**
- * Internal: a component that calls the hosted voice hook and feeds its
- * controller back through the ref. Mounted only while a hosted session is
- * active; stays mounted across screen navigation.
- */
-// memo: the provider re-renders whenever the controller changes; without it the
-// holder re-ran its hook on every one of those renders.
-const HostedVoiceHolder = React.memo(function HostedVoiceHolder({
-  url,
-  token,
-  room,
-  canModerate,
-  max,
-  peerId,
-  onController,
-}: {
-  url: string;
-  token: string;
-  room: VoiceRoomKind;
-  canModerate?: boolean;
-  max?: number;
-  peerId?: string;
-  onController: (c: VoiceChannelController) => void;
-}) {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { useHostedVoiceChannel } = require('./useHostedVoiceChannel') as {
-    useHostedVoiceChannel: typeof import('./useHostedVoiceChannel').useHostedVoiceChannel;
-  };
-  const controller = useHostedVoiceChannel(url, token, {
-    room,
-    canModerate,
-    max,
-    peerId,
-  });
-
-  // Feed the controller up only when it changes. With no deps this ran after
-  // every render → setState in the provider → re-render → infinite loop.
-  useEffect(() => {
-    onController(controller);
-  }, [controller, onController]);
-
-  return null;
-});
-
-/**
- * Same idea for the self-hosted (mediasoup) path. Before this existed the
- * self-hosted hook lived inside VoiceChannelScreen, so navigating away
- * unmounted it without closing the socket or the mic — the session leaked
- * and "Join" on return opened a second one.
+ * Self-hosted (mediasoup) session holder. Hosted LiveKit Cloud is retired.
+ * Before this existed the self-hosted hook lived inside VoiceChannelScreen,
+ * so navigating away unmounted it without closing the socket or the mic —
+ * the session leaked and "Join" on return opened a second one.
  */
 const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
   token,
@@ -144,6 +101,7 @@ const SelfHostedVoiceHolder = React.memo(function SelfHostedVoiceHolder({
   gameRoomId?: string;
   onController: (c: VoiceChannelController) => void;
 }) {
+  ensureLiveKitGlobals();
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { useSelfHostedVoiceChannel } = require('./useSelfHostedVoiceChannel') as {
     useSelfHostedVoiceChannel: typeof import('./useSelfHostedVoiceChannel').useSelfHostedVoiceChannel;
@@ -248,6 +206,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const activate = useCallback((config: VoiceActivation) => {
+    // Hosted LiveKit Cloud is retired. Ignore any leftover hosted activation
+    // so Join / game auto-join cannot mount a LiveKit Room.
+    if (config.mode === 'hosted') return;
     const live = controllerRef.current?.status;
     const inCall = live === 'connected' || live === 'connecting';
     const next = resolveActivation(activationRef.current, config, inCall);
@@ -337,18 +298,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         setScreenFocused,
       }}
     >
-      {activation?.mode === 'hosted' ? (
-        <HostedVoiceHolder
-          key={`hosted:${activation.room ?? 'team'}:${activation.peerId ?? ''}:${activation.url}:${activation.token}`}
-          url={activation.url}
-          token={activation.token}
-          room={activation.room ?? 'team'}
-          canModerate={activation.canModerate}
-          max={activation.max}
-          peerId={activation.peerId}
-          onController={handleController}
-        />
-      ) : null}
+      {/* Hosted LiveKit holder is not mounted — voice is mediasoup only. */}
       {activation?.mode === 'self' ? (
         <SelfHostedVoiceHolder
           key={`self:${activation.room ?? 'team'}:${activation.peerId ?? ''}:${activation.gameRoomId ?? ''}:${activation.token}`}

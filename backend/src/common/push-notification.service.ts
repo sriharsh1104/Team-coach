@@ -122,7 +122,9 @@ export class PushNotificationService {
       // never carries category actions. A data-only payload lets
       // expo-notifications build the notification itself, with Reply /
       // Mark as read / Mute attached whether the body is one short line
-      // or a stacked thread. iOS still needs the alert title/body.
+      // or a stacked thread. Expo wraps this JSON in FCM data.body; the
+      // Android client reads title/message/preview back out of that object
+      // so the sender's text still shows. iOS still needs the alert title/body.
       const androidChat =
         platform === 'android' && m.categoryId === 'chat_reply';
       if (androidChat) {

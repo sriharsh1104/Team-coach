@@ -137,6 +137,10 @@ const expoConfig: ExpoConfig = {
         },
       },
     ],
+    // expo-plugin 1.1.0 never registers the Android lifecycle listener, so
+    // LiveKitReactNative.setup() must be injected into MainApplication or
+    // self-hosted Join (incl. game voice) crashes on configureAudio.
+    './plugins/withLiveKitAndroidSetup',
     '@config-plugins/react-native-webrtc',
     [
       'expo-local-authentication',
@@ -203,8 +207,9 @@ const expoConfig: ExpoConfig = {
     // "Could not get unknown property 'release' for SoftwareComponent container"
     // with Gradle 8.x + expo-modules-core <=2.2.3 (Expo SDK 52).
     './plugins/withPatchExpoModulesCore',
-    // Chat shade actions stay visible on collapsed notifications, and the
-    // native builder is patched so Reply / Mark as read / Mute are tappable
+    // Chat shade actions stay visible on collapsed notifications, the
+    // native builder restores the sender message from Expo's wrapped
+    // data-only payload, and Reply / Mark as read / Mute stay tappable
     // without expanding a one-line message. Needs a native rebuild.
     './plugins/withChatNotificationActions',
   ],

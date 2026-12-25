@@ -3,14 +3,8 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  AccessToken,
-  RoomServiceClient,
-  TrackSource,
-} from 'livekit-server-sdk';
 import { ChatService } from '../chat/chat.service';
 import {
   PushMessage,
@@ -35,26 +29,13 @@ import {
 } from './voice-ban';
 import { resolveDirectRoomAccess } from './direct-access';
 import {
-  applyModeration,
   DIRECT_VOICE_MAX_PARTICIPANTS,
   GUILD_VOICE_MAX_PARTICIPANTS,
   TEAM_VOICE_MAX_PARTICIPANTS,
-  HostedRoomState,
-  isUserHostMuted,
-  MOD_ATTRIBUTE,
-  OWNER_ATTRIBUTE,
-  ModerationAction,
-  parseRoomState,
 } from './hosted-room-state';
 
 /** How long before the same person can be pinged by the same teammate again. */
 const VOICE_INVITE_COOLDOWN_MS = 5 * 60 * 1000;
-
-interface LiveKitCreds {
-  url: string;
-  apiKey: string;
-  apiSecret: string;
-}
 
 export type VoiceOccupant = {
   id: string;
@@ -74,8 +55,6 @@ export type VoiceOccupancy = {
 @Injectable()
 export class VoiceService {
   private readonly logger = new Logger(VoiceService.name);
-  /** Serialises read-modify-write of one room's mute state. */
-  private readonly roomLocks = new Map<string, Promise<unknown>>();
   /** `senderId>targetId` → when that pair was last pinged (ms). */
   private readonly inviteCooldowns = new Map<string, number>();
 
@@ -88,22 +67,6 @@ export class VoiceService {
     private readonly voiceGateway: VoiceGateway,
     private readonly pushNotifications: PushNotificationService,
   ) {}
-
-  private creds(): LiveKitCreds {
-    const url = this.configService.get<string>('LIVEKIT_URL');
-    const apiKey = this.configService.get<string>('LIVEKIT_API_KEY');
-    const apiSecret = this.configService.get<string>('LIVEKIT_API_SECRET');
-    if (!url || !apiKey || !apiSecret) {
-      throw new ServiceUnavailableException(
-        'Hosted voice is not configured — set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET on the backend.',
-      );
-    }
-    return { url, apiKey, apiSecret };
-  }
-
-  private roomClient(c: LiveKitCreds) {
-    return new RoomServiceClient(c.url, c.apiKey, c.apiSecret);
-  }
 
   /**
    * Which voice room + what the caller may do there. The room name is always
@@ -235,46 +198,8 @@ export class VoiceService {
     const max = this.maxFor(room);
     const ctx = await this.resolveRoom(userId, room, peerId);
 
-    if (this.sfu.isSelfHosted()) {
-      const participants = await this.voiceGateway.listOccupants(ctx.roomName);
-      return { room: ctx.kind, max, count: participants.length, participants };
-    }
-
-    const creds = this.creds();
-    const client = this.roomClient(creds);
-    let participants: VoiceOccupant[] = [];
-    try {
-      const live = await client.listParticipants(ctx.roomName);
-      participants = live.map((p) => {
-        let avatarUrl: string | null = null;
-        if (p.metadata) {
-          try {
-            const meta = JSON.parse(p.metadata) as {
-              avatarUrl?: string | null;
-            };
-            avatarUrl = meta.avatarUrl ?? null;
-          } catch {
-            // ignore malformed metadata
-          }
-        }
-        return {
-          id: p.identity,
-          name: p.name || p.identity,
-          avatarUrl,
-        };
-      });
-    } catch (err) {
-      // LiveKit only creates the room on getConfig/join and deletes it after
-      // emptyTimeout. Chat headset polls occupancy every 10s — "room does not
-      // exist" here means nobody is in voice, not a failed Join. Stay quiet
-      // for that expected case so logs don't drown real join errors.
-      const msg = (err as Error).message ?? '';
-      if (!/does not exist|not_found|not found/i.test(msg)) {
-        this.logger.debug(
-          `voice occupancy org=${ctx.roomName}: ${msg}`,
-        );
-      }
-    }
+    // Occupancy is always the mediasoup gateway. Hosted LiveKit listing is retired.
+    const participants = await this.voiceGateway.listOccupants(ctx.roomName);
     return { room: ctx.kind, max, count: participants.length, participants };
   }
 
@@ -284,96 +209,13 @@ export class VoiceService {
     peerId?: string,
   ) {
     const max = this.maxFor(room);
-    this.logger.log(
-      `config start user=${userId} room=${room} selfHosted=${this.sfu.isSelfHosted()}`,
-    );
+    this.logger.log(`config start user=${userId} room=${room} mode=self`);
 
-    // Mediasoup is the only supported path. LiveKit remains behind an explicit
-    // VOICE_SELF_HOSTED=false rollback — never auto-pick hosted just because
-    // LIVEKIT_* secrets happen to be present in the environment.
-    if (this.sfu.isSelfHosted()) {
-      // Re-check access (incl. direct peer permission) before advertising join.
-      const selfCtx = await this.resolveRoom(userId, room, peerId);
-      await this.assertNotBanned(selfCtx, userId);
-      return { mode: 'self' as const, max, room };
-    }
-
-    // Config check first so a missing LiveKit setup fails cleanly before any lookups.
-    const creds = this.creds();
-    const ctx = await this.resolveRoom(userId, room, peerId);
-    await this.assertNotBanned(ctx, userId);
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-    });
-
-    let canPublish = true;
-    let state: HostedRoomState | undefined;
-    const client = this.roomClient(creds);
-    // Idempotent — returns the live room if it already exists. Enforces the cap.
-    // emptyTimeout used to be 120s: opening Guild Voice (createRoom) then
-    // waiting on the Join button deleted the room before connect, and the
-    // token had no roomCreate — client Join failed while occupancy kept
-    // logging "requested room does not exist". Keep the lobby alive longer
-    // and allow the client to recreate on connect if it still races.
-    const lkRoom = await client.createRoom({
-      name: ctx.roomName,
-      maxParticipants: max,
-      emptyTimeout: 30 * 60,
-    });
-    if (ctx.kind === 'guild') {
-      state = parseRoomState(lkRoom.metadata);
-      // Rejoining must not be a way around a host mute / announcement.
-      canPublish = !isUserHostMuted(
-        state,
-        userId,
-        ctx.canModerate,
-        ctx.isOwner,
-      );
-    }
-
-    const token = new AccessToken(creds.apiKey, creds.apiSecret, {
-      identity: user.id,
-      name: user.name,
-      attributes: {
-        [MOD_ATTRIBUTE]: ctx.canModerate ? '1' : '0',
-        [OWNER_ATTRIBUTE]: ctx.isOwner ? '1' : '0',
-      },
-      // Carried to every other participant via Participant.metadata — lets
-      // the voice screen show a real avatar instead of just initials.
-      metadata: JSON.stringify({ avatarUrl: user.avatarUrl }),
-    });
-    // Explicit sources so LiveKit Cloud / room defaults never block in-call
-    // screen share. Camera is only for admin-granted 1-on-1 (switch voice→video).
-    token.addGrant({
-      roomJoin: true,
-      // Recreate if emptyTimeout wiped the room between getConfig and connect.
-      roomCreate: true,
-      room: ctx.roomName,
-      canPublish,
-      canSubscribe: true,
-      ...(canPublish
-        ? {
-            canPublishSources: [
-              TrackSource.MICROPHONE,
-              TrackSource.SCREEN_SHARE,
-              TrackSource.SCREEN_SHARE_AUDIO,
-              ...(ctx.kind === 'direct' ? [TrackSource.CAMERA] : []),
-            ],
-          }
-        : {}),
-    });
-
-    this.logger.log(
-      `config ok user=${userId} room=${ctx.kind} livekitRoom=${ctx.roomName} canPublish=${canPublish}`,
-    );
-    return {
-      mode: 'hosted' as const,
-      url: creds.url,
-      token: await token.toJwt(),
-      room: ctx.kind,
-      canModerate: ctx.canModerate,
-      max,
-    };
+    // Mediasoup only. Hosted LiveKit tokens are never minted, even if
+    // LIVEKIT_* secrets or VOICE_SELF_HOSTED=false are still in the env.
+    const selfCtx = await this.resolveRoom(userId, room, peerId);
+    await this.assertNotBanned(selfCtx, userId);
+    return { mode: 'self' as const, max, room };
   }
 
   /** Owner-only gate shared by ban / unban / list. */
@@ -426,25 +268,12 @@ export class VoiceService {
       update: {},
     });
 
-    let removed = 0;
-    if (this.sfu.isSelfHosted()) {
-      removed = await this.voiceGateway.removeUserFromRoom(
-        roomName,
-        dto.userId,
-        owner.name,
-        true,
-      );
-    } else {
-      try {
-        await this.roomClient(this.creds()).removeParticipant(
-          roomName,
-          dto.userId,
-        );
-        removed = 1;
-      } catch {
-        // not in the call — the stored ban still blocks the next join
-      }
-    }
+    const removed = await this.voiceGateway.removeUserFromRoom(
+      roomName,
+      dto.userId,
+      owner.name,
+      true,
+    );
     return { banned: true, removed };
   }
 
@@ -577,118 +406,13 @@ export class VoiceService {
   }
 
   /**
-   * Moderation for hosted voice. Authorisation is decided here from the DB —
-   * the client only says what it wants. Mutes are enforced by revoking the
-   * target's publish permission on the LiveKit server.
+   * HTTP moderation is unused on mediasoup — mute / kick run on the voice socket.
    */
-  async moderate(userId: string, dto: VoiceModerateDto) {
-    if (this.sfu.isSelfHosted()) {
-      throw new BadRequestException(
-        'Moderation runs over the voice socket in self-hosted mode',
-      );
-    }
-    const creds = this.creds();
-    const ctx = await this.resolveRoom(userId, dto.room);
-    const client = this.roomClient(creds);
-
-    if (dto.action === 'kick') {
-      if (!ctx.isOwner) {
-        throw new ForbiddenException('Only the org owner can kick');
-      }
-      if (!dto.userId || dto.userId === userId) {
-        throw new BadRequestException('Invalid kick target');
-      }
-      try {
-        await client.removeParticipant(ctx.roomName, dto.userId);
-        return { kicked: 1 };
-      } catch {
-        return { kicked: 0 }; // already gone
-      }
-    }
-
-    if (ctx.kind !== 'guild') {
-      throw new ForbiddenException('Mute controls are only for guild voice');
-    }
-    const action = dto.action as ModerationAction;
-    // Announcement (mute everyone / restore): owner only.
-    if (action === 'muteAll' || action === 'unmuteAll') {
-      if (!ctx.isOwner) {
-        throw new ForbiddenException(
-          'Only the org owner can mute everyone for an announcement',
-        );
-      }
-    } else if (!ctx.canModerate) {
-      throw new ForbiddenException(
-        'Only the owner or guild leaders can do that',
-      );
-    }
-    if ((action === 'mute' || action === 'unmute') && !dto.userId) {
-      throw new BadRequestException('Missing user');
-    }
-
-    return this.withRoomLock(ctx.roomName, async () => {
-      if (dto.userId && (action === 'mute' || action === 'unmute')) {
-        let target;
-        try {
-          target = await client.getParticipant(ctx.roomName, dto.userId);
-        } catch {
-          throw new BadRequestException('That person is not in the voice room');
-        }
-        if (target.attributes?.[MOD_ATTRIBUTE] === '1') {
-          throw new BadRequestException('Hosts cannot be muted');
-        }
-      }
-
-      const rooms = await client.listRooms([ctx.roomName]);
-      const current = parseRoomState(rooms[0]?.metadata);
-      const next = applyModeration(current, action, dto.userId);
-      await client.updateRoomMetadata(ctx.roomName, JSON.stringify(next));
-      await this.enforce(client, ctx.roomName, next);
-      return { ok: true };
-    });
-  }
-
-  /** Make every participant's publish permission match the room state. */
-  private async enforce(
-    client: RoomServiceClient,
-    roomName: string,
-    state: HostedRoomState,
-  ) {
-    const participants = await client.listParticipants(roomName);
-    await Promise.all(
-      participants.map(async (p) => {
-        const isHost = p.attributes?.[MOD_ATTRIBUTE] === '1';
-        const isOwner = p.attributes?.[OWNER_ATTRIBUTE] === '1';
-        const canPublish = !isUserHostMuted(
-          state,
-          p.identity,
-          isHost,
-          isOwner,
-        );
-        if ((p.permission?.canPublish ?? true) === canPublish) return;
-        try {
-          await client.updateParticipant(roomName, p.identity, undefined, {
-            canPublish,
-            canSubscribe: true,
-            canPublishData: true,
-          });
-        } catch (err) {
-          this.logger.warn(
-            `Could not update voice permissions for ${p.identity}: ${(err as Error).message}`,
-          );
-        }
-      }),
+  async moderate(_userId: string, _dto: VoiceModerateDto) {
+    // Hosted LiveKit HTTP moderation is retired. Mute / kick run on the mediasoup socket.
+    throw new BadRequestException(
+      'Moderation runs over the voice socket in self-hosted mode',
     );
   }
 
-  private async withRoomLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.roomLocks.get(key) ?? Promise.resolve();
-    const run = prev.catch(() => undefined).then(fn);
-    this.roomLocks.set(key, run);
-    try {
-      return await run;
-    } finally {
-      if (this.roomLocks.get(key) === run) this.roomLocks.delete(key);
-    }
-  }
 }

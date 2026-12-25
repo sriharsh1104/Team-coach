@@ -1,11 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import {
-  BadRequestException,
-  ForbiddenException,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { TokenVerifier } from 'livekit-server-sdk';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { VoiceService } from './voice.service';
 import { VoiceGateway } from './voice.gateway';
 import { PushNotificationService } from '../common/push-notification.service';
@@ -90,82 +84,7 @@ describe('VoiceService (unit)', () => {
     expect(result).toEqual({ mode: 'self', max: 5, room: 'team' });
   });
 
-  it('throws a clean ServiceUnavailableException when hosted but LiveKit is not configured', async () => {
-    const service = buildService(
-      { LIVEKIT_URL: '', LIVEKIT_API_KEY: '', LIVEKIT_API_SECRET: '' },
-      false,
-    );
-    await expect(service.getConfig('user-123')).rejects.toThrow(
-      ServiceUnavailableException,
-    );
-  });
-
-  it('throws the same clean error when only some LiveKit vars are set', async () => {
-    const service = buildService(
-      {
-        LIVEKIT_URL: 'wss://example.livekit.cloud',
-        LIVEKIT_API_KEY: '',
-        LIVEKIT_API_SECRET: '',
-      },
-      false,
-    );
-    await expect(service.getConfig('user-123')).rejects.toThrow(
-      ServiceUnavailableException,
-    );
-  });
-
-  it('generates a correctly-signed, correctly-scoped token when hosted and configured', async () => {
-    const apiKey = 'test-key';
-    const apiSecret = 'test-secret-at-least-32-characters-long';
-    const service = buildService(
-      {
-        LIVEKIT_URL: 'wss://example.livekit.cloud',
-        LIVEKIT_API_KEY: apiKey,
-        LIVEKIT_API_SECRET: apiSecret,
-      },
-      false,
-    );
-    const lk = { createRoom: jest.fn().mockResolvedValue({ metadata: '' }) };
-    jest
-      .spyOn(
-        service as unknown as { roomClient: () => unknown },
-        'roomClient' as never,
-      )
-      .mockReturnValue(lk as never);
-
-    const result = (await service.getConfig('user-123')) as {
-      mode: 'hosted';
-      url: string;
-      token: string;
-      max?: number;
-    };
-    expect(result.mode).toBe('hosted');
-    expect(result.url).toBe('wss://example.livekit.cloud');
-    expect(result.max).toBe(5);
-    expect(lk.createRoom).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'org-123', maxParticipants: 5 }),
-    );
-
-    // Decode with the same secret — proves it's a real, validly-signed token,
-    // not just a string that happens to look like one, and that the room is
-    // the caller's actual org (never attacker-influenced).
-    const verifier = new TokenVerifier(apiKey, apiSecret);
-    const claims = await verifier.verify(result.token);
-    expect(claims.sub).toBe('user-123');
-    expect(claims.video).toEqual({
-      roomJoin: true,
-      roomCreate: true,
-      room: 'org-123',
-      canPublish: true,
-      canSubscribe: true,
-      canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
-    });
-    expect(lk.createRoom).toHaveBeenCalledWith(
-      expect.objectContaining({ emptyTimeout: 30 * 60 }),
-    );
-  });
-
-  it('rejects a token signed with the wrong secret — proves verification is real, not rubber-stamped', async () => {
+  it('stays on mediasoup even if LiveKit env vars are present', async () => {
     const service = buildService(
       {
         LIVEKIT_URL: 'wss://example.livekit.cloud',
@@ -174,20 +93,8 @@ describe('VoiceService (unit)', () => {
       },
       false,
     );
-    const lk = { createRoom: jest.fn().mockResolvedValue({ metadata: '' }) };
-    jest
-      .spyOn(
-        service as unknown as { roomClient: () => unknown },
-        'roomClient' as never,
-      )
-      .mockReturnValue(lk as never);
-    const result = (await service.getConfig('user-123')) as { token: string };
-
-    const wrongVerifier = new TokenVerifier(
-      'test-key',
-      'a-completely-different-secret-value',
-    );
-    await expect(wrongVerifier.verify(result.token)).rejects.toThrow();
+    const result = await service.getConfig('user-123');
+    expect(result).toEqual({ mode: 'self', max: 5, room: 'team' });
   });
 
   it('self-hosted occupancy lists gateway sockets without joining', async () => {
@@ -209,7 +116,10 @@ describe('VoiceService (unit)', () => {
     });
   });
 
-  it('hosted occupancy maps LiveKit participants (empty room = empty list)', async () => {
+  it('occupancy stays on the mediasoup gateway even if LiveKit env is set', async () => {
+    const gateway = mockGateway([
+      { id: 'u2', name: 'Bob', avatarUrl: 'https://cdn/b.png' },
+    ]);
     const service = buildService(
       {
         LIVEKIT_URL: 'wss://example.livekit.cloud',
@@ -217,52 +127,20 @@ describe('VoiceService (unit)', () => {
         LIVEKIT_API_SECRET: 'test-secret-at-least-32-characters-long',
       },
       false,
+      gateway,
     );
-    const lk = {
-      listParticipants: jest.fn().mockResolvedValue([
-        {
-          identity: 'u2',
-          name: 'Bob',
-          metadata: JSON.stringify({ avatarUrl: 'https://cdn/b.png' }),
-        },
-      ]),
-    };
-    jest
-      .spyOn(
-        service as unknown as { roomClient: () => unknown },
-        'roomClient' as never,
-      )
-      .mockReturnValue(lk as never);
-
     const result = await service.getOccupancy('user-123', 'team');
-    expect(lk.listParticipants).toHaveBeenCalledWith('org-123');
+    expect(gateway.listOccupants).toHaveBeenCalledWith('org-123');
     expect(result).toEqual({
       room: 'team',
       max: 5,
       count: 1,
       participants: [{ id: 'u2', name: 'Bob', avatarUrl: 'https://cdn/b.png' }],
     });
-
-    const debugSpy = jest
-      .spyOn(Logger.prototype, 'debug')
-      .mockImplementation(() => undefined);
-    lk.listParticipants.mockRejectedValue(new Error('room does not exist'));
-    const empty = await service.getOccupancy('user-123', 'team');
-    expect(empty.count).toBe(0);
-    expect(empty.participants).toEqual([]);
-    // Expected empty lobby — do not spam Nest DEBUG every 10s from chat polls.
-    expect(debugSpy).not.toHaveBeenCalled();
-    debugSpy.mockRestore();
   });
 });
 
-describe('VoiceService hosted guild voice (unit)', () => {
-  const config: Record<string, string> = {
-    LIVEKIT_URL: 'wss://example.livekit.cloud',
-    LIVEKIT_API_KEY: 'test-key',
-    LIVEKIT_API_SECRET: 'test-secret-at-least-32-characters-long',
-  };
-
+describe('VoiceService guild voice (unit)', () => {
   function build(opts: { canModerate: boolean; roomMetadata?: string }) {
     const prisma = {
       user: {
@@ -286,7 +164,7 @@ describe('VoiceService hosted guild voice (unit)', () => {
       },
     } as unknown as PrismaService;
     const service = new VoiceService(
-      { get: (k: string) => config[k] } as unknown as ConfigService,
+      { get: () => undefined } as unknown as ConfigService,
       {
         getOrgIdForUser: jest.fn().mockResolvedValue('org-1'),
       } as unknown as ChatService,
@@ -297,50 +175,13 @@ describe('VoiceService hosted guild voice (unit)', () => {
       } as unknown as MembershipService,
       {
         listOccupants: jest.fn().mockResolvedValue([]),
+        removeUserFromRoom: jest.fn().mockResolvedValue(1),
       } as unknown as VoiceGateway,
       stubPush(),
     );
-    const lk = {
-      createRoom: jest
-        .fn()
-        .mockResolvedValue({ metadata: opts.roomMetadata ?? '' }),
-      listRooms: jest
-        .fn()
-        .mockResolvedValue([{ metadata: opts.roomMetadata ?? '' }]),
-      updateRoomMetadata: jest.fn().mockResolvedValue({}),
-      listParticipants: jest.fn().mockResolvedValue([
-        {
-          identity: 'host',
-          attributes: { mod: '1', own: '1' },
-          permission: { canPublish: true },
-        },
-        {
-          identity: 'p2',
-          attributes: { mod: '0', own: '0' },
-          permission: { canPublish: true },
-        },
-      ]),
-      getParticipant: jest
-        .fn()
-        .mockImplementation(async (_r: string, id: string) => ({
-          identity: id,
-          attributes: {
-            mod: id === 'host' ? '1' : '0',
-            own: id === 'host' ? '1' : '0',
-          },
-        })),
-      updateParticipant: jest.fn().mockResolvedValue({}),
-      removeParticipant: jest.fn().mockResolvedValue(undefined),
-    };
-    jest
-      .spyOn(
-        service as unknown as { roomClient: () => unknown },
-        'roomClient' as never,
-      )
-      .mockReturnValue(lk as never);
     return {
       service,
-      lk,
+      gateway: service as unknown as { voiceGateway: VoiceGateway },
       prisma: prisma as unknown as {
         membership: { findFirst: jest.Mock };
         guildMembership: { findFirst: jest.Mock };
@@ -352,88 +193,19 @@ describe('VoiceService hosted guild voice (unit)', () => {
     };
   }
 
-  it('guild token: own-org guild room, 50 cap, host flag', async () => {
-    const { service, lk } = build({ canModerate: true });
-    const res = (await service.getConfig('u1', 'guild')) as {
-      token: string;
-      canModerate: boolean;
-      room: string;
-    };
-    expect(lk.createRoom).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'guild:org-1', maxParticipants: 50 }),
-    );
-    expect(res.canModerate).toBe(true);
-    const claims = await new TokenVerifier(
-      config.LIVEKIT_API_KEY,
-      config.LIVEKIT_API_SECRET,
-    ).verify(res.token);
-    expect(claims.video?.room).toBe('guild:org-1');
-    expect(claims.video?.canPublish).toBe(true);
-    expect(claims.video?.canPublishSources).toEqual(
-      expect.arrayContaining([
-        'microphone',
-        'screen_share',
-        'screen_share_audio',
-      ]),
-    );
-  });
-
-  it('a muted user cannot rejoin with publish rights', async () => {
-    const { service } = build({
-      canModerate: false,
-      roomMetadata: JSON.stringify({
-        listenOnly: false,
-        muted: ['u1'],
-        speakers: [],
-      }),
+  it('guild config is mediasoup, 50 cap', async () => {
+    const { service } = build({ canModerate: true });
+    await expect(service.getConfig('u1', 'guild')).resolves.toEqual({
+      mode: 'self',
+      max: 50,
+      room: 'guild',
     });
-    const res = (await service.getConfig('u1', 'guild')) as { token: string };
-    const claims = await new TokenVerifier(
-      config.LIVEKIT_API_KEY,
-      config.LIVEKIT_API_SECRET,
-    ).verify(res.token);
-    expect(claims.video?.canPublish).toBe(false);
   });
 
-  it('non-hosts cannot moderate or kick', async () => {
-    const { service } = build({ canModerate: false });
+  it('HTTP moderate is refused — mute/kick run on the mediasoup socket', async () => {
+    const { service } = build({ canModerate: true });
     await expect(
       service.moderate('u1', { room: 'guild', action: 'muteAll' }),
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      service.moderate('u1', { room: 'guild', action: 'kick', userId: 'p2' }),
-    ).rejects.toThrow(ForbiddenException);
-  });
-
-  it('mute all writes state and revokes publish for everyone but the owner', async () => {
-    const { service, lk } = build({ canModerate: true });
-    await service.moderate('u1', { room: 'guild', action: 'muteAll' });
-    expect(lk.updateRoomMetadata).toHaveBeenCalledWith(
-      'guild:org-1',
-      JSON.stringify({ listenOnly: true, muted: [], speakers: [] }),
-    );
-    expect(lk.updateParticipant).toHaveBeenCalledTimes(1);
-    expect(lk.updateParticipant).toHaveBeenCalledWith(
-      'guild:org-1',
-      'p2',
-      undefined,
-      expect.objectContaining({ canPublish: false }),
-    );
-  });
-
-  it('hosts cannot be muted; kick is enforced server-side', async () => {
-    const { service, lk } = build({ canModerate: true });
-    await expect(
-      service.moderate('u1', { room: 'guild', action: 'mute', userId: 'host' }),
-    ).rejects.toThrow(BadRequestException);
-    await service.moderate('u1', {
-      room: 'guild',
-      action: 'kick',
-      userId: 'p2',
-    });
-    expect(lk.removeParticipant).toHaveBeenCalledWith('guild:org-1', 'p2');
-    await expect(
-      service.moderate('u1', { room: 'guild', action: 'kick', userId: 'u1' }),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -441,9 +213,7 @@ describe('VoiceService hosted guild voice (unit)', () => {
     const owner = build({ canModerate: true });
     owner.prisma.membership.findFirst = jest
       .fn()
-      // 1st call: resolveGuildAccess (the owner's own roster row)…
       .mockResolvedValueOnce({ orgId: 'org-1', isOwner: true, role: 'PLAYER' })
-      // …2nd: the ban target's roster row.
       .mockResolvedValueOnce({ isOwner: false });
     owner.prisma.guildMembership.findFirst = jest.fn().mockResolvedValue(null);
     const res = await owner.service.banUser('u1', {
@@ -452,7 +222,6 @@ describe('VoiceService hosted guild voice (unit)', () => {
     });
     expect(res.banned).toBe(true);
     expect(owner.prisma.voiceBan.upsert).toHaveBeenCalled();
-    expect(owner.lk.removeParticipant).toHaveBeenCalledWith('guild:org-1', 'p2');
     await expect(
       owner.service.banUser('u1', { room: 'guild', userId: 'u1' }),
     ).rejects.toThrow(BadRequestException);
@@ -475,13 +244,6 @@ describe('VoiceService hosted guild voice (unit)', () => {
     await expect(service.getConfig('u1', 'team')).rejects.toThrow(
       ForbiddenException,
     );
-  });
-
-  it('team room only supports kick (no mute controls)', async () => {
-    const { service } = build({ canModerate: true });
-    await expect(
-      service.moderate('u1', { room: 'team', action: 'muteAll' }),
-    ).rejects.toThrow(ForbiddenException);
   });
 });
 
@@ -625,18 +387,6 @@ describe('VoiceService 1-on-1 voice', () => {
   const ME = 'me';
   const PEER = 'peer';
 
-  /** Keep createRoom off the network — same seam the other suites use. */
-  function stubLiveKit(service: VoiceService) {
-    const lk = { createRoom: jest.fn().mockResolvedValue({ metadata: '' }) };
-    jest
-      .spyOn(
-        service as unknown as { roomClient: () => unknown },
-        'roomClient' as never,
-      )
-      .mockReturnValue(lk as never);
-    return lk;
-  }
-
   /** Default guild — tests that care about the guild rule override it. */
   const GUILD = 'guild-1';
 
@@ -713,16 +463,17 @@ describe('VoiceService 1-on-1 voice', () => {
   it('puts both sides in one room whichever of them asks', async () => {
     const a = build({ [ME]: true, [PEER]: true });
     const b = build({ [ME]: true, [PEER]: true });
-    const lkA = stubLiveKit(a);
-    const lkB = stubLiveKit(b);
 
-    await a.getConfig(ME, 'direct', PEER);
-    await b.getConfig(PEER, 'direct', ME);
-
-    const nameA = lkA.createRoom.mock.calls[0][0].name as string;
-    const nameB = lkB.createRoom.mock.calls[0][0].name as string;
-    expect(nameA).toBe(nameB);
-    expect(nameA).toMatch(/^direct:/);
+    await expect(a.getConfig(ME, 'direct', PEER)).resolves.toEqual({
+      mode: 'self',
+      max: 2,
+      room: 'direct',
+    });
+    await expect(b.getConfig(PEER, 'direct', ME)).resolves.toEqual({
+      mode: 'self',
+      max: 2,
+      room: 'direct',
+    });
   });
 
   it('refuses when the caller lacks the permission', async () => {
@@ -757,34 +508,13 @@ describe('VoiceService 1-on-1 voice', () => {
     );
   });
 
-  it('mints a 2-seat token when both sides have it', async () => {
+  it('returns a 2-seat mediasoup config when both sides have it', async () => {
     const service = build({ [ME]: true, [PEER]: true });
-    const lk = stubLiveKit(service);
-    const config = (await service.getConfig(ME, 'direct', PEER)) as {
-      mode: string;
-      max: number;
-      room: string;
-      token: string;
-    };
-    expect(config.mode).toBe('hosted');
-    expect(config.max).toBe(2);
-    expect(config.room).toBe('direct');
-    expect(config.token).toBeTruthy();
-    expect(lk.createRoom).toHaveBeenCalledWith(
-      expect.objectContaining({ maxParticipants: 2 }),
-    );
-    const claims = await new TokenVerifier(
-      'key',
-      'secret-secret-secret-secret',
-    ).verify(config.token);
-    expect(claims.video?.canPublishSources).toEqual(
-      expect.arrayContaining([
-        'microphone',
-        'screen_share',
-        'screen_share_audio',
-        'camera',
-      ]),
-    );
+    await expect(service.getConfig(ME, 'direct', PEER)).resolves.toEqual({
+      mode: 'self',
+      max: 2,
+      room: 'direct',
+    });
   });
 
   describe('peer list', () => {
@@ -867,12 +597,11 @@ describe('VoiceService 1-on-1 voice', () => {
 
     it('still connects a pair who share one guild', async () => {
       const service = build({ [ME]: true, [PEER]: true });
-      stubLiveKit(service);
       const config = (await service.getConfig(ME, 'direct', PEER)) as {
         max: number;
         room: string;
       };
-      expect(config).toMatchObject({ room: 'direct', max: 2 });
+      expect(config).toMatchObject({ room: 'direct', max: 2, mode: 'self' });
     });
   });
 });

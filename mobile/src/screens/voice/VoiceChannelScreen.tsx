@@ -30,6 +30,7 @@ import type { VoiceRoomKind } from '../../api/voice';
 import { VoiceConfig, VoiceOccupant, VoiceRoom } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { useVoiceContext } from '../../voice/VoiceContext';
+import { ensureLiveKitGlobals } from '../../voice/ensureLiveKitGlobals';
 import { useVoiceOccupancy } from '../../voice/useVoiceOccupancy';
 import { VoiceChannelController, VoiceParticipant, ConnectionQualityLevel } from '../../voice/types';
 import { localPreviewMirror } from '../../voice/cameraSwitch';
@@ -692,27 +693,6 @@ type VoiceHooks = {
   useHostedVoiceChannel: typeof import('../../voice/useHostedVoiceChannel').useHostedVoiceChannel;
   useSelfHostedVoiceChannel: typeof import('../../voice/useSelfHostedVoiceChannel').useSelfHostedVoiceChannel;
 };
-
-function ensureLiveKitGlobals() {
-  // Re-apply in case a native module wiped globals before voice load.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  require('../../polyfills/weakRef').ensureWeakRefPolyfill();
-
-  const g = globalThis as typeof globalThis & { DOMException?: unknown };
-  if (typeof g.DOMException === 'undefined') {
-    g.DOMException = class DOMException extends Error {
-      constructor(message?: string, name?: string) {
-        super(message);
-        this.name = name || 'DOMException';
-      }
-    } as unknown as typeof globalThis.DOMException;
-  }
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { registerGlobals } = require('@livekit/react-native') as {
-    registerGlobals: () => void;
-  };
-  registerGlobals();
-}
 
 function loadVoiceHooks(mode: VoiceConfig['mode']): VoiceHooks {
   ensureLiveKitGlobals();
@@ -2102,8 +2082,8 @@ function VoiceChannelScreenInner({
           return;
         }
         try {
-          // Always mediasoup — LiveKit hosted tokens are ignored even if the
-          // server still advertises mode:hosted (VOICE_SELF_HOSTED must be on).
+          // Always mediasoup. Hosted LiveKit config is ignored if an old
+          // server still advertises mode:hosted.
           const selfCfg: VoiceConfig =
             cfg.mode === 'self'
               ? cfg
@@ -2149,9 +2129,7 @@ function VoiceChannelScreenInner({
     );
   }
 
-  return config.mode === 'hosted' ? (
-    <HostedVoiceChannel config={config} room={room} peer={peer} />
-  ) : (
+  return (
     <SelfHostedVoiceChannel authToken={authToken} room={room} peer={peer} />
   );
 }

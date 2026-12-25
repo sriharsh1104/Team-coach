@@ -892,29 +892,12 @@ export class AdminService {
   }
 
   private checkVoice(): AdminServiceCheck {
-    const selfHosted =
-      (this.config.get<string>('VOICE_SELF_HOSTED') ?? '').trim() === 'true';
-    if (selfHosted) {
-      return {
-        key: 'voice',
-        label: 'Voice',
-        status: 'up',
-        kind: 'config',
-        detail: 'Self-hosted (mediasoup)',
-      };
-    }
-    const configured =
-      !!this.config.get<string>('LIVEKIT_URL')?.trim() &&
-      !!this.config.get<string>('LIVEKIT_API_KEY')?.trim() &&
-      !!this.config.get<string>('LIVEKIT_API_SECRET')?.trim();
     return {
       key: 'voice',
-      label: 'Voice (LiveKit)',
-      status: configured ? 'up' : 'off',
+      label: 'Voice',
+      status: 'up',
       kind: 'config',
-      detail: configured
-        ? (this.config.get<string>('LIVEKIT_URL')?.trim() ?? 'Configured')
-        : 'LIVEKIT_* not set — voice calls unavailable',
+      detail: 'Self-hosted (mediasoup)',
     };
   }
 
