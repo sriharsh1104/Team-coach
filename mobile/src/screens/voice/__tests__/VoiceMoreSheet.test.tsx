@@ -31,6 +31,25 @@ describe('VoiceMoreSheet', () => {
     expect(screen.queryByLabelText(/Deafen|Hear Others Again/)).toBeNull();
   });
 
+  it('anchors the Call Options card above the launching controls', () => {
+    render(<VoiceMoreSheet {...baseProps} bottomOffset={96} />);
+    const sheet = screen.getByTestId('call-options-sheet');
+    let node: { parent: typeof sheet | null; props?: { style?: unknown } } | null =
+      sheet.parent;
+    let anchored = false;
+    while (node) {
+      const style = node.props?.style;
+      const flat = Array.isArray(style) ? Object.assign({}, ...style) : style;
+      if (flat && typeof flat === 'object' && (flat as { bottom?: number }).bottom === 96) {
+        anchored = true;
+        break;
+      }
+      node = node.parent;
+    }
+    expect(anchored).toBe(true);
+    expect(screen.getByText('Call Options')).toBeTruthy();
+  });
+
   it('offers Switch to Video / Turn Off Video, and never a Flip Camera option', () => {
     const onToggleCamera = jest.fn();
     const { rerender } = render(

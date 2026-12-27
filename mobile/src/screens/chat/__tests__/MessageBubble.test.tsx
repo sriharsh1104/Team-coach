@@ -143,6 +143,24 @@ describe('MessageBubble', () => {
     expect(screen.getByText('edited')).toBeTruthy();
   });
 
+  it('shows a video thumbnail with a play control, not an empty bubble', () => {
+    render(
+      <MessageBubble
+        {...baseProps}
+        isMine
+        message={message({
+          text: null,
+          mediaUrl: 'file:///tmp/clip.mp4',
+          mediaType: 'VIDEO',
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText('Play video')).toBeTruthy();
+    expect(screen.getByText('Video')).toBeTruthy();
+    expect(screen.getByTestId('mock-video')).toBeTruthy();
+  });
+
   it('keeps a view-once photo label clear of the timestamp', () => {
     render(
       <MessageBubble

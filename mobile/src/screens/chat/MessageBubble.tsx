@@ -1,7 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { ResizeMode, Video } from 'expo-av';
 import * as chatApi from '../../api/chat';
 import { ChatMessage } from '../../api/types';
 import { ThemeColors } from '../../theme';
@@ -17,6 +16,7 @@ import { visibleMessageBadges } from '../../ui/nameBadges';
 import { formatMessageTime, formatSenderLabel, gameTagColor, senderGameTag } from './messageFormat';
 import { PendingMediaOverlay } from './PendingMediaOverlay';
 import { ChatImageBubble } from './ChatImageBubble';
+import { ChatVideoThumb } from './ChatVideoThumb';
 import { PendingUpload } from './pendingUpload';
 import { VoiceNoteBubble } from './VoiceNoteBubble';
 import { PollMessageCard } from './PollMessageCard';
@@ -361,20 +361,10 @@ function MessageBubbleInner({
                       : 'Play video'
                 }
               >
-                {pending ? (
-                  // First frame of the picked video as the thumbnail
-                  // while it uploads (paused, muted, no controls).
-                  <Video
-                    source={{ uri: mediaUri }}
-                    style={mediaOnly ? styles.videoFrameFlush : styles.videoFrame}
-                    resizeMode={ResizeMode.COVER}
-                    shouldPlay={false}
-                    isMuted
-                    useNativeControls={false}
-                  />
-                ) : (
-                  <Text style={styles.playIcon}>▶</Text>
-                )}
+                <ChatVideoThumb
+                  uri={mediaUri}
+                  style={mediaOnly ? styles.videoFrameFlush : styles.videoFrame}
+                />
                 {pending ? (
                   <PendingMediaOverlay
                     status={pending.status}

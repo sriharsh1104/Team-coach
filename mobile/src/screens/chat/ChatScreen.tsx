@@ -12,7 +12,6 @@ import {
   ActivityIndicator,
   AppState,
 } from 'react-native';
-import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { AppIcon } from '../../ui/AppIcon';
 import { IconActionButton } from '../../ui/IconActionButton';
@@ -59,6 +58,7 @@ import {
   subscribeOutbox,
 } from '../../chat/outboxFlush';
 import { mergeChatMessages } from '../../chat/prefetchChatHistories';
+import { prefetchChatMediaFromMessages } from '../../chat/chatMediaPrefetch';
 import { AttachMenu, AttachOption } from './AttachMenu';
 import { EmojiPanel } from './EmojiPanel';
 import { MessageSelectMoreSheet } from './MessageSelectMoreSheet';
@@ -510,6 +510,7 @@ export function ChatScreen({
         channelKey,
         trimmed as unknown as Array<Record<string, unknown>>,
       );
+      prefetchChatMediaFromMessages(trimmed);
     },
     [channelKey, starredOnly],
   );
@@ -937,11 +938,7 @@ export function ChatScreen({
           return [...prev, message];
         });
         if (message.clientId) clearPendingUpload(message.clientId);
-        // Warm disk cache so reopen / scroll-back hits local pixels, not the CDN.
-        const warmUri = chatApi.resolveChatMediaUrl(message.mediaUrl);
-        if (message.mediaType === 'IMAGE' && warmUri) {
-          void Image.prefetch(warmUri, 'memory-disk');
-        }
+        prefetchChatMediaFromMessages([message]);
         void chatApi.markChatRead(channelKey);
         socket.emit('channel:read', { channelKey });
       });

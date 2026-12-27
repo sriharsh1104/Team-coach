@@ -34,6 +34,7 @@ import {
 } from '../../api/queryCache';
 import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
 import { MediaViewerModal } from '../chat/MediaViewerModal';
+import { ChatVideoThumb } from '../chat/ChatVideoThumb';
 import { ListSearchField } from '../../ui/ListSearchField';
 import { opaqueDialogColor } from '../../ui/dialogSurface';
 import { useDebouncedValue } from '../../ui/useDebouncedValue';
@@ -327,9 +328,11 @@ export function MediaFeedScreen({ navigation }: Props) {
                     placeholder={{ color: 'rgba(128,128,128,0.15)' }}
                   />
                 ) : (
-                  <View style={[staticStyles.thumb, staticStyles.videoThumb]}>
-                    <Text style={{ color: colors.text }}>▶</Text>
-                  </View>
+                  <ChatVideoThumb
+                    uri={uri}
+                    compact
+                    style={staticStyles.thumb}
+                  />
                 )}
                 <View style={staticStyles.postMeta}>
                   <SoftPressable

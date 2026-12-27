@@ -22,6 +22,7 @@ import { LiveWidget } from './src/live/LiveWidget';
 import { useAppPermissions } from './src/hooks/useAppPermissions';
 import { VoiceProvider, useVoiceContext } from './src/voice/VoiceContext';
 import { VoiceFloatingWidget } from './src/voice/VoiceFloatingWidget';
+import { IncomingDirectCallHost } from './src/screens/voice/IncomingDirectCall';
 import { AppUpdatePrompt } from './src/update/AppUpdatePrompt';
 import { installInviteLinkListener } from './src/invite/inviteLinks';
 import { startNetworkWatch } from './src/net/networkStatus';
@@ -90,6 +91,7 @@ function AppShell() {
                       <RootNavigator />
                       {/* Above native-stack screens (unlike inside the navigator). */}
                       <VoiceFloatingWidget />
+                      <IncomingDirectCallHost />
                     </VoiceProvider>
                     <RecordingWidget />
                     <LiveOverlay />

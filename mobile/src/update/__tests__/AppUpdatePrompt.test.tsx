@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { AppUpdatePrompt } from '../AppUpdatePrompt';
+import type * as ExpoModulesCore from 'expo-modules-core';
 import * as appUpdate from '../appUpdate';
 import { ThemeProvider } from '../../theme/ThemeContext';
 
@@ -87,6 +88,20 @@ describe('AppUpdatePrompt', () => {
       expect(download).toHaveBeenCalledWith(info.apkUrl, info.latestVersion, expect.any(Function)),
     );
     await waitFor(() => expect(install).toHaveBeenCalledWith('file:///doc/sacred-update.apk'));
+  });
+
+  it('picks up an APK download that kept running after the app was backgrounded', async () => {
+    jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
+    jest.spyOn(appUpdate, 'isNativeUpdateDownloadRunning').mockReturnValue(true);
+    const download = jest
+      .spyOn(appUpdate, 'downloadUpdate')
+      .mockResolvedValue({ ok: true, uri: 'file:///doc/sacred-update.apk' });
+    renderPrompt();
+
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(info.apkUrl, info.latestVersion, expect.any(Function)),
+    );
+    await screen.findByText('Update Ready');
   });
 
   it('lets the user keep using the app while the APK downloads', async () => {
@@ -208,5 +223,80 @@ describe('downloadAndInstall', () => {
       }),
     );
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('native background APK download', () => {
+  const original = Platform.OS;
+  let finished = false;
+  const native = {
+    startApkDownload: jest.fn(() => {
+      finished = true;
+      return true;
+    }),
+    getApkDownloadState: jest.fn(() =>
+      finished
+        ? {
+            status: 'done',
+            progress: 1,
+            url: 'https://example.com/app.apk',
+            version: '1.0.3',
+            uri: 'file:///doc/sacred-update.apk',
+            error: null,
+          }
+        : {
+            status: 'idle',
+            progress: 0,
+            url: null,
+            version: null,
+            uri: null,
+            error: null,
+          },
+    ),
+    installApk: jest.fn(),
+  };
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    finished = false;
+    native.startApkDownload.mockClear();
+    native.getApkDownloadState.mockClear();
+    // jest-expo wraps requireOptionalNativeModule on the live module.exports.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const core = require('expo-modules-core') as typeof ExpoModulesCore;
+    jest.spyOn(core, 'requireOptionalNativeModule').mockImplementation((name: string) => {
+      if (name === 'ApkInstaller') return native as never;
+      return null;
+    });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.createDownloadResumable.mockClear();
+    FileSystem.writeAsStringAsync.mockResolvedValue(undefined);
+    FileSystem.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (finished && String(uri).endsWith('sacred-update.apk')) return { exists: true, size: 4096 };
+      return { exists: false };
+    });
+  });
+
+  afterEach(() => {
+    Platform.OS = original;
+    jest.restoreAllMocks();
+  });
+
+  it('uses the foreground service so the APK can finish with the screen off', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    const progress: number[] = [];
+    await expect(
+      appUpdate.downloadUpdate('https://example.com/app.apk', '1.0.3', (value) => progress.push(value)),
+    ).resolves.toEqual({ ok: true, uri: 'file:///doc/sacred-update.apk' });
+
+    expect(native.startApkDownload).toHaveBeenCalledWith(
+      'https://example.com/app.apk',
+      'file:///doc/sacred-update.apk',
+      '1.0.3',
+    );
+    expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
+    expect(progress[progress.length - 1]).toBe(1);
   });
 });

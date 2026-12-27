@@ -2,7 +2,6 @@ import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system';
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { apiBaseUrl } from '../api/client';
 
 export type UpdateInfo = {
@@ -59,15 +58,51 @@ const META_NAME = 'sacred-update.json';
 export type InstallResult = 'installer-opened' | 'permission-required' | 'failed';
 export type DownloadResult = { ok: true; uri: string } | { ok: false };
 
+type NativeDownloadState = {
+  status: 'idle' | 'running' | 'done' | 'failed';
+  progress: number;
+  url: string | null;
+  version: string | null;
+  uri: string | null;
+  error: string | null;
+};
+
 type NativeApkInstaller = {
   installApk: (fileUri: string) => Promise<'installer-opened' | 'permission-required'>;
+  startApkDownload?: (url: string, destUri: string, version: string) => boolean;
+  getApkDownloadState?: () => NativeDownloadState;
 };
 
 function nativeInstaller(): NativeApkInstaller | null {
   try {
-    return requireOptionalNativeModule<NativeApkInstaller>('ApkInstaller');
+    // Lazy require keeps the live export Jest / Expo installs on the module.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const core = require('expo-modules-core') as typeof import('expo-modules-core');
+    return core.requireOptionalNativeModule<NativeApkInstaller>('ApkInstaller');
   } catch {
     return null;
+  }
+}
+
+function nativeDownloader(): NativeApkInstaller | null {
+  if (Platform.OS !== 'android') return null;
+  const native = nativeInstaller();
+  if (!native?.startApkDownload || !native.getApkDownloadState) return null;
+  return native;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** True while the Android foreground service is still fetching this APK. */
+export function isNativeUpdateDownloadRunning(apkUrl?: string | null): boolean {
+  try {
+    const state = nativeDownloader()?.getApkDownloadState?.();
+    if (!state || state.status !== 'running') return false;
+    return !apkUrl || !state.url || state.url === apkUrl;
+  } catch {
+    return false;
   }
 }
 
@@ -113,9 +148,27 @@ async function apkLooksComplete(uri: string): Promise<boolean> {
 export async function getCachedUpdate(version: string | null, apkUrl: string | null): Promise<string | null> {
   if (!version || !apkUrl) return null;
   const meta = await readMeta();
-  if (!meta || meta.version !== version || meta.apkUrl !== apkUrl) return null;
-  if (!(await apkLooksComplete(meta.uri))) return null;
-  return meta.uri;
+  if (meta && meta.version === version && meta.apkUrl === apkUrl && (await apkLooksComplete(meta.uri))) {
+    return meta.uri;
+  }
+  // The native downloader writes the same meta file when it finishes, but a
+  // resume after the JS runtime was frozen can also read the service state.
+  try {
+    const state = nativeDownloader()?.getApkDownloadState?.();
+    if (
+      state?.status === 'done' &&
+      state.uri &&
+      (!state.version || state.version === version) &&
+      (!state.url || state.url === apkUrl) &&
+      (await apkLooksComplete(state.uri))
+    ) {
+      await writeMeta({ version, apkUrl, uri: state.uri });
+      return state.uri;
+    }
+  } catch {
+    // Older APKs without the background downloader just miss the cache.
+  }
+  return null;
 }
 
 async function openWithViewIntent(fileUri: string): Promise<void> {
@@ -131,9 +184,44 @@ async function openWithViewIntent(fileUri: string): Promise<void> {
 
 let inflightDownload: Promise<DownloadResult> | null = null;
 
+async function downloadViaNative(
+  apkUrl: string,
+  version: string,
+  target: string,
+  onProgress?: (fraction: number) => void,
+): Promise<DownloadResult | null> {
+  const native = nativeDownloader();
+  if (!native?.startApkDownload || !native.getApkDownloadState) return null;
+  const started = native.startApkDownload(apkUrl, target, version);
+  if (!started) return null;
+
+  const startedAt = Date.now();
+  while (true) {
+    const state = native.getApkDownloadState();
+    if (state.status === 'running' || state.status === 'done') {
+      onProgress?.(state.status === 'done' ? 1 : Math.max(0, Math.min(1, state.progress || 0)));
+    }
+    if (state.status === 'done' && state.uri && (!state.url || state.url === apkUrl)) {
+      if (!(await apkLooksComplete(state.uri))) throw new Error('downloaded update is empty');
+      await writeMeta({ version, apkUrl, uri: state.uri });
+      onProgress?.(1);
+      return { ok: true, uri: state.uri };
+    }
+    if (state.status === 'failed' && (!state.url || state.url === apkUrl)) {
+      throw new Error(state.error || 'download failed');
+    }
+    const staleDone = state.status === 'done' && !!state.url && state.url !== apkUrl;
+    if ((state.status === 'idle' || staleDone) && Date.now() - startedAt > 8000) {
+      throw new Error('background download did not start');
+    }
+    await sleep(400);
+  }
+}
+
 /**
  * Downloads the APK into app storage. Safe to call while the user keeps using
- * the app; a second call joins the in-flight download instead of starting over.
+ * the app, switches to another app, or locks the phone; a second call joins
+ * the in-flight download instead of starting over.
  */
 export async function downloadUpdate(
   apkUrl: string,
@@ -150,6 +238,14 @@ export async function downloadUpdate(
   inflightDownload = (async () => {
     try {
       const target = apkPath();
+      try {
+        const nativeResult = await downloadViaNative(apkUrl, version, target, onProgress);
+        if (nativeResult) return nativeResult;
+      } catch (err) {
+        console.warn('Background update download failed:', err);
+        return { ok: false as const };
+      }
+
       await FileSystem.deleteAsync(target, { idempotent: true });
       const download = FileSystem.createDownloadResumable(apkUrl, target, {}, (p) => {
         if (p.totalBytesExpectedToWrite > 0) {

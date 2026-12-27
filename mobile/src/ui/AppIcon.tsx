@@ -43,6 +43,7 @@ export type AppIconName =
   | 'person-remove-outline'
   | 'ban'
   | 'phone-down'
+  | 'phone'
   | 'phone-portrait-outline'
   | 'desktop-outline'
   | 'expand'
@@ -80,6 +81,8 @@ export type AppIconName =
   | 'share-social-outline'
   | 'play'
   | 'pause'
+  | 'play-back'
+  | 'play-forward'
   | 'chatbubble-outline'
   | 'game-controller-outline'
   | 'shield-outline'
@@ -378,6 +381,18 @@ const ICONS: Record<AppIconName, Renderer> = {
       <Rect x="14" y="5" width="4" height="14" rx="1" fill={c} />
     </Svg>
   ),
+  'play-back': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24">
+      <Path d="M11 6.2v11.6L3.8 12 11 6.2z" fill={c} />
+      <Path d="M20.2 6.2v11.6L13 12l7.2-5.8z" fill={c} />
+    </Svg>
+  ),
+  'play-forward': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24">
+      <Path d="M3.8 6.2v11.6L11 12 3.8 6.2z" fill={c} />
+      <Path d="M13 6.2v11.6L20.2 12 13 6.2z" fill={c} />
+    </Svg>
+  ),
   'share-social-outline': (c, s) => (
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Circle cx="18" cy="5" r="3" stroke={c} strokeWidth={2} />
@@ -524,6 +539,11 @@ const ICONS: Record<AppIconName, Renderer> = {
       <Path d="M9 9v3a3 3 0 005.12 2.12M15 9.34V5a3 3 0 00-5.94-.6" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M17 16.95A7 7 0 015 10M12 19v3M9 22h6" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       <Line x1="1" y1="1" x2="23" y2="23" stroke={c} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  ),
+  'phone': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.13 19.13 0 015 11.6a19.79 19.79 0 01-3.07-8.67A2 2 0 013.11 1h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L7.09 8.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 15.92z" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
   'phone-down': (c, s) => (

@@ -38,6 +38,11 @@ describe('MediaViewerModal', () => {
 
     expect(screen.getByLabelText('Close viewer')).toBeTruthy();
     expect(screen.getByLabelText('Save to gallery')).toBeTruthy();
+    expect(screen.getByLabelText('Pause video')).toBeTruthy();
+    expect(screen.getByLabelText('Switch To Landscape')).toBeTruthy();
+    expect(screen.getByLabelText('Rewind 10 seconds')).toBeTruthy();
+    expect(screen.getByLabelText('Forward 10 seconds')).toBeTruthy();
+    expect(screen.getByLabelText('Seek video')).toBeTruthy();
   });
 
   it('calls onClose when the close button is pressed', () => {

@@ -26,6 +26,27 @@ function hashKey(input: string): string {
   return (h >>> 0).toString(16);
 }
 
+/**
+ * Signed chat/media URLs remint a new `?token=` on every history read.
+ * Cache by the file identity so a background download still hits after
+ * the token rotates — WhatsApp-style "already on device".
+ */
+export function stableChatMediaCacheId(remoteUri: string): string {
+  const match = remoteUri.match(/\/(?:chat|media)\/files\/([^?]+)/);
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+  return remoteUri.split('?')[0] ?? remoteUri;
+}
+
+function cacheKeyFor(remoteUri: string): string {
+  return hashKey(stableChatMediaCacheId(remoteUri));
+}
+
 function emit(key: string, progress: number) {
   const set = listeners.get(key);
   if (!set) return;
@@ -36,7 +57,7 @@ export function subscribeChatImageProgress(
   remoteUri: string,
   listener: ProgressListener,
 ): () => void {
-  const key = hashKey(remoteUri);
+  const key = cacheKeyFor(remoteUri);
   let set = listeners.get(key);
   if (!set) {
     set = new Set();
@@ -51,7 +72,16 @@ export function subscribeChatImageProgress(
 }
 
 export function peekChatImageState(remoteUri: string): DownloadState | null {
-  return memory.get(hashKey(remoteUri)) ?? null;
+  return memory.get(cacheKeyFor(remoteUri)) ?? null;
+}
+
+/** Local file URI if this media is already on disk / in the memory map. */
+export function peekChatMediaLocalUri(remoteUri: string): string | null {
+  const snap = peekChatImageState(remoteUri);
+  if (snap?.status === 'ready' && snap.uri && snap.uri !== remoteUri) {
+    return snap.uri;
+  }
+  return null;
 }
 
 async function fs() {
@@ -60,7 +90,7 @@ async function fs() {
 }
 
 function pathsFor(remoteUri: string, cacheDir: string) {
-  const key = hashKey(remoteUri);
+  const key = cacheKeyFor(remoteUri);
   return {
     key,
     file: `${cacheDir}chat-img-${key}`,

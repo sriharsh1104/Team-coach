@@ -92,6 +92,8 @@ const expoConfig: ExpoConfig = {
       'FOREGROUND_SERVICE_MEDIA_PROJECTION',
       // Keeps the voice-channel mic alive when the app is backgrounded.
       'FOREGROUND_SERVICE_MICROPHONE',
+      // Keeps the in-app APK download running if the user switches apps or locks the phone.
+      'FOREGROUND_SERVICE_DATA_SYNC',
       'WAKE_LOCK',
       // In-app APK updates: lets the downloaded update open Android's installer.
       'REQUEST_INSTALL_PACKAGES',

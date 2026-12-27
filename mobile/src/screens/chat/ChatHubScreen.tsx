@@ -16,6 +16,7 @@ import { registerBackInterceptor } from '../../navigation/backInterceptors';
 import { AppIcon } from '../../ui/AppIcon';
 import * as chatApi from '../../api/chat';
 import * as voiceApi from '../../api/voice';
+import { beginOutgoingDirectCall } from '../../voice/directCallSession';
 import {
   CacheKeys,
   cacheInvalidate,
@@ -1258,23 +1259,35 @@ export function ChatHubScreen({ onLoadError }: Props) {
                   <VoiceJoinHeaderButton
                     room="direct"
                     peerId={active.peerUserId}
-                    onPress={() =>
+                    onPress={() => {
+                      beginOutgoingDirectCall({
+                        id: active.peerUserId!,
+                        name: active.title,
+                        avatarUrl: active.avatarUrl,
+                        video: false,
+                      });
                       (navigation as any)?.navigate('DirectVoice', {
                         peerId: active.peerUserId,
                         peerName: active.title,
                         peerAvatarUrl: active.avatarUrl,
-                      })
-                    }
+                      });
+                    }}
                   />
                   <SoftPressable
-                    onPress={() =>
+                    onPress={() => {
+                      beginOutgoingDirectCall({
+                        id: active.peerUserId!,
+                        name: active.title,
+                        avatarUrl: active.avatarUrl,
+                        video: true,
+                      });
                       (navigation as any)?.navigate('DirectVoice', {
                         peerId: active.peerUserId,
                         peerName: active.title,
                         peerAvatarUrl: active.avatarUrl,
                         video: true,
-                      })
-                    }
+                      });
+                    }}
                     accessibilityRole="button"
                     accessibilityLabel="1-on-1 video call"
                     hitSlop={8}

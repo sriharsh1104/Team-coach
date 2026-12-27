@@ -8,6 +8,7 @@ import {
   requestOpenVoice,
   subscribeOpenVoice,
 } from './openVoiceChannel';
+import { presentIncomingDirectCall } from '../voice/directCallSession';
 
 /** Process-wide so remounts don't re-open the same notification / link. */
 const handledKeys = new Set<string>();
@@ -43,6 +44,11 @@ export function VoiceNotificationBridge() {
         return;
       }
       if (req.room === 'direct') {
+        presentIncomingDirectCall({
+          id: req.peerId,
+          name: req.peerName ?? 'Call',
+          video: req.video,
+        });
         navigateToVoice('direct', {
           peerId: req.peerId,
           peerName: req.peerName,

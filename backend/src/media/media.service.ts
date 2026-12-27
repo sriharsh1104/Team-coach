@@ -83,6 +83,35 @@ export class MediaService {
     return this.toResponse(post, membership.user.name, userId);
   }
 
+  /**
+   * Drop the Media-feed mirror of a chat photo/video once no live chat
+   * message still points at that file. Stats extractions keep the post so
+   * OCR / confirmed rows are not cascade-deleted.
+   */
+  async removeMirroredChatPost(fileKey: string): Promise<boolean> {
+    const post = await this.prisma.mediaPost.findUnique({
+      where: { fileKey },
+      select: {
+        id: true,
+        orgId: true,
+        statExtraction: { select: { id: true } },
+      },
+    });
+    if (!post) return false;
+    if (post.statExtraction) {
+      this.logger.log(
+        `[media] kept mirrored post ${post.id} — stats extraction still uses fileKey=${fileKey}`,
+      );
+      return false;
+    }
+    await this.prisma.mediaPost.delete({ where: { id: post.id } });
+    this.realtime.publish(post.orgId, 'media.changed');
+    this.logger.log(
+      `[media] removed mirrored chat post ${post.id} fileKey=${fileKey}`,
+    );
+    return true;
+  }
+
   async listOrgMedia(userId: string, uploaderId?: string) {
     const membership = await this.prisma.membership.findFirst({
       where: { userId },

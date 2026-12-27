@@ -164,9 +164,23 @@ jest.mock('expo-av', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
-    Video: React.forwardRef((props: any, ref: any) =>
-      React.createElement(View, { ...props, ref, testID: props.testID ?? 'mock-video' }),
-    ),
+    Video: React.forwardRef((props: any, ref: any) => {
+      React.useImperativeHandle(ref, () => ({
+        playAsync: jest.fn().mockResolvedValue(undefined),
+        pauseAsync: jest.fn().mockResolvedValue(undefined),
+        setPositionAsync: jest.fn().mockResolvedValue(undefined),
+        getStatusAsync: jest.fn().mockResolvedValue({
+          isLoaded: true,
+          durationMillis: 60_000,
+          positionMillis: 0,
+          isPlaying: false,
+        }),
+      }));
+      return React.createElement(View, {
+        ...props,
+        testID: props.testID ?? 'mock-video',
+      });
+    }),
     ResizeMode: { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch' },
     // Voice notes (VoiceRecorderButton/VoiceNoteBubble) reference these enum
     // values at module scope — a missing mock crashes on import, not just on use.
@@ -281,6 +295,14 @@ jest.mock('react-native-compressor', () => ({
 
 // 3D game boards: expo-gl needs a real GL context; under Jest the Canvas
 // renders nothing and screens fall back to their 2D boards.
+jest.mock('expo-screen-orientation', () => ({
+  OrientationLock: {
+    LANDSCAPE: 'LANDSCAPE',
+    PORTRAIT_UP: 'PORTRAIT_UP',
+  },
+  lockAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('expo-gl', () => ({ GLView: () => null }));
 jest.mock('@react-three/fiber/native', () => {
   const React = require('react');

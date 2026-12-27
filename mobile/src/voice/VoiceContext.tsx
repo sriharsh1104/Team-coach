@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import { VoiceChannelController, VoiceRoomKind } from './types';
 import { setVoiceCallActive } from './voiceAudioProfile';
+import { endDirectCallSession } from './directCallSession';
 import { ensureLiveKitGlobals } from './ensureLiveKitGlobals';
 
 export type VoiceActivation =
@@ -259,6 +260,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setActivation(null);
     setController(null);
     controllerRef.current = null;
+    endDirectCallSession();
   }, []);
 
   const releaseGameVoice = useCallback(

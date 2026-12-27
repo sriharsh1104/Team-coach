@@ -18,6 +18,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useTheme } from '../../theme/ThemeContext';
 import { SkeletonGrid } from '../../ui/Skeleton';
 import { MediaViewerModal } from './MediaViewerModal';
+import { ChatVideoThumb } from './ChatVideoThumb';
 import { GlassBackdrop } from '../../ui/glass';
 
 type GalleryTab = 'media' | 'docs' | 'links';
@@ -138,11 +139,11 @@ export function ChatMediaModal({ visible, channelKey, title, onClose }: Props) {
                 <Pressable
                   style={staticStyles.thumbWrap}
                   onPress={() => setViewerMedia({ type: isVideo ? 'VIDEO' : 'IMAGE', uri })}
+                  accessibilityRole="button"
+                  accessibilityLabel={isVideo ? 'Play video' : 'View photo'}
                 >
                   {isVideo ? (
-                    <View style={[styles.thumb, staticStyles.videoThumb]}>
-                      <Text style={styles.playIcon}>▶</Text>
-                    </View>
+                    <ChatVideoThumb uri={uri} compact style={styles.thumb} />
                   ) : (
                     <Image
                       source={{ uri }}

@@ -13,6 +13,7 @@ import {
   PushMessage,
 } from '../common/push-notification.service';
 import { MediaStorageService } from '../media/media-storage.service';
+import { MediaService } from '../media/media.service';
 import { ChatPresenceTracker } from './chat-presence.tracker';
 import {
   isLegacyE2eeChatText,
@@ -131,6 +132,7 @@ export class ChatService {
     private readonly jwtService: JwtService,
     private readonly storage: MediaStorageService,
     private readonly presence: ChatPresenceTracker,
+    private readonly mediaService: MediaService,
   ) {}
 
   async getMembershipForUser(userId: string) {
@@ -1825,6 +1827,14 @@ export class ChatService {
       const sec = meta.disappearAfterSec;
       if (!sec || sec <= 0) continue;
       const cutoff = new Date(now - sec * 1000);
+      const expiring = await this.prisma.chatMessage.findMany({
+        where: {
+          orgId: meta.orgId,
+          channelKey: meta.channelKey,
+          createdAt: { lt: cutoff },
+        },
+        select: { mediaUrl: true },
+      });
       const result = await this.prisma.chatMessage.deleteMany({
         where: {
           orgId: meta.orgId,
@@ -1833,6 +1843,7 @@ export class ChatService {
         },
       });
       deleted += result.count;
+      await this.releaseDeletedChatMedia(meta.orgId, expiring);
     }
     return deleted;
   }
@@ -1888,6 +1899,7 @@ export class ChatService {
    * WhatsApp-style "delete for everyone" — only the sender can soft-delete
    * their own messages. Content is cleared; the row stays so replies keep a
    * stable parent and everyone sees "This message has been deleted".
+   * Chat photos/videos also leave the Media feed once no live copy remains.
    */
   async deleteOwnMessages(userId: string, ids: string[]) {
     const uniqueIds = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
@@ -1902,7 +1914,12 @@ export class ChatService {
         orgId,
         deletedAt: null,
       },
-      select: { id: true, channelKey: true, orgId: true },
+      select: {
+        id: true,
+        channelKey: true,
+        orgId: true,
+        mediaUrl: true,
+      },
     });
     if (rows.length === 0) {
       return {
@@ -1919,7 +1936,15 @@ export class ChatService {
         mediaType: null,
       },
     });
-    return { deleted: rows, deletedAt };
+    await this.releaseDeletedChatMedia(orgId, rows);
+    return {
+      deleted: rows.map(({ id, channelKey, orgId: rowOrgId }) => ({
+        id,
+        channelKey,
+        orgId: rowOrgId,
+      })),
+      deletedAt,
+    };
   }
 
   /**
@@ -3167,6 +3192,126 @@ export class ChatService {
       return `${resourceType}:${publicId}`;
     }
     return null;
+  }
+
+  /**
+   * After a chat photo/video is gone from every live message, drop the
+   * Media-feed mirror and the stored bytes (unless something else still
+   * needs the file — a forwarded copy, stats extraction, avatar, status).
+   */
+  private async releaseDeletedChatMedia(
+    orgId: string,
+    rows: Array<{ mediaUrl: string | null }>,
+  ) {
+    const fileKeys = [
+      ...new Set(
+        rows
+          .map((row) => this.fileKeyFromStoredMediaUrl(row.mediaUrl))
+          .filter((key): key is string => !!key),
+      ),
+    ];
+    for (const fileKey of fileKeys) {
+      try {
+        if (await this.orgHasLiveChatFile(orgId, fileKey)) continue;
+        await this.mediaService.removeMirroredChatPost(fileKey);
+        if (await this.fileKeyStillInUse(fileKey)) continue;
+        await this.storage.deleteFile(fileKey);
+      } catch (err) {
+        this.logger.warn(
+          `[chat-media] cleanup failed for ${fileKey}: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private async orgHasLiveChatFile(orgId: string, fileKey: string) {
+    const encoded = encodeURIComponent(fileKey);
+    const rows = await this.prisma.chatMessage.findMany({
+      where: {
+        orgId,
+        deletedAt: null,
+        mediaUrl: { not: null },
+        OR: [
+          { mediaUrl: { contains: encoded } },
+          { mediaUrl: { contains: fileKey } },
+        ],
+      },
+      select: { mediaUrl: true },
+      take: 50,
+    });
+    return rows.some(
+      (row) => this.fileKeyFromStoredMediaUrl(row.mediaUrl) === fileKey,
+    );
+  }
+
+  private async fileKeyStillInUse(fileKey: string) {
+    const [
+      post,
+      avatar,
+      channel,
+      achievement,
+      status,
+      mapImage,
+      dropPoint,
+      liveChatRows,
+    ] = await Promise.all([
+      this.prisma.mediaPost.findUnique({
+        where: { fileKey },
+        select: { id: true },
+      }),
+      this.prisma.user.findFirst({
+        where: { avatarFileKey: fileKey },
+        select: { id: true },
+      }),
+      this.prisma.chatChannelMeta.findFirst({
+        where: { avatarFileKey: fileKey },
+        select: { id: true },
+      }),
+      this.prisma.orgAchievement.findFirst({
+        where: { pointsTableFileKey: fileKey },
+        select: { id: true },
+      }),
+      this.prisma.userStatus.findFirst({
+        where: {
+          OR: [{ imageFileKey: fileKey }, { mediaFileKey: fileKey }],
+        },
+        select: { id: true },
+      }),
+      this.prisma.orgMapImage.findFirst({
+        where: { fileKey },
+        select: { id: true },
+      }),
+      this.prisma.orgMapDropPoint.findFirst({
+        where: { fileKey },
+        select: { id: true },
+      }),
+      this.prisma.chatMessage.findMany({
+        where: {
+          deletedAt: null,
+          mediaUrl: { not: null },
+          OR: [
+            { mediaUrl: { contains: encodeURIComponent(fileKey) } },
+            { mediaUrl: { contains: fileKey } },
+          ],
+        },
+        select: { mediaUrl: true },
+        take: 50,
+      }),
+    ]);
+    if (
+      post ||
+      avatar ||
+      channel ||
+      achievement ||
+      status ||
+      mapImage ||
+      dropPoint
+    ) {
+      return true;
+    }
+    return liveChatRows.some(
+      (row) => this.fileKeyFromStoredMediaUrl(row.mediaUrl) === fileKey,
+    );
   }
 
   private async mintViewOnceUrl(mediaUrl: string, viewerId: string) {

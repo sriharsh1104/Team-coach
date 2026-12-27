@@ -1,6 +1,5 @@
-import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useEffect } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon, type AppIconName } from '../../ui/AppIcon';
 import { haptic } from '../../ui/haptics';
 
@@ -16,6 +15,10 @@ type Row = {
  * In-call ⋮ menu — screen share, music share and deafen live here so the
  * bottom bar stays to mic / speaker / leave. Direct 1-on-1 also gets Switch
  * to Video.
+ *
+ * Opens as a card sitting just above the control that launched it (the
+ * fullscreen ⋮ bar, or the roster bottom bar) so the section stays next to
+ * the button instead of jumping to the top of the call.
  */
 export function VoiceMoreSheet({
   visible,
@@ -30,6 +33,8 @@ export function VoiceMoreSheet({
   onToggleCamera,
   isDeafened = false,
   onToggleDeafen,
+  /** Distance from the parent bottom to the top of the call controls. */
+  bottomOffset = 88,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -46,8 +51,16 @@ export function VoiceMoreSheet({
   onToggleCamera?: () => void;
   isDeafened?: boolean;
   onToggleDeafen?: () => void;
+  bottomOffset?: number;
 }) {
-  const insets = useSafeAreaInsets();
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const rows: Row[] = [];
   if (allowVideoSwitch && onToggleCamera) {
@@ -105,21 +118,18 @@ export function VoiceMoreSheet({
     });
   }
 
-  // Keep the menu clear of the bottom mic/speaker/leave bar — sit it in the
-  // upper half so those controls stay visible and tappable underneath.
-  const topPad = Math.max(insets.top, 12) + 56;
+  if (!visible) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+    <View
+      style={[styles.overlay, { bottom: bottomOffset }]}
+      pointerEvents="box-none"
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { marginTop: topPad }]}
+          style={styles.sheet}
           onPress={() => undefined}
+          testID="call-options-sheet"
         >
           <Text style={styles.title}>Call Options</Text>
           {rows.map((row) => (
@@ -146,17 +156,26 @@ export function VoiceMoreSheet({
           ))}
         </Pressable>
       </Pressable>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 40,
+    elevation: 40,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'flex-start',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     paddingHorizontal: 20,
+    paddingBottom: 10,
   },
   sheet: {
     width: '100%',

@@ -177,6 +177,107 @@ describe('Phase 1D — Chat (e2e)', () => {
       expect(media.body[0].url).toContain('/media/files/');
     });
 
+    it('deleting a chat photo also removes it from the Media feed and chat media gallery', async () => {
+      const { coach, player } = await setUpOrgWithPlayer();
+
+      const upload = await request(server)
+        .post('/chat/media')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .attach('file', TINY_JPEG, {
+          filename: 'shot.jpg',
+          contentType: 'image/jpeg',
+        })
+        .expect(201);
+
+      const sent = await request(server)
+        .post('/chat/messages')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({
+          channelKey: 'org',
+          mediaUrl: upload.body.mediaUrl,
+          mediaType: 'IMAGE',
+        })
+        .expect(201);
+
+      await request(server)
+        .post('/chat/messages/delete')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({ ids: [sent.body.id] })
+        .expect(201);
+
+      const feed = await request(server)
+        .get('/media')
+        .set('Authorization', `Bearer ${player.accessToken}`)
+        .expect(200);
+      expect(feed.body).toHaveLength(0);
+
+      const gallery = await request(server)
+        .get('/chat/media?channelKey=org')
+        .set('Authorization', `Bearer ${player.accessToken}`)
+        .expect(200);
+      expect(gallery.body).toHaveLength(0);
+
+      await request(server).get(upload.body.mediaUrl).expect(404);
+    });
+
+    it('keeps the Media feed post while a forwarded copy of the same photo is still live', async () => {
+      const { coach, player } = await setUpOrgWithPlayer();
+      const dmKey = `dm:${[coach.user.id, player.user.id].sort().join(':')}`;
+
+      const upload = await request(server)
+        .post('/chat/media')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .attach('file', TINY_JPEG, {
+          filename: 'shot.jpg',
+          contentType: 'image/jpeg',
+        })
+        .expect(201);
+
+      const original = await request(server)
+        .post('/chat/messages')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({
+          channelKey: 'org',
+          mediaUrl: upload.body.mediaUrl,
+          mediaType: 'IMAGE',
+        })
+        .expect(201);
+
+      const forwarded = await request(server)
+        .post('/chat/messages')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({
+          channelKey: dmKey,
+          mediaUrl: upload.body.mediaUrl,
+          mediaType: 'IMAGE',
+        })
+        .expect(201);
+
+      await request(server)
+        .post('/chat/messages/delete')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({ ids: [original.body.id] })
+        .expect(201);
+
+      const feedAfterOriginalDelete = await request(server)
+        .get('/media')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .expect(200);
+      expect(feedAfterOriginalDelete.body).toHaveLength(1);
+
+      await request(server)
+        .post('/chat/messages/delete')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .send({ ids: [forwarded.body.id] })
+        .expect(201);
+
+      const feedAfterBothDeleted = await request(server)
+        .get('/media')
+        .set('Authorization', `Bearer ${coach.accessToken}`)
+        .expect(200);
+      expect(feedAfterBothDeleted.body).toHaveLength(0);
+    });
+
     it('serves a downloaded chat file with a safe Content-Type and nosniff, even though multer only checked the declared MIME type', async () => {
       const { coach } = await setUpOrgWithPlayer();
 

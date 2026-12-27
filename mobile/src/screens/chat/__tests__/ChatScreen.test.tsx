@@ -623,7 +623,7 @@ describe('ChatScreen', () => {
       await connectAndSettle();
       expect(screen.queryByLabelText('Close viewer')).toBeNull();
 
-      fireEvent.press(screen.getByLabelText('View image'));
+      fireEvent.press(screen.getAllByLabelText('View image')[0]);
 
       expect(await screen.findByLabelText('Close viewer')).toBeTruthy();
     });
@@ -642,7 +642,7 @@ describe('ChatScreen', () => {
       ] as any);
       await connectAndSettle();
 
-      fireEvent.press(screen.getByText('▶'));
+      fireEvent.press(screen.getByLabelText('Play video'));
 
       expect(await screen.findByLabelText('Close viewer')).toBeTruthy();
       fireEvent.press(screen.getByLabelText('Close viewer'));

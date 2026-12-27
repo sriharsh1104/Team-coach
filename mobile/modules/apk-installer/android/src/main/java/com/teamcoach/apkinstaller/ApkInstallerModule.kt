@@ -9,7 +9,6 @@ import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
-import java.io.RandomAccessFile
 
 class ApkInstallerModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -32,13 +31,60 @@ class ApkInstallerModule : Module() {
       true
     }
 
+    Function("startApkDownload") { url: String, destUri: String, version: String ->
+      val context = appContext.reactContext ?: return@Function false
+      val dest = ApkFiles.fileFromUri(destUri)
+      val current = ApkDownloadStore.read(context)
+      if (current.status == ApkDownloadStore.RUNNING && current.url == url && current.dest == dest.absolutePath) {
+        return@Function true
+      }
+      if (current.status != ApkDownloadStore.RUNNING) {
+        dest.parentFile?.mkdirs()
+        if (dest.exists() && current.url != url) dest.delete()
+        File(dest.parentFile, ApkFiles.PART_NAME).let { part ->
+          if (part.exists() && current.url != url) part.delete()
+        }
+      }
+      ApkDownloadStore.markRunning(context, url, version, dest)
+      val intent = Intent(context, ApkDownloadService::class.java).apply {
+        action = ApkDownloadService.ACTION_START
+        putExtra(ApkDownloadService.EXTRA_URL, url)
+        putExtra(ApkDownloadService.EXTRA_DEST, dest.absolutePath)
+        putExtra(ApkDownloadService.EXTRA_VERSION, version)
+      }
+      try {
+        if (Build.VERSION.SDK_INT >= 26) {
+          context.startForegroundService(intent)
+        } else {
+          context.startService(intent)
+        }
+        true
+      } catch (_: Exception) {
+        ApkDownloadStore.markFailed(context, "could not start background download")
+        false
+      }
+    }
+
+    Function("getApkDownloadState") {
+      val context = appContext.reactContext ?: return@Function idleState()
+      val state = ApkDownloadStore.read(context)
+      mapOf(
+        "status" to state.status,
+        "progress" to state.progress,
+        "url" to state.url,
+        "version" to state.version,
+        "uri" to state.uri,
+        "error" to state.error,
+      )
+    }
+
     AsyncFunction("installApk") { fileUri: String ->
       val context = appContext.reactContext
         ?: throw IllegalStateException("App is not ready to install the update")
       val path = Uri.parse(fileUri).path
         ?: throw IllegalArgumentException("Invalid APK path")
       val apk = File(path)
-      if (!isCompleteApk(apk)) {
+      if (!ApkFiles.isCompleteApk(apk)) {
         throw IllegalStateException("Downloaded update is incomplete")
       }
 
@@ -86,29 +132,12 @@ class ApkInstallerModule : Module() {
     }
   }
 
-  /** A complete APK is a zip archive: it starts with PK and ends with the central directory. */
-  private fun isCompleteApk(file: File): Boolean {
-    if (!file.isFile || file.length() < 1024) return false
-    RandomAccessFile(file, "r").use { raf ->
-      val header = ByteArray(2)
-      raf.readFully(header)
-      if (header[0] != 'P'.code.toByte() || header[1] != 'K'.code.toByte()) return false
-
-      val length = raf.length()
-      val tailSize = minOf(length, 65557L).toInt()
-      val tail = ByteArray(tailSize)
-      raf.seek(length - tailSize)
-      raf.readFully(tail)
-      for (i in tail.size - 22 downTo 0) {
-        if (tail[i] == 0x50.toByte() &&
-          tail[i + 1] == 0x4b.toByte() &&
-          tail[i + 2] == 0x05.toByte() &&
-          tail[i + 3] == 0x06.toByte()
-        ) {
-          return true
-        }
-      }
-    }
-    return false
-  }
+  private fun idleState(): Map<String, Any?> = mapOf(
+    "status" to ApkDownloadStore.IDLE,
+    "progress" to 0.0,
+    "url" to null,
+    "version" to null,
+    "uri" to null,
+    "error" to null,
+  )
 }

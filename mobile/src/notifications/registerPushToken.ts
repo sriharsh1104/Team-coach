@@ -48,13 +48,18 @@ async function doRegister() {
           notification.request.content.data as
             | Record<string, unknown>
             | undefined,
-        ) as { channelKey?: string; type?: string } | undefined;
+        ) as
+          | { channelKey?: string; type?: string; voiceRoom?: string }
+          | undefined;
         const isChatPush =
           data?.type === 'chat_unread' || data?.type === 'chat_mention';
+        const isDirectCallPush =
+          data?.type === 'voice_invite' && data?.voiceRoom === 'direct';
         // App is open: unread counts and the thread itself update over the
-        // socket. A system banner on top of that is noise.
+        // socket. A system banner on top of that is noise. Incoming 1-on-1
+        // calls use the full-screen ringing UI instead of a banner.
         const appOpen = AppState.currentState === 'active';
-        const suppress = isChatPush && appOpen;
+        const suppress = (isChatPush || isDirectCallPush) && appOpen;
 
         return {
           shouldShowAlert: !suppress,

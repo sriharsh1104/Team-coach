@@ -79,7 +79,7 @@ describe('ChatMediaModal', () => {
       <ChatMediaModal visible channelKey="org" title="Team Chat" onClose={jest.fn()} />,
     );
 
-    await screen.findByText('▶'); // video thumbnail marker
+    await screen.findByLabelText('Play video');
   });
 
   it('lists FILE messages on the Docs tab', async () => {

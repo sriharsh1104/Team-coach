@@ -24,18 +24,19 @@ import { useSharedStyles } from '../shared';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { VoiceScreenRoot } from './VoiceChannelScreen';
 import { useVoiceContext } from '../../voice/VoiceContext';
+import {
+  beginOutgoingDirectCall,
+  endDirectCallSession,
+  getDirectCallSession,
+  presentIncomingDirectCall,
+  subscribeDirectCallSession,
+} from '../../voice/directCallSession';
 
 /**
  * Private 1-on-1 voice between two people in the same guild.
  *
- * The permission is granted per person by a platform admin, and a call needs
- * it on BOTH sides AND both of them in the same guild — so this list only
- * ever contains other holders from this person's own guild. Someone without
- * the permission never reaches this screen (the drawer entry is hidden) and
- * would get an empty list even if they did.
- *
- * Optional route params `{ peerId, peerName, peerAvatarUrl }` jump straight
- * into a call — used from the DM chat header headset.
+ * Opening a peer starts a WhatsApp-style call: outgoing calls join
+ * immediately, incoming calls wait for Accept on the ringing screen.
  */
 export function DirectVoiceScreen() {
   const shared = useSharedStyles();
@@ -44,18 +45,13 @@ export function DirectVoiceScreen() {
   const route = useRoute<RouteProp<MainStackParamList, 'DirectVoice'>>();
   const navigation = useNavigation();
   const { controller } = useVoiceContext();
-  const videoLive = !!(
-    controller?.localCamera ||
-    controller?.remoteCamera ||
-    (controller?.cameraShares?.length ?? 0) > 0
-  );
   const routePeerId = route.params?.peerId;
   const routePeerName = route.params?.peerName;
   const routePeerAvatar = route.params?.peerAvatarUrl;
+  const routeVideo = !!route.params?.video;
 
   const [peers, setPeers] = useState<DirectVoicePeer[] | null>(null);
   const [enabled, setEnabled] = useState<boolean>(!!user?.canDirectVoice);
-  /** Granted, but in no guild yet — a different empty state from "nobody else". */
   const [needsGuild, setNeedsGuild] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<DirectVoicePeer | null>(() =>
@@ -85,52 +81,82 @@ export function DirectVoiceScreen() {
     void load();
   }, [load]);
 
-  // Keep the in-call peer in sync if navigation passes a new person.
+  const liveWithPeer =
+    !!routePeerId &&
+    controller?.room === 'direct' &&
+    (controller.status === 'connected' || controller.status === 'connecting');
+
+  // Route peer: outgoing call from chat, or an incoming ring from a push.
   useEffect(() => {
     if (!routePeerId) return;
-    setActive({
+    const peer = {
       id: routePeerId,
       name: routePeerName?.trim() || 'Call',
       avatarUrl: routePeerAvatar ?? null,
+      video: routeVideo,
+    };
+    setActive({
+      id: peer.id,
+      name: peer.name,
+      avatarUrl: peer.avatarUrl,
     });
-  }, [routePeerId, routePeerName, routePeerAvatar]);
-
-  // Video call takes the whole screen, WhatsApp-style — no stack title and
-  // no "leave before switching" strip above the camera.
-  useEffect(() => {
-    if (!active) {
-      navigation.setOptions({ headerShown: true });
+    if (liveWithPeer) return;
+    const session = getDirectCallSession();
+    if (
+      session.peer?.id === routePeerId &&
+      (session.role === 'outgoing' ||
+        session.role === 'accepted' ||
+        session.role === 'active' ||
+        session.role === 'incoming')
+    ) {
       return;
     }
-    navigation.setOptions({ headerShown: !videoLive });
-    return () => navigation.setOptions({ headerShown: true });
-  }, [active, videoLive, navigation]);
+    // Deep link / notification tap with no local outgoing mark = incoming.
+    presentIncomingDirectCall(peer);
+  }, [
+    routePeerId,
+    routePeerName,
+    routePeerAvatar,
+    routeVideo,
+    liveWithPeer,
+  ]);
 
-  // In a call: hand the whole screen to the shared voice UI, keyed by peer so
-  // switching person tears the old session down instead of reusing it.
+  useEffect(() => {
+    navigation.setOptions({ headerShown: !active });
+    return () => navigation.setOptions({ headerShown: true });
+  }, [active, navigation]);
+
+  const hangup = () => {
+    endDirectCallSession();
+    if (routePeerId && navigation.canGoBack()) {
+      navigation.goBack();
+      return;
+    }
+    setActive(null);
+  };
+
+  // Decline on the incoming screen drops the ringing session — leave this
+  // call route instead of sitting on an empty Calling… screen.
+  useEffect(() => {
+    return subscribeDirectCallSession(() => {
+      const session = getDirectCallSession();
+      if (!active) return;
+      if (session.role !== 'idle') return;
+      if (liveWithPeer) return;
+      hangup();
+    });
+    // hangup closes over the current route; re-bind when the peer changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, liveWithPeer, routePeerId]);
+
   if (active) {
     return (
       <View style={styles.root}>
-        {videoLive ? null : (
-          <View style={[styles.callBar, { borderBottomColor: colors.border }]}>
-            <SoftPressable
-              onPress={() => setActive(null)}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back to contacts"
-              pressScale={0.95}
-            >
-              <AppIcon name="chevron-back" size={22} color={colors.text} />
-            </SoftPressable>
-            <Text style={[styles.callBarText, { color: colors.textMuted }]}>
-              Leave the call before switching person
-            </Text>
-          </View>
-        )}
         <VoiceScreenRoot
           key={active.id}
           room="direct"
           peer={{ id: active.id, name: active.name }}
+          onDirectHangup={hangup}
         />
       </View>
     );
@@ -198,15 +224,7 @@ export function DirectVoiceScreen() {
           )
         }
         renderItem={({ item }) => (
-          <Pressable
-            style={[styles.row, { borderColor: colors.border }]}
-            onPress={() => {
-              haptic('light');
-              setActive(item);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Call ${item.name}`}
-          >
+          <View style={[styles.row, { borderColor: colors.border }]}>
             <ChannelAvatar
               uri={item.avatarUrl}
               size={40}
@@ -219,10 +237,31 @@ export function DirectVoiceScreen() {
             >
               {item.name}
             </Text>
-            <View style={styles.callBtn}>
-              <AppIcon name="mic" size={18} color="#0a0a0c" />
-            </View>
-          </Pressable>
+            <Pressable
+              style={styles.callBtn}
+              onPress={() => {
+                haptic('light');
+                beginOutgoingDirectCall({ ...item, video: false });
+                setActive(item);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${item.name}`}
+            >
+              <AppIcon name="phone" size={18} color="#0a0a0c" />
+            </Pressable>
+            <Pressable
+              style={[styles.callBtn, styles.videoBtn]}
+              onPress={() => {
+                haptic('light');
+                beginOutgoingDirectCall({ ...item, video: true });
+                setActive(item);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Video Call ${item.name}`}
+            >
+              <AppIcon name="videocam-outline" size={18} color="#0a0a0c" />
+            </Pressable>
+          </View>
         )}
       />
     </Screen>
@@ -231,15 +270,6 @@ export function DirectVoiceScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  callBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-  },
-  callBarText: { fontSize: 12, flex: 1, minWidth: 0 },
   list: { paddingHorizontal: 16, paddingBottom: 32, flexGrow: 1 },
   header: { paddingTop: 8, paddingBottom: 12, gap: 8 },
   lead: { fontSize: 13, lineHeight: 18 },
@@ -260,6 +290,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#22c55e',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  videoBtn: {
+    backgroundColor: '#c9ccd1',
   },
   empty: { paddingTop: 40, paddingHorizontal: 8, alignItems: 'center' },
   emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },

@@ -20,6 +20,7 @@ import {
   downloadUpdate,
   getCachedUpdate,
   installDownloadedApk,
+  isNativeUpdateDownloadRunning,
   UpdateInfo,
 } from './appUpdate';
 
@@ -33,9 +34,10 @@ type PromptMode = 'offer' | 'downloading' | 'ready';
  * whenever the app comes back to the foreground.
  *
  * Download Later postpones the offer. Update Now fetches the APK; Continue
- * in Background lets the user keep using the app while that download runs.
- * After the file is ready, Install Now opens the installer and Install Later
- * leaves a banner until the user is ready.
+ * in Background lets the user keep using the app, switch to another app, or
+ * lock the phone while that download keeps running. After the file is ready,
+ * Install Now opens the installer and Install Later leaves a banner until
+ * the user is ready.
  */
 export function AppUpdatePrompt() {
   const styles = useThemedStyles(promptStyles);
@@ -52,6 +54,10 @@ export function AppUpdatePrompt() {
   backgroundedRef.current = backgrounded;
   const downloading = progress !== null && !downloadedUri;
   const installing = progress !== null && !!downloadedUri;
+  const downloadingRef = useRef(false);
+  downloadingRef.current = downloading;
+  const infoRef = useRef(info);
+  infoRef.current = info;
 
   const applyOffer = useCallback(async (next: UpdateInfo) => {
     setInfo(next);
@@ -63,19 +69,50 @@ export function AppUpdatePrompt() {
     }
   }, []);
 
+  const resumeDownload = useCallback(async (next: UpdateInfo) => {
+    if (!next.apkUrl || !next.latestVersion) return;
+    if (downloadingRef.current) return;
+    if (!isNativeUpdateDownloadRunning(next.apkUrl)) return;
+    setInstallLater(false);
+    setProgress((current) => current ?? 0);
+    const result = await downloadUpdate(next.apkUrl, next.latestVersion, setProgress);
+    if (!result.ok) {
+      setProgress(null);
+      emitToast('Could not download the update. Check your internet and try again.');
+      return;
+    }
+    setDownloadedUri(result.uri);
+    setProgress(null);
+  }, []);
+
   const check = useCallback(async () => {
     lastCheck.current = Date.now();
     const next = await checkForUpdate();
-    if (next) await applyOffer(next);
-  }, [applyOffer]);
+    if (next) {
+      await applyOffer(next);
+      await resumeDownload(next);
+    }
+  }, [applyOffer, resumeDownload]);
 
   useEffect(() => {
     void check();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && Date.now() - lastCheck.current > RECHECK_MS) void check();
+      if (state !== 'active') return;
+      if (Date.now() - lastCheck.current > RECHECK_MS) {
+        void check();
+        return;
+      }
+      // Coming back from another app or a locked screen: pick up a download
+      // that finished (or is still running) while JS was paused.
+      void (async () => {
+        const next = infoRef.current ?? (await checkForUpdate());
+        if (!next) return;
+        await applyOffer(next);
+        await resumeDownload(next);
+      })();
     });
     return () => sub.remove();
-  }, [check]);
+  }, [check, applyOffer, resumeDownload]);
 
   const startDownload = async (thenInstall: boolean) => {
     if (!info?.apkUrl || !info.latestVersion || downloading || installing) return;
@@ -223,7 +260,7 @@ export function AppUpdatePrompt() {
               <>
                 <Text style={styles.title}>Downloading Update</Text>
                 <Text style={styles.version}>
-                  Version {info.latestVersion} is downloading. You can keep using the app.
+                  Version {info.latestVersion} is downloading. You can switch apps or lock the phone.
                 </Text>
                 <View style={styles.progressWrap}>
                   <ActivityIndicator />

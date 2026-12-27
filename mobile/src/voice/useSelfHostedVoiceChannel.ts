@@ -18,6 +18,7 @@ import { mediaDevices, MediaStream } from '@livekit/react-native-webrtc';
 import { AudioSession } from '@livekit/react-native';
 import { androidVoiceAudioConfig } from './voiceAudioProfile';
 import { connectVoiceSocket, logVoiceJoin, VoiceRoomKind } from '../api/voice';
+import { isDirectCallVideo } from './directCallIntent';
 import { emitToast } from '../ui/toastBus';
 import {
   addVoiceNotificationActionListener,
@@ -1093,6 +1094,7 @@ export function useSelfHostedVoiceChannel(
         room,
         room === 'direct' ? peerId ?? undefined : undefined,
         room === 'game' ? gameRoomId ?? undefined : undefined,
+        room === 'direct' ? isDirectCallVideo() : undefined,
       );
       socketRef.current = socket;
       await new Promise<void>((resolve, reject) => {

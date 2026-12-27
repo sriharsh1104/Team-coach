@@ -12,6 +12,7 @@ import {
   hydrateQueryCache,
 } from '../api/queryCache';
 import { upsertLocalMessages } from './localDb';
+import { prefetchChatMediaFromMessages } from './chatMediaPrefetch';
 
 /**
  * Warm every inbox thread on boot so opening a chat paints from disk.
@@ -57,6 +58,7 @@ function persistChannelHistory(channelKey: string, rows: ChatMessage[]) {
   if (!rows.length) return;
   cacheSet(CacheKeys.chatHistory(channelKey, false), rows);
   void upsertLocalMessages('', channelKey, rows as unknown as Array<Record<string, unknown>>);
+  prefetchChatMediaFromMessages(rows);
 }
 
 /**

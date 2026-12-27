@@ -49,6 +49,7 @@ import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { AudioOutputPicker } from './AudioOutputPicker';
 import { MusicSharePicker } from './MusicSharePicker';
 import { VoiceMoreSheet } from './VoiceMoreSheet';
+import { DirectCallHost } from './DirectCallScreen';
 import { VoicePingSheet } from './VoicePingSheet';
 import { useSharedStyles } from '../shared';
 import { ThemeColors } from '../../theme';
@@ -487,10 +488,18 @@ function FullscreenVideoCall({
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   // 1-on-1: tap the small tile to swap who is fullscreen.
   const [swapped, setSwapped] = useState(false);
+  const remoteJoined = voice.participants.length > 0;
   const duration = useCallDuration(
     voice.connectedAt,
-    voice.status === 'connected' || voice.status === 'connecting',
+    (voice.status === 'connected' || voice.status === 'connecting') &&
+      (!isDirect || remoteJoined),
   );
+  const directStatus =
+    isDirect && voice.status === 'connected' && !remoteJoined
+      ? 'Ringing…'
+      : isDirect && (voice.status === 'connecting' || voice.status === 'idle')
+        ? 'Calling…'
+        : duration;
   const VideoView = useMemo(() => loadVideoView(), []);
   const RtcView = useMemo(() => loadRtcView(), []);
 
@@ -677,7 +686,7 @@ function FullscreenVideoCall({
           <Text style={styles.vcTitle} numberOfLines={1}>
             {displayName}
           </Text>
-          {duration ? <Text style={styles.vcStatus}>{duration}</Text> : null}
+          {directStatus ? <Text style={styles.vcStatus}>{directStatus}</Text> : null}
         </View>
         <View style={styles.vcTopBtn} />
       </View>
@@ -721,6 +730,8 @@ function FullscreenVideoCall({
       <VoiceMoreSheet
         visible={moreOpen}
         onClose={() => setMoreOpen(false)}
+        // Sit the card just above the ⋮ / mute / leave pill.
+        bottomOffset={Math.max(insets.bottom, 10) + 10 + 48 + 10 + 10}
         isScreenSharing={voice.isScreenSharing}
         musicShareLocal={!!voice.musicShare?.isLocal}
         musicShareBusy={!!voice.musicShare && !voice.musicShare.isLocal}
@@ -1091,6 +1102,7 @@ function VoiceChannelBody({
   selectedRoom,
   onSelectRoom,
   peer,
+  onDirectHangup,
 }: {
   voice: VoiceChannelController;
   rooms?: VoiceRoom[];
@@ -1098,6 +1110,7 @@ function VoiceChannelBody({
   onSelectRoom: (room: VoiceRoom) => void;
   /** 1-on-1 only: the occupancy lookup is per-pair, so it needs the peer. */
   peer?: { id: string; name: string };
+  onDirectHangup?: () => void;
 }) {
   const { user, org } = useAuth();
   const { colors } = useTheme();
@@ -1268,6 +1281,25 @@ function VoiceChannelBody({
   };
 
   const showMultipleRooms = rooms && rooms.length > 1;
+
+  // 1-on-1 is a phone call, not a Discord lobby: auto-join, ring, then the
+  // avatar / video stage. Team and guild rooms keep the roster UI.
+  if (isDirect && peer) {
+    return (
+      <DirectCallHost
+        voice={voice}
+        peer={peer}
+        onHangup={() => onDirectHangup?.()}
+        renderVideo={() => (
+          <FullscreenVideoCall
+            voice={voice}
+            isDirect
+            title={peer.name}
+          />
+        )}
+      />
+    );
+  }
 
   // WhatsApp-style fullscreen call takes over the instant a camera is live —
   // yours or theirs — and hands back to the normal roster list the moment
@@ -1803,6 +1835,8 @@ function VoiceChannelBody({
             <VoiceMoreSheet
               visible={moreOpen}
               onClose={() => setMoreOpen(false)}
+              // Roster bar: padding 12*2 + 46px buttons, plus a small gap.
+              bottomOffset={80}
               isScreenSharing={voice.isScreenSharing}
               musicShareLocal={!!voice.musicShare?.isLocal}
               musicShareBusy={!!voice.musicShare && !voice.musicShare.isLocal}
@@ -1848,11 +1882,13 @@ function HostedVoiceChannel({
   config,
   room,
   peer,
+  onDirectHangup,
 }: {
   config: Extract<VoiceConfig, { mode: 'hosted' }>;
   room: VoiceRoomKind;
   /** 1-on-1 only: who is on the other end. */
   peer?: { id: string; name: string };
+  onDirectHangup?: () => void;
 }) {
   const { activate, deactivate, controller, activationRoom, setScreenFocused } =
     useVoiceContext();
@@ -1994,6 +2030,7 @@ function HostedVoiceChannel({
       selectedRoom={selectedRoom}
       onSelectRoom={handleSelectRoom}
       peer={peer}
+      onDirectHangup={onDirectHangup}
     />
   );
 }
@@ -2002,10 +2039,12 @@ function SelfHostedVoiceChannel({
   authToken,
   room,
   peer,
+  onDirectHangup,
 }: {
   authToken: string;
   room: VoiceRoomKind;
   peer?: { id: string; name: string };
+  onDirectHangup?: () => void;
 }) {
   const { activate, deactivate, controller, activationRoom, setScreenFocused } =
     useVoiceContext();
@@ -2073,6 +2112,7 @@ function SelfHostedVoiceChannel({
       selectedRoom={null}
       onSelectRoom={() => {}}
       peer={peer}
+      onDirectHangup={onDirectHangup}
     />
   );
 }
@@ -2123,10 +2163,12 @@ function RoomSwitchGate({
 function VoiceChannelScreenInner({
   room,
   peer,
+  onDirectHangup,
 }: {
   room: VoiceRoomKind;
   /** 1-on-1 only: who is on the other end. */
   peer?: { id: string; name: string };
+  onDirectHangup?: () => void;
 }) {
   const shared = useSharedStyles();
   const { colors } = useTheme();
@@ -2198,21 +2240,33 @@ function VoiceChannelScreenInner({
   }
 
   return (
-    <SelfHostedVoiceChannel authToken={authToken} room={room} peer={peer} />
+    <SelfHostedVoiceChannel
+      authToken={authToken}
+      room={room}
+      peer={peer}
+      onDirectHangup={onDirectHangup}
+    />
   );
 }
 
 export function VoiceScreenRoot({
   room,
   peer,
+  onDirectHangup,
 }: {
   room: VoiceRoomKind;
   peer?: { id: string; name: string };
+  onDirectHangup?: () => void;
 }) {
   const [key, setKey] = useState(0);
   return (
     <VoiceErrorBoundary onRetry={() => setKey((k) => k + 1)}>
-      <VoiceChannelScreenInner key={key} room={room} peer={peer} />
+      <VoiceChannelScreenInner
+        key={key}
+        room={room}
+        peer={peer}
+        onDirectHangup={onDirectHangup}
+      />
     </VoiceErrorBoundary>
   );
 }
@@ -2410,6 +2464,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
     justifyContent: 'center',
   },
   vcCtrlBtnMuted: {
