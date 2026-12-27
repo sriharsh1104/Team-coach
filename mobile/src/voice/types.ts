@@ -69,6 +69,11 @@ export interface VoiceParticipant {
 export interface VoiceChannelController {
   status: VoiceChannelStatus;
   errorMessage?: string;
+  /**
+   * When this client joined the current session. Null until connected.
+   * Sticky across a reconnect so the on-screen timer does not restart.
+   */
+  connectedAt?: number | null;
   participants: VoiceParticipant[];
   isMuted: boolean;
   /** Whether the local user has raised their hand. */

@@ -288,6 +288,24 @@ export const chatStyles = (c: ThemeColors) => ({
   },
   voiceUploadingText: { fontSize: 12, color: c.textMuted },
   voiceUploadingTextMine: { color: c.textMuted },
+  // Shrinks with the bubble so the label can wrap on narrow widths.
+  viewOnceChip: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    alignSelf: 'stretch' as const,
+    gap: 8,
+    maxWidth: '100%' as const,
+    minWidth: 0,
+    paddingVertical: 6,
+    flexWrap: 'wrap' as const,
+  },
+  viewOnceChipText: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontSize: 13,
+    color: c.textMuted,
+  },
+  viewOnceChipTextMine: { color: c.textMuted },
   timeLabel: { fontSize: 10, color: c.textDim },
   addMatchBtn: {
     flexDirection: 'row' as const,

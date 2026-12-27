@@ -87,9 +87,20 @@ function MessageBubbleInner({
   const mediaUri = isDeleted
     ? null
     : chatApi.resolveChatMediaUrl(message.mediaUrl);
+  // Chip stands in for the photo until it can actually be shown. Keep the
+  // timestamp in normal flow so it stays clear of "View once photo".
+  const showViewOnceChip =
+    !!message.viewOnce &&
+    !isDeleted &&
+    (!mediaUri || !!message.viewOnceOpened);
+  const showImage =
+    message.mediaType === 'IMAGE' &&
+    !!mediaUri &&
+    !(message.viewOnce && message.viewOnceOpened && !isMine);
+  const showVideo = message.mediaType === 'VIDEO' && !!mediaUri;
   const mediaOnly =
     !isDeleted &&
-    (message.mediaType === 'IMAGE' || message.mediaType === 'VIDEO') &&
+    (showImage || showVideo) &&
     !message.text?.trim() &&
     !message.replyTo &&
     !message.forwarded;
@@ -245,7 +256,7 @@ function MessageBubbleInner({
                 </Text>
               </View>
             ) : null}
-            {message.viewOnce && !isDeleted && (!mediaUri || message.viewOnceOpened) ? (
+            {showViewOnceChip ? (
               <Pressable
                 onPress={() => {
                   if (pending || selectMode) {
@@ -260,7 +271,7 @@ function MessageBubbleInner({
                     ? 'Opened view once photo'
                     : 'Open view once photo'
                 }
-                style={styles.voiceUploading}
+                style={styles.viewOnceChip}
               >
                 <AppIcon
                   name="eye-off-outline"
@@ -269,8 +280,8 @@ function MessageBubbleInner({
                 />
                 <Text
                   style={[
-                    styles.voiceUploadingText,
-                    isMine && styles.voiceUploadingTextMine,
+                    styles.viewOnceChipText,
+                    isMine && styles.viewOnceChipTextMine,
                   ]}
                 >
                   {message.viewOnceOpened && !isMine
@@ -279,7 +290,7 @@ function MessageBubbleInner({
                 </Text>
               </Pressable>
             ) : null}
-            {message.mediaType === 'IMAGE' && mediaUri && !(message.viewOnce && message.viewOnceOpened && !isMine) ? (
+            {showImage ? (
               <Pressable
                 onPress={() => {
                   if (pending || selectMode) {
@@ -332,7 +343,7 @@ function MessageBubbleInner({
                 ) : null}
               </Pressable>
             ) : null}
-            {message.mediaType === 'VIDEO' && mediaUri ? (
+            {showVideo ? (
               <Pressable
                 style={mediaOnly ? styles.videoThumbFlush : styles.videoThumb}
                 onPress={() => {
@@ -491,6 +502,7 @@ function MessageBubbleInner({
               />
             ) : null}
             <View
+              testID="chat-message-meta"
               style={[styles.metaRow, mediaOnly && styles.metaRowOnMedia]}
             >
               {message.pinned ? (
@@ -527,11 +539,13 @@ function MessageBubbleInner({
                   Not sent · tap to retry
                 </Text>
               ) : message.sendPending || message.id.startsWith('pending:') ? (
-                <AppIcon
-                  name="alarm-outline"
-                  size={12}
-                  color={isMine ? colors.chromeInk : colors.textDim}
-                />
+                <View accessibilityLabel="Pending">
+                  <AppIcon
+                    name="time-outline"
+                    size={12}
+                    color={mediaOnly ? '#fff' : colors.textDim}
+                  />
+                </View>
               ) : null}
               {message.editedAt ? (
                 <Text

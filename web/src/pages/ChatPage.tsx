@@ -38,8 +38,6 @@ import {
   persistWebChatHistory,
 } from '../chat/historyCache';
 import {
-  encryptChatText,
-  ensureChatKeyPair,
   fetchPeerPublicKey,
   isEncryptedPayload,
   revealChatText,
@@ -263,18 +261,25 @@ const MessageBubble = memo(function MessageBubble({
     commandFor: copyTargetId,
   } as ButtonHTMLAttributes<HTMLButtonElement>;
   const hasCaption = !!m.text?.trim() && !m.poll;
+  const showViewOnceChip =
+    !!m.viewOnce && !m.deleted && (!mediaSrc || (m.viewOnceOpened && !mine));
+  const showImage =
+    m.mediaType === 'IMAGE' &&
+    !!mediaSrc &&
+    !(m.viewOnce && m.viewOnceOpened && !mine);
   const mediaOnly =
     !m.poll &&
     !hasCaption &&
-    (m.mediaType === 'IMAGE' ||
-      m.mediaType === 'VIDEO' ||
-      m.mediaType === 'AUDIO');
+    !showViewOnceChip &&
+    (showImage ||
+      (m.mediaType === 'VIDEO' && !!mediaSrc) ||
+      (m.mediaType === 'AUDIO' && !!mediaSrc));
   return (
     <div
       id={`msg-${m.id}`}
       className={`bubble${mine ? ' mine' : ''}${
         mediaOnly ? ' media-only' : ''
-      }${highlighted ? ' hit' : ''}`}
+      }${showViewOnceChip ? ' view-once' : ''}${highlighted ? ' hit' : ''}`}
     >
       {!mine ? (
         <div className="sender name-with-badge">
@@ -286,7 +291,7 @@ const MessageBubble = memo(function MessageBubble({
           <span>{m.senderName}</span>
         </div>
       ) : null}
-      {m.viewOnce && !m.deleted && (!mediaSrc || (m.viewOnceOpened && !mine)) ? (
+      {showViewOnceChip ? (
         <button
           type="button"
           className={`chat-view-once${m.viewOnceOpened && !mine ? ' opened' : ''}`}
@@ -298,7 +303,7 @@ const MessageBubble = memo(function MessageBubble({
           {m.viewOnceOpened && !mine ? 'Opened' : 'View once photo'}
         </button>
       ) : null}
-      {m.mediaType === 'IMAGE' && mediaSrc && !(m.viewOnce && m.viewOnceOpened && !mine) ? (
+      {showImage ? (
         <>
           <button
             type="button"
@@ -456,9 +461,6 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const [viewOncePick, setViewOncePick] = useState(false);
   const viewOncePickRef = useRef(false);
   viewOncePickRef.current = viewOncePick;
-  const [encryptOn, setEncryptOn] = useState(false);
-  const encryptOnRef = useRef(false);
-  encryptOnRef.current = encryptOn;
   const [peerChatKey, setPeerChatKey] = useState<string | null>(null);
   const peerChatKeyRef = useRef<string | null>(null);
   peerChatKeyRef.current = peerChatKey;
@@ -480,26 +482,18 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
   const openUnreadRef = useRef(0);
   const unreadLandedRef = useRef(false);
   useEffect(() => {
-    void ensureChatKeyPair().catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     setPlainById({});
     sentPlainRef.current = {};
     decryptAliveRef.current = true;
     if (!activeKey?.startsWith('dm:')) {
-      setEncryptOn(false);
       setPeerChatKey(null);
       return;
     }
-    setEncryptOn(true);
     void (async () => {
       try {
-        await ensureChatKeyPair();
         const state = await chatApi.getChatEncryption(activeKey);
         if (cancelled) return;
-        setEncryptOn(state.enabled);
         const peerId = activeKey
           .slice(3)
           .split(':')
@@ -551,25 +545,8 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     void run();
   }, [messages, peerChatKey, activeKey]);
 
-  async function sealOutgoingText(text: string | undefined) {
-    if (!encryptOnRef.current || !text?.trim() || !activeKey?.startsWith('dm:')) {
-      return { text, encrypted: false };
-    }
-    await ensureChatKeyPair();
-    const peerId = activeKey
-      ?.slice(3)
-      .split(':')
-      .find((id) => id && id !== user?.id);
-    const key =
-      peerChatKeyRef.current ??
-      (peerId ? await fetchPeerPublicKey(peerId) : null);
-    if (!key) {
-      throw new Error(
-        'The other person needs to open chat once before encryption can send',
-      );
-    }
-    peerChatKeyRef.current = key;
-    return { text: await encryptChatText(text, key), encrypted: true };
+  function outgoingText(text: string | undefined) {
+    return { text, encrypted: false };
   }
 
   const onVotePoll = useCallback((optionId: string) => {
@@ -1248,19 +1225,11 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
     stickToBottomRef.current = true;
     setAwayFromLatest(false);
     setNewWhileAway(0);
-    void sealOutgoingText(text)
-      .then((sealed) => {
-        socketRef.current?.emit('message:send', {
-          channelKey: activeKey,
-          text: sealed.text,
-          encrypted: sealed.encrypted,
-          clientId,
-        });
-      })
-      .catch((err: Error) => {
-        setUploadError(err.message || 'Could not encrypt message');
-        setMessages((prev) => prev.filter((m) => m.id !== clientId));
-      });
+    socketRef.current?.emit('message:send', {
+      channelKey: activeKey,
+      text,
+      clientId,
+    });
     setDraft('');
     setCaret(0);
     setShowEmoji(false);
@@ -1281,11 +1250,10 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
         onProgress: setUploadPct,
         viewOnce,
       });
-      const sealed = await sealOutgoingText(caption || undefined);
+      const sealed = outgoingText(caption || undefined);
       socketRef.current.emit('message:send', {
         channelKey: activeKey,
         text: sealed.text,
-        encrypted: sealed.encrypted,
         mediaUrl: uploaded.mediaUrl,
         mediaType: uploaded.mediaType,
         viewOnce,
@@ -1691,38 +1659,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                   </button>
                 </div>
                 {active.type === 'DM' ? (
-                  <button
-                    type="button"
-                    className="chat-encrypt-toggle"
-                    aria-pressed={encryptOn}
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          await ensureChatKeyPair();
-                          const next = await chatApi.setChatEncryption(
-                            active.channelKey,
-                            !encryptOn,
-                          );
-                          setEncryptOn(next.enabled);
-                        } catch (err) {
-                          const msg = (
-                            err as {
-                              response?: { data?: { message?: string } };
-                            }
-                          )?.response?.data?.message;
-                          setUploadError(
-                            typeof msg === 'string'
-                              ? msg
-                              : 'Could not change encryption',
-                          );
-                        }
-                      })();
-                    }}
-                  >
-                    {encryptOn
-                      ? 'Encryption on · messages are encrypted'
-                      : 'Encryption off · tap to encrypt this chat'}
-                  </button>
+                  <p className="chat-encrypt-toggle">End to end encryption</p>
                 ) : null}
 
                 {searchOpen ? (
@@ -1822,7 +1759,7 @@ export function ChatPage({ variant = 'roster' }: { variant?: 'roster' | 'guild' 
                                     m.text,
                                 }
                               : m.encrypted && isEncryptedPayload(m.text)
-                                ? { ...m, text: 'Encrypted message' }
+                                ? { ...m, text: '' }
                                 : m
                           }
                           mine={m.senderId === user?.id}

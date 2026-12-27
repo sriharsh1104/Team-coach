@@ -121,6 +121,7 @@ export function useSelfHostedVoiceChannel(
   gameRoomId?: string | null,
 ): VoiceChannelController {
   const [status, setStatus] = useState<VoiceChannelStatus>('idle');
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>();
   const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
   const [isMuted, setIsMuted] = useState(false);
@@ -166,7 +167,19 @@ export function useSelfHostedVoiceChannel(
   const consumersRef = useRef<Map<string, ConsumerEntry>>(new Map());
   // Screen-share video consumers keyed by producerId (not userId — multi-share).
   const videoConsumersRef = useRef<
-    Map<string, { consumer: mediasoupTypes.Consumer; streamURL: string; userId: string }>
+    Map<
+      string,
+      {
+        consumer: mediasoupTypes.Consumer;
+        // Hold the MediaStream itself. react-native-webrtc drops the native
+        // stream if the JS object is garbage-collected, and RTCView then
+        // paints a black frame even though streamURL is still set. Local
+        // camera survives because cameraStreamRef keeps that stream alive.
+        stream: MediaStream;
+        streamURL: string;
+        userId: string;
+      }
+    >
   >(new Map());
   // Music audio consumers keyed by producerId (keep mic consumer separate).
   const musicConsumersRef = useRef<
@@ -762,9 +775,15 @@ export function useSelfHostedVoiceChannel(
       await emitAsync(socket, 'resumeConsumer', { consumerId: consumer.id });
 
       if (isVideo) {
+        try {
+          (consumer.track as unknown as { enabled: boolean }).enabled = true;
+        } catch {
+          /* older webrtc builds expose enabled as read-only */
+        }
         const stream = new MediaStream([consumer.track as never]);
         videoConsumersRef.current.set(producerId, {
           consumer,
+          stream,
           streamURL: stream.toURL(),
           userId: ownerUserId,
         });
@@ -1432,6 +1451,16 @@ export function useSelfHostedVoiceChannel(
     setMicEnabled(false);
   }, [setMicEnabled]);
 
+  // Call timer starts as soon as this client is in the room, even alone.
+  // Reconnect keeps the original start; leave / fatal error clears it.
+  useEffect(() => {
+    if (status === 'connected') {
+      setConnectedAt((prev) => prev ?? Date.now());
+    } else if (status === 'idle' || status === 'error') {
+      setConnectedAt(null);
+    }
+  }, [status]);
+
   // FGS when connected + background. connectedAt is sticky across mute toggles.
   const voiceBgConnectedAtRef = useRef<number | null>(null);
   useEffect(() => {
@@ -1863,6 +1892,7 @@ export function useSelfHostedVoiceChannel(
     () => ({
       status,
       errorMessage,
+      connectedAt,
       participants,
       isMuted,
       isLocalHandRaised,
@@ -1914,6 +1944,7 @@ export function useSelfHostedVoiceChannel(
     [
       status,
       errorMessage,
+      connectedAt,
       participants,
       isMuted,
       isLocalHandRaised,

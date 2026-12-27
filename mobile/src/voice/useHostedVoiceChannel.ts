@@ -130,6 +130,7 @@ export function useHostedVoiceChannel(
   const isGuild = voiceRoom === 'guild';
   const isDirect = voiceRoom === 'direct';
   const [status, setStatus] = useState<VoiceChannelStatus>('idle');
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>();
   const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
   const [isMuted, setIsMuted] = useState(false);
@@ -1221,6 +1222,16 @@ export function useHostedVoiceChannel(
     };
   }, []);
 
+  // Call timer starts as soon as this client is in the room, even alone.
+  // Reconnect keeps the original start; leave / fatal error clears it.
+  useEffect(() => {
+    if (status === 'connected') {
+      setConnectedAt((prev) => prev ?? Date.now());
+    } else if (status === 'idle' || status === 'error') {
+      setConnectedAt(null);
+    }
+  }, [status]);
+
   // Keep-alive FGS after connected + background. Never start on Join.
   // connectedAt sticky so mute toggles don't reset the grace window.
   const voiceBgConnectedAtRef = useRef<number | null>(null);
@@ -1292,6 +1303,7 @@ export function useHostedVoiceChannel(
     () => ({
       status,
       errorMessage,
+      connectedAt,
       participants,
       isMuted,
       isLocalHandRaised,
@@ -1350,6 +1362,7 @@ export function useHostedVoiceChannel(
     [
       status,
       errorMessage,
+      connectedAt,
       participants,
       isMuted,
       isLocalHandRaised,

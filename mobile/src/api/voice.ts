@@ -155,11 +155,12 @@ export function connectVoiceSocket(
   room: VoiceRoomKind = 'team',
   peerId?: string,
   gameRoomId?: string,
+  video?: boolean,
 ): Socket {
   const platform = 'mobile' as const;
   const auth =
     room === 'direct'
-      ? { token, room, peerId, platform }
+      ? { token, room, peerId, platform, video: !!video }
       : room === 'game'
         ? { token, room, gameRoomId, platform }
         : room === 'guild' || room === 'organization'

@@ -8,6 +8,8 @@ const store = new Map<string, CacheEntry<unknown>>();
 const PERSIST_PREFIXES = [
   'chat:inbox',
   'chat:history:',
+  'chat:plain:',
+  'chat:e2ee:',
   'org:detail',
   'org:members',
   'media:list:',

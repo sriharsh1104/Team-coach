@@ -10,6 +10,7 @@ import {
   Alert,
   ScrollView,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { NavigationContext } from '@react-navigation/native';
 import { registerBackInterceptor } from '../../navigation/backInterceptors';
 import { AppIcon } from '../../ui/AppIcon';
@@ -31,6 +32,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { getToken } from '../../storage/tokenStorage';
 import { useTheme } from '../../theme/ThemeContext';
+import { opaqueDialogColor } from '../../ui/dialogSurface';
 import { SoftPressable } from '../../ui/SoftPressable';
 import { SkeletonList } from '../../ui/Skeleton';
 import { ListSearchField } from '../../ui/ListSearchField';
@@ -71,6 +73,7 @@ import { emitToast } from '../../ui/toastBus';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
 import { confirmAsync } from '../../ui/confirmAsync';
 import { setFloatingTabChatOpen } from '../../navigation/floatingTabVisibility';
+import { getCachedLastPreview, isEncryptedPayload } from '../../crypto/chatE2ee';
 
 interface Props {
   /** Called when loading the channel list fails — e.g. to surface a toast.
@@ -148,7 +151,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
   const navigation = useContext(NavigationContext);
   const { user } = useAuth();
   const canDirectVoice = !!user?.canDirectVoice;
-  const { colors: theme } = useTheme();
+  const { colors: theme, themeId } = useTheme();
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammate[]>([]);
   const [proUserIds, setProUserIds] = useState<Set<string>>(
@@ -868,6 +871,59 @@ export function ChatHubScreen({ onLoadError }: Props) {
     }
   };
 
+  const applyChannelMeta = (meta: { channelKey: string; avatarUrl?: string | null }) => {
+    setActive((prev) =>
+      prev && prev.channelKey === meta.channelKey
+        ? { ...prev, avatarUrl: meta.avatarUrl ?? prev.avatarUrl }
+        : prev,
+    );
+    setChannels((prev) =>
+      prev.map((c) =>
+        c.channelKey === meta.channelKey
+          ? { ...c, peerAvatarUrl: meta.avatarUrl ?? c.peerAvatarUrl }
+          : c,
+      ),
+    );
+  };
+
+  const changeGroupPhoto = async () => {
+    if (!active || active.type !== 'ORG') return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow gallery access to set a group photo.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.9,
+      allowsEditing: false,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    try {
+      emitToast('Uploading group photo…', 10000);
+      const next = await chatApi.uploadChannelAvatar(active.channelKey, {
+        uri: asset.uri,
+        fileName: asset.fileName ?? `group-${Date.now()}.jpg`,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+      });
+      applyChannelMeta(next);
+      if (!next.avatarUrl) {
+        Alert.alert(
+          'Photo not saved',
+          'The server did not return a link for the new group photo. Please try again.',
+        );
+        return;
+      }
+      emitToast('Group photo updated', 2500);
+    } catch (err) {
+      Alert.alert(
+        'Upload failed',
+        apiErrorMessage(err, 'Could not upload group photo'),
+      );
+    }
+  };
+
   const backToInbox = () => {
     setOverlayStack([]);
     setSearchOpen(false);
@@ -1161,6 +1217,14 @@ export function ChatHubScreen({ onLoadError }: Props) {
               size={34}
               fallback={active.type === 'ORG' ? '◈' : active.title.slice(0, 1)}
               online={active.type === 'DM' && peerOnline}
+              onEditPress={
+                active.type === 'ORG'
+                  ? () => {
+                      void changeGroupPhoto();
+                    }
+                  : undefined
+              }
+              editAccessibilityLabel="Change group photo"
             />
           }
           trailing={
@@ -1190,17 +1254,36 @@ export function ChatHubScreen({ onLoadError }: Props) {
               {active.type === 'DM' &&
               active.peerUserId &&
               directVoicePeerIds.has(active.peerUserId) ? (
-                <VoiceJoinHeaderButton
-                  room="direct"
-                  peerId={active.peerUserId}
-                  onPress={() =>
-                    (navigation as any)?.navigate('DirectVoice', {
-                      peerId: active.peerUserId,
-                      peerName: active.title,
-                      peerAvatarUrl: active.avatarUrl,
-                    })
-                  }
-                />
+                <>
+                  <VoiceJoinHeaderButton
+                    room="direct"
+                    peerId={active.peerUserId}
+                    onPress={() =>
+                      (navigation as any)?.navigate('DirectVoice', {
+                        peerId: active.peerUserId,
+                        peerName: active.title,
+                        peerAvatarUrl: active.avatarUrl,
+                      })
+                    }
+                  />
+                  <SoftPressable
+                    onPress={() =>
+                      (navigation as any)?.navigate('DirectVoice', {
+                        peerId: active.peerUserId,
+                        peerName: active.title,
+                        peerAvatarUrl: active.avatarUrl,
+                        video: true,
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="1-on-1 video call"
+                    hitSlop={8}
+                    pressScale={0.92}
+                    style={styles.iconBtn}
+                  >
+                    <AppIcon name="videocam-outline" size={22} color={theme.icon} />
+                  </SoftPressable>
+                </>
               ) : null}
               <SoftPressable
                 style={styles.iconBtn}
@@ -1287,16 +1370,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
           onToggleMute={() => void toggleMute()}
           onOpenMedia={() => pushOverlay({ kind: 'media' })}
           onMetaChanged={(meta) => {
-            setActive((prev) =>
-              prev ? { ...prev, avatarUrl: meta.avatarUrl } : prev,
-            );
-            setChannels((prev) =>
-              prev.map((c) =>
-                c.channelKey === meta.channelKey
-                  ? { ...c, peerAvatarUrl: meta.avatarUrl }
-                  : c,
-              ),
-            );
+            applyChannelMeta(meta);
           }}
         />
       </View>
@@ -1588,18 +1662,35 @@ export function ChatHubScreen({ onLoadError }: Props) {
                       {channel.title}
                     </Text>
                   </View>
-                  {channel.lastPreview ? (
-                    <Text
-                      style={[styles.preview, { color: theme.textMuted }]}
-                      numberOfLines={1}
-                    >
-                      {channel.lastPreview}
-                    </Text>
-                  ) : (
-                    <Text style={[styles.preview, { color: theme.textMuted }]}>
-                      No messages yet
-                    </Text>
-                  )}
+                  {(() => {
+                    const raw = channel.lastPreview;
+                    const display =
+                      raw && (raw === 'Encrypted message' || isEncryptedPayload(raw))
+                        ? getCachedLastPreview(channel.channelKey)
+                        : raw;
+                    if (display) {
+                      return (
+                        <Text
+                          style={[styles.preview, { color: theme.textMuted }]}
+                          numberOfLines={1}
+                        >
+                          {display}
+                        </Text>
+                      );
+                    }
+                    if (raw && (raw === 'Encrypted message' || isEncryptedPayload(raw))) {
+                      return (
+                        <Text style={[styles.preview, { color: theme.textMuted }]}>
+                          New message
+                        </Text>
+                      );
+                    }
+                    return (
+                      <Text style={[styles.preview, { color: theme.textMuted }]}>
+                        No messages yet
+                      </Text>
+                    );
+                  })()}
                 </View>
                 {favoriteKeys.has(channel.channelKey) ? (
                   <AppIcon name="heart-outline" size={16} color={theme.link} />
@@ -1641,7 +1732,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
               styles.newChatSheet,
               // Opaque page bg — theme.surface is translucent and let the
               // inbox list bleed through the sheet (unreadable overlap).
-              { backgroundColor: theme.glassFillStrong, borderColor: theme.glassBorder },
+              { backgroundColor: opaqueDialogColor(themeId), borderColor: theme.glassBorder },
             ]}
           >
             <Text style={[styles.newChatTitle, { color: theme.text }]}>
@@ -1819,7 +1910,7 @@ const styles = StyleSheet.create({
   },
   newChatBackdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.78)',
   },
   newChatSheet: {
     maxHeight: '72%',

@@ -66,6 +66,8 @@ export type MainStackParamList = {
         peerId: string;
         peerName?: string;
         peerAvatarUrl?: string | null;
+        /** Start with the camera on, like a WhatsApp video call. */
+        video?: boolean;
       }
     | undefined;
   TwoFactorSetup: undefined;

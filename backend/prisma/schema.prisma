@@ -829,7 +829,7 @@ model ChatMessage {
   // WhatsApp-style view-once photo. Media URL is withheld until the
   // recipient opens it; after that the file cannot be fetched again.
   viewOnce   Boolean       @default(false)
-  // True when `text` is NaCl ciphertext (`e2e.v1.…`). Server never decrypts.
+  // True when `text` is sealed (`srv.v1.…` on the server, or legacy `e2e.v1.…`).
   encrypted  Boolean       @default(false)
 
   org       Org            @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -860,7 +860,7 @@ model ChatViewOnceOpen {
   @@index([userId])
 }
 
-// Optional DM encryption toggle. Keys live on User.chatPublicKey + devices.
+// Optional DM encryption toggle. New DMs are sealed on the server.
 model ChatDmEncryption {
   orgId      String
   channelKey String

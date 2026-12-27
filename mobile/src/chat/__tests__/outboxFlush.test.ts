@@ -8,6 +8,10 @@ jest.mock('../../crypto/chatE2ee', () => ({
   encryptChatText: jest.fn(),
   ensureChatKeyPair: jest.fn(),
   fetchPeerPublicKey: jest.fn(),
+  getCachedChatEncryptionState: jest.fn(() => null),
+  setCachedChatEncryptionState: jest.fn(),
+  setCachedLastPreview: jest.fn(),
+  setCachedPlainText: jest.fn(),
 }));
 
 const mockRows: Array<Record<string, unknown>> = [];

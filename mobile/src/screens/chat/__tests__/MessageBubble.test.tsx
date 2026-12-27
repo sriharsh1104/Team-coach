@@ -142,4 +142,25 @@ describe('MessageBubble', () => {
     );
     expect(screen.getByText('edited')).toBeTruthy();
   });
+
+  it('keeps a view-once photo label clear of the timestamp', () => {
+    render(
+      <MessageBubble
+        {...baseProps}
+        isMine
+        message={message({
+          text: null,
+          mediaUrl: null,
+          mediaType: 'IMAGE',
+          viewOnce: true,
+        })}
+      />,
+    );
+
+    expect(screen.getByText('View once photo')).toBeTruthy();
+    expect(screen.getByLabelText(/^Sent at /)).toBeTruthy();
+    expect(screen.getByTestId('chat-message-meta')).not.toHaveStyle({
+      position: 'absolute',
+    });
+  });
 });

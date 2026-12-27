@@ -22,6 +22,7 @@ import {
   loadVideoView,
 } from '../screens/voice/VoiceChannelScreen';
 import { localPreviewMirror } from './cameraSwitch';
+import { useCallDuration } from './callDuration';
 
 const BAR_HEIGHT = 56;
 const BAR_WIDTH = 280;
@@ -62,6 +63,11 @@ export function VoiceFloatingWidget() {
   const onGame = isGameRoute(focusedRoute);
 
   const isConnected = controller?.status === 'connected';
+  const duration = useCallDuration(
+    controller?.connectedAt,
+    controller?.status === 'connected' ||
+      (controller?.status === 'connecting' && !!controller?.connectedAt),
+  );
   const room = activationRoom ?? controller?.room ?? 'team';
   const isGuild = room === 'guild';
   const isDirect = room === 'direct';
@@ -69,8 +75,11 @@ export function VoiceFloatingWidget() {
   const isOrganization = room === 'organization';
   // Peer's camera takes priority; fall back to our own while waiting.
   // Mediasoup team/guild uses the same local/remoteCamera fields.
+  const remoteCam = controller?.remoteCamera ?? null;
+  const localCam = controller?.localCamera ?? null;
+  const remoteReady = !!(remoteCam?.streamURL || remoteCam?.videoTrack);
   const camTrack = isConnected
-    ? (controller?.remoteCamera ?? controller?.localCamera ?? null)
+    ? (remoteReady ? remoteCam : localCam ?? remoteCam)
     : null;
   const showVideo = !!camTrack;
   const VideoView = useMemo(() => loadVideoView(), []);
@@ -213,6 +222,67 @@ export function VoiceFloatingWidget() {
     controller.toggleMute();
   };
 
+  // Minimised video call is a small floating camera tile, like WhatsApp.
+  // Do not wrap RTCView in a transform — Android SurfaceView goes black.
+  if (showVideo) {
+    const tileW = 112;
+    const tileH = 160;
+    return (
+      <View style={styles.layer} pointerEvents="box-none">
+        <View
+          style={[
+            styles.videoBubble,
+            {
+              left: Math.min(pos.x, Math.max(EDGE_PAD, window.width - EDGE_PAD - tileW)),
+              top: pos.y,
+              width: tileW,
+              height: tileH,
+              opacity: shouldShow ? 1 : 0,
+            },
+          ]}
+          pointerEvents={shouldShow ? 'auto' : 'none'}
+          {...panResponder.panHandlers}
+        >
+          <Pressable
+            style={styles.videoBubblePress}
+            onPress={handleOpen}
+            accessibilityLabel="Open video call"
+          >
+            {RtcView && camTrack?.streamURL ? (
+              <RtcView
+                key={camTrack.streamURL}
+                streamURL={camTrack.streamURL}
+                style={{ width: tileW, height: tileH }}
+                objectFit="cover"
+                mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
+                zOrder={1}
+              />
+            ) : VideoView && camTrack?.videoTrack ? (
+              <VideoView
+                videoTrack={camTrack.videoTrack}
+                style={{ width: tileW, height: tileH }}
+                objectFit="cover"
+                mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
+              />
+            ) : (
+              <View style={styles.videoBubblePlaceholder}>
+                <AppIcon name="videocam-outline" size={22} color="rgba(255,255,255,0.7)" />
+              </View>
+            )}
+          </Pressable>
+          {duration ? <Text style={styles.videoDuration}>{duration}</Text> : null}
+          <Pressable
+            style={styles.videoHangup}
+            onPress={handleLeave}
+            accessibilityLabel="End call"
+          >
+            <AppIcon name="phone-down" size={14} color="#fff" />
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.layer} pointerEvents="box-none">
       <Animated.View
@@ -229,50 +299,6 @@ export function VoiceFloatingWidget() {
         pointerEvents={shouldShow ? 'auto' : 'none'}
         {...panResponder.panHandlers}
       >
-        {showVideo && (
-          <View style={styles.pipVideoWrap}>
-            <Pressable
-              style={styles.pipVideoBox}
-              onPress={handleOpen}
-              accessibilityLabel="Open video call"
-            >
-              {RtcView && camTrack?.streamURL ? (
-                <RtcView
-                  streamURL={camTrack.streamURL}
-                  style={styles.pipVideo}
-                  objectFit="cover"
-                  mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
-                />
-              ) : VideoView && camTrack?.videoTrack ? (
-                <VideoView
-                  videoTrack={camTrack.videoTrack}
-                  style={styles.pipVideo}
-                  objectFit="cover"
-                  mirror={localPreviewMirror(camTrack.isLocal, controller.cameraFacing)}
-                />
-              ) : (
-                <View style={[styles.pipVideo, styles.pipVideoPlaceholder]}>
-                  <AppIcon name="videocam-outline" size={20} color="rgba(255,255,255,0.6)" />
-                </View>
-              )}
-            </Pressable>
-            {/* Your own camera can still be flipped from here even while
-                watching someone else's feed big — same control as the main
-                Voice screen, just smaller. */}
-            {controller.isCameraOn && controller.switchCamera ? (
-              <Pressable
-                style={styles.pipFlipBtn}
-                onPress={controller.switchCamera}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Flip camera (front/back)"
-              >
-                <AppIcon name="camera-reverse-outline" size={14} color="#fff" />
-              </Pressable>
-            ) : null}
-          </View>
-        )}
-
         <View style={styles.controlsRow}>
           <Pressable style={styles.pill} onPress={handleOpen} accessibilityLabel="Open voice">
             <View style={styles.liveDot} />
@@ -287,7 +313,11 @@ export function VoiceFloatingWidget() {
                       ? activationPeerName || '1-On-1 Voice'
                       : 'Team Voice'}
             </Text>
-            {!isDirect ? (
+            {duration ? (
+              <Text style={styles.sub} numberOfLines={1}>
+                {duration}
+              </Text>
+            ) : !isDirect ? (
               <Text style={styles.sub} numberOfLines={1}>
                 {memberCount} member{memberCount !== 1 ? 's' : ''}
               </Text>
@@ -419,5 +449,42 @@ const styles = StyleSheet.create({
   },
   leaveBtn: {
     backgroundColor: '#dc2626',
+  },
+  videoBubble: {
+    position: 'absolute',
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#111',
+    elevation: 24,
+  },
+  videoBubblePress: {
+    flex: 1,
+  },
+  videoBubblePlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#111',
+  },
+  videoDuration: {
+    position: 'absolute',
+    left: 6,
+    top: 6,
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowRadius: 3,
+  },
+  videoHangup: {
+    position: 'absolute',
+    right: 6,
+    bottom: 6,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#dc2626',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

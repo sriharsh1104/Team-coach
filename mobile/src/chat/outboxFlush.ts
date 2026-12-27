@@ -3,17 +3,9 @@
  * Text sends go straight to REST; media rows upload then send.
  * WhatsApp-style: queued locally first, retried automatically on reconnect.
  */
-import {
-  getChatEncryption,
-  sendChatMessage,
-  uploadChatMedia,
-} from '../api/chat';
+import { sendChatMessage, uploadChatMedia } from '../api/chat';
 import type { ChatMessage } from '../api/types';
-import {
-  encryptChatText,
-  ensureChatKeyPair,
-  fetchPeerPublicKey,
-} from '../crypto/chatE2ee';
+import { setCachedLastPreview, setCachedPlainText } from '../crypto/chatE2ee';
 import { isOnline, subscribeNetworkStatus } from '../net/networkStatus';
 import {
   bumpOutboxAttempt,
@@ -44,30 +36,9 @@ export function subscribeOutbox(listener: OutboxListener): () => void {
   return () => listeners.delete(listener);
 }
 
-async function sealOutboxText(
-  channelKey: string,
-  text: string | null,
-): Promise<{ text?: string; encrypted?: boolean }> {
+function outboxPlainText(text: string | null): string | undefined {
   const plain = text?.trim();
-  if (!plain || !channelKey.startsWith('dm:')) {
-    return { text: plain || undefined };
-  }
-  const state = await getChatEncryption(channelKey);
-  if (!state.enabled) return { text: plain };
-  const mine = await ensureChatKeyPair();
-  let key = state.peerPublicKey;
-  if (!key) {
-    for (const id of channelKey.slice(3).split(':')) {
-      if (!id) continue;
-      const candidate = await fetchPeerPublicKey(id);
-      if (candidate && candidate !== mine.publicKey) {
-        key = candidate;
-        break;
-      }
-    }
-  }
-  if (!key) throw new Error('Missing chat key');
-  return { text: await encryptChatText(plain, key), encrypted: true };
+  return plain || undefined;
 }
 
 function guessMime(
@@ -128,7 +99,8 @@ export async function flushOutbox(): Promise<number> {
     for (const row of rows) {
       if (row.attempts >= MAX_ATTEMPTS) continue;
       try {
-        const sealed = await sealOutboxText(row.channelKey, row.text);
+        const plain = outboxPlainText(row.text);
+        let serverId: string | undefined;
         if (row.mediaUri && row.mediaType) {
           const uploaded = await uploadChatMedia(
             {
@@ -138,27 +110,34 @@ export async function flushOutbox(): Promise<number> {
             },
             { viewOnce: !!row.viewOnce },
           );
-          await sendChatMessage({
+          const res = await sendChatMessage({
             channelKey: row.channelKey,
-            text: sealed.text,
-            encrypted: sealed.encrypted,
+            text: plain,
             mediaUrl: uploaded.mediaUrl,
             mediaType: uploaded.mediaType,
             viewOnce: !!row.viewOnce,
             replyToId: row.replyToId ?? undefined,
             clientId: row.clientId,
           });
+          serverId = res?.id;
         } else if (row.text?.trim()) {
-          await sendChatMessage({
+          const res = await sendChatMessage({
             channelKey: row.channelKey,
-            text: sealed.text,
-            encrypted: sealed.encrypted,
+            text: plain,
             replyToId: row.replyToId ?? undefined,
             clientId: row.clientId,
           });
+          serverId = res?.id;
         } else {
           await removeOutbox(row.clientId);
           continue;
+        }
+        if (row.text?.trim()) {
+          setCachedPlainText(row.channelKey, row.clientId, row.text);
+          if (serverId) {
+            setCachedPlainText(row.channelKey, serverId, row.text);
+          }
+          setCachedLastPreview(row.channelKey, row.text, row.createdAt);
         }
         await removeOutbox(row.clientId);
         sent += 1;

@@ -37,6 +37,7 @@ import {
   LayoutChangeEvent,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -114,6 +115,8 @@ type Sticker = { id: string; emoji: string; x: number; y: number };
 type SavedPreset = { name: string; effect: EffectId } & AdjustState;
 
 // ─── Constants ────────────────────────────────────────────────────────────────
+
+const MAX_EDIT_EDGE = 2048;
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'crop',    label: 'Crop' },
@@ -598,6 +601,34 @@ export function ImageEditModal({
     setFrameWeight('none');
     setResizePreset('original');
     setTab('crop');
+    if (!uri) return;
+    const srcW = width && width > 0 ? width : 0;
+    const srcH = height && height > 0 ? height : 0;
+    if (srcW <= MAX_EDIT_EDGE && srcH <= MAX_EDIT_EDGE) return;
+    let cancelled = false;
+    const scale = MAX_EDIT_EDGE / Math.max(srcW, srcH, 1);
+    void ImageManipulator.manipulateAsync(
+      uri,
+      [
+        {
+          resize: {
+            width: Math.max(1, Math.round(srcW * scale)),
+            height: Math.max(1, Math.round(srcH * scale)),
+          },
+        },
+      ],
+      { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG },
+    )
+      .then((next) => {
+        if (cancelled) return;
+        setWorkUri(next.uri);
+        setWorkW(next.width);
+        setWorkH(next.height);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [uri, width, height]);
 
   // ── reset crop rect when layout/aspect changes ───────────────────────────────
@@ -826,8 +857,15 @@ export function ImageEditModal({
 
   const waitForGL = (): Promise<ExpoWebGLRenderingContext> => {
     if (glRef.current) return Promise.resolve(glRef.current);
-    return new Promise((resolve) => {
-      glResolveRef.current = resolve;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        glResolveRef.current = null;
+        reject(new Error('Photo editor GL timed out'));
+      }, 8000);
+      glResolveRef.current = (gl) => {
+        clearTimeout(timer);
+        resolve(gl);
+      };
     });
   };
 
@@ -842,8 +880,14 @@ export function ImageEditModal({
     imgW: number,
     imgH: number,
   ): Promise<{ uri: string; width: number; height: number }> => {
-    const targetW = Math.max(1, Math.round(outW || imgW));
-    const targetH = Math.max(1, Math.round(outH || imgH));
+    let targetW = Math.max(1, Math.round(outW || imgW));
+    let targetH = Math.max(1, Math.round(outH || imgH));
+    const longest = Math.max(targetW, targetH);
+    if (longest > MAX_EDIT_EDGE) {
+      const scale = MAX_EDIT_EDGE / longest;
+      targetW = Math.max(1, Math.round(targetW * scale));
+      targetH = Math.max(1, Math.round(targetH * scale));
+    }
 
     // mount the GLView with output dimensions
     glRef.current = null;
@@ -861,7 +905,10 @@ export function ImageEditModal({
     };
     const vert = compile(gl.VERTEX_SHADER, VERT_SRC);
     const frag = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
-    const prog = gl.createProgram()!;
+    const prog = gl.createProgram();
+    if (!vert || !frag || !prog) {
+      throw new Error('Photo editor could not start GL');
+    }
     gl.attachShader(prog, vert);
     gl.attachShader(prog, frag);
     gl.linkProgram(prog);
@@ -1065,7 +1112,9 @@ export function ImageEditModal({
 
   // For filter preview in non-crop tabs, render a full-cover SVG with filter.
   // On crop tab, render raw expo-image for maximum gesture performance.
-  const showFilterPreview = tab !== 'crop' && display.width > 0 && workUri;
+  // Android SVG filters have crashed the process when switching editor tabs.
+  const showFilterPreview =
+    Platform.OS !== 'android' && tab !== 'crop' && display.width > 0 && !!workUri;
 
   return (
     <Modal

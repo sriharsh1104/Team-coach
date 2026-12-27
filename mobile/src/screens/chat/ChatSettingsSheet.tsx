@@ -159,8 +159,9 @@ export function ChatSettingsSheet({
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.9,
-      allowsEditing: true,
-      aspect: [1, 1],
+      // Native crop UI backgrounds the app on Android; circular display
+      // already crops the uploaded photo in the header.
+      allowsEditing: false,
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];

@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as usersApi from '../../api/users';
+import { useAuth } from '../../auth/AuthContext';
+import { emitToast } from '../../ui/toastBus';
 import { GameProfile, Profile } from '../../api/types';
 import { roleLabel } from '../../api/roles';
 import { gameLabel, gameRoleLabel } from '../../api/profileGames';
@@ -51,9 +55,39 @@ export function ChatMemberProfilePanel({
   onBack: () => void;
 }) {
   const styles = useThemedStyles(memberProfileStyles);
+  const { user, refreshUser } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isSelf = !!user?.id && user.id === userId;
+
+  const changeMyPhoto = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow gallery access to set your photo.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.9,
+      allowsEditing: false,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    try {
+      emitToast('Uploading photo…', 10000);
+      const updated = await usersApi.uploadMyAvatar({
+        uri: asset.uri,
+        fileName: asset.fileName ?? `avatar-${Date.now()}.jpg`,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+      });
+      setProfile(updated);
+      await refreshUser();
+      emitToast('Photo updated', 2500);
+    } catch (err) {
+      emitToast(apiErrorMessage(err, 'Could not upload photo'));
+    }
+  };
 
   useEffect(() => {
     setIsLoading(true);
@@ -124,7 +158,9 @@ export function ChatMemberProfilePanel({
               uri={profile.avatarUrl}
               size={72}
               fallback={(displayName[0] ?? '?').toUpperCase()}
-              previewable={!!profile.avatarUrl}
+              previewable={!!profile.avatarUrl || isSelf}
+              onEditPress={isSelf ? () => void changeMyPhoto() : undefined}
+              editAccessibilityLabel="Change profile photo"
             />
             <View style={staticStyles.headerText}>
               <View style={staticStyles.nameLine}>

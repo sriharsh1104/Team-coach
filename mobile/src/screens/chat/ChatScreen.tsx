@@ -85,6 +85,7 @@ import {
 import { useTheme } from '../../theme/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { isOnline, subscribeNetworkStatus } from '../../net/networkStatus';
+import { useOnlineStatus } from '../../net/useOnlineStatus';
 import { haptic } from '../../ui/haptics';
 import { emitToast } from '../../ui/toastBus';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
@@ -98,11 +99,16 @@ import { formatMessageTime } from './messageFormat';
 import { PendingUpload } from './pendingUpload';
 import { ImageCropModal, CroppedImage } from './ImageCropModal';
 import {
-  encryptChatText,
-  ensureChatKeyPair,
   fetchPeerPublicKey,
+  getCachedChatEncryptionState,
+  getCachedPlainMap,
   isEncryptedPayload,
+  preloadChatKeyPair,
   revealChatText,
+  setCachedChatEncryptionState,
+  setCachedLastPreview,
+  setCachedPlainEntries,
+  setCachedPlainText,
 } from '../../crypto/chatE2ee';
 
 // Re-exported from its own module so the message bubble can import it
@@ -128,18 +134,32 @@ function displayChatMessage(
   message: ChatMessage,
   plainById: Record<string, string>,
   sentPlain: Record<string, string>,
+  failedDecryptIds: Record<string, boolean>,
 ): ChatMessage {
   const plain = visibleChatPlain(message, plainById, sentPlain);
   let next = message;
   if (plain) next = { ...next, text: plain };
-  else if (message.encrypted && isEncryptedPayload(message.text)) {
-    next = { ...next, text: 'Encrypted message' };
+  else if (isEncryptedPayload(message.text)) {
+    // Never flash "Encrypted message" while loading/decrypting; only explain
+    // if decryption actually ran with the peer key and failed.
+    next = {
+      ...next,
+      text: failedDecryptIds[message.id] ? 'Unable to decrypt' : '',
+    };
   }
   if (next.replyTo) {
     const replyPlain =
       plainById[next.replyTo.id] || sentPlain[next.replyTo.id];
     if (replyPlain) {
       next = { ...next, replyTo: { ...next.replyTo, text: replyPlain } };
+    } else if (isEncryptedPayload(next.replyTo.text)) {
+      next = {
+        ...next,
+        replyTo: {
+          ...next.replyTo,
+          text: failedDecryptIds[next.replyTo.id] ? 'Unable to decrypt' : '',
+        },
+      };
     }
   }
   return next;
@@ -184,21 +204,28 @@ export function ChatScreen({
   const styles = useThemedStyles(chatStyles);
   const { formatDate } = useDateTimeFormat();
   const { startRecording, pendingShare, clearPendingShare } = useRecording();
+  const online = useOnlineStatus();
   const isGroup = isGroupChannelKey(channelKey);
   // DM channel keys are `dm:{userA}:{userB}` (sorted) — the other id is the peer.
   const dmPeerId = useMemo(() => {
     if (!channelKey.startsWith('dm:') || !user?.id) return null;
     return channelKey.slice(3).split(':').find((id) => id !== user.id) ?? null;
   }, [channelKey, user?.id]);
-  const [encryptOn, setEncryptOn] = useState(() => !!dmPeerId);
-  const encryptOnRef = useRef(false);
-  encryptOnRef.current = encryptOn;
-  const [peerChatKey, setPeerChatKey] = useState<string | null>(null);
+  const [peerChatKey, setPeerChatKey] = useState<string | null>(
+    () => getCachedChatEncryptionState(channelKey)?.peerPublicKey ?? null,
+  );
   const peerChatKeyRef = useRef<string | null>(null);
   peerChatKeyRef.current = peerChatKey;
-  const [plainById, setPlainById] = useState<Record<string, string>>({});
+  const [plainById, setPlainById] = useState<Record<string, string>>(() =>
+    getCachedPlainMap(channelKey),
+  );
   const plainByIdRef = useRef(plainById);
   plainByIdRef.current = plainById;
+  const [failedDecryptIds, setFailedDecryptIds] = useState<
+    Record<string, boolean>
+  >({});
+  const failedDecryptIdsRef = useRef(failedDecryptIds);
+  failedDecryptIdsRef.current = failedDecryptIds;
   const sentPlainRef = useRef<Record<string, string>>({});
   const decryptingRef = useRef(false);
   const decryptAgainRef = useRef(false);
@@ -426,15 +453,20 @@ export function ChatScreen({
       const restored: Record<string, string> = {};
       for (const m of incoming) {
         const kept =
-          (m.clientId && sentPlainRef.current[m.clientId]) ||
-          sentPlainRef.current[m.id];
+          (m.clientId &&
+            (sentPlainRef.current[m.clientId] ||
+              plainByIdRef.current[m.clientId])) ||
+          sentPlainRef.current[m.id] ||
+          plainByIdRef.current[m.id];
         if (kept && !isEncryptedPayload(kept)) {
           sentPlainRef.current[m.id] = kept;
           restored[m.id] = kept;
         }
       }
       if (Object.keys(restored).length) {
+        plainByIdRef.current = { ...plainByIdRef.current, ...restored };
         setPlainById((prev) => ({ ...prev, ...restored }));
+        setCachedPlainEntries(channelKey, restored);
       }
       setMessages((prev) => {
         const pending = prev.filter(
@@ -461,7 +493,7 @@ export function ChatScreen({
         );
       }
     },
-    [],
+    [channelKey],
   );
 
   const persistHistory = useCallback(
@@ -484,8 +516,12 @@ export function ChatScreen({
 
   useEffect(() => {
     decryptAliveRef.current = true;
-    setPlainById({});
+    const cachedPlains = getCachedPlainMap(channelKey);
+    plainByIdRef.current = cachedPlains;
+    setPlainById(cachedPlains);
     sentPlainRef.current = {};
+    failedDecryptIdsRef.current = {};
+    setFailedDecryptIds({});
     return () => {
       decryptAliveRef.current = false;
     };
@@ -493,22 +529,32 @@ export function ChatScreen({
 
   useEffect(() => {
     let cancelled = false;
-    void ensureChatKeyPair().catch(() => undefined);
+    void preloadChatKeyPair().catch(() => undefined);
     if (!dmPeerId) {
-      setEncryptOn(false);
       setPeerChatKey(null);
       return;
     }
-    setEncryptOn(true);
+    const cached = getCachedChatEncryptionState(channelKey);
+    if (cached?.peerPublicKey) setPeerChatKey(cached.peerPublicKey);
+    else setPeerChatKey(null);
     void (async () => {
       try {
         const state = await chatApi.getChatEncryption(channelKey);
         if (cancelled) return;
-        setEncryptOn(state.enabled);
         const key = state.peerPublicKey ?? (await fetchPeerPublicKey(dmPeerId));
-        if (!cancelled) setPeerChatKey(key);
+        if (!cancelled) {
+          setPeerChatKey(key);
+          setCachedChatEncryptionState(channelKey, {
+            enabled: state.enabled,
+            peerPublicKey: key,
+          });
+          // Retry any messages that failed with a stale key.
+          failedDecryptIdsRef.current = {};
+          setFailedDecryptIds({});
+        }
       } catch {
-        if (!cancelled) setPeerChatKey(null);
+        // Offline or transient error: keep the cached key/state so previously
+        // cached messages keep decrypting cleanly without flashing ciphertext.
       }
     })();
     return () => {
@@ -529,17 +575,62 @@ export function ChatScreen({
           const key = peerChatKeyRef.current;
           if (!key) break;
           const next: Record<string, string> = {};
+          const failed: Record<string, boolean> = {};
+          let newestPlain: { text: string; createdAt: string } | null = null;
           for (const message of messagesRef.current) {
-            if (!message.encrypted || !message.text || !isEncryptedPayload(message.text)) {
-              continue;
+            if (message.text && isEncryptedPayload(message.text)) {
+              if (!plainByIdRef.current[message.id] && !next[message.id]) {
+                const opened = await revealChatText(message.text, true, key);
+                if (opened) {
+                  next[message.id] = opened;
+                  if (
+                    !newestPlain ||
+                    new Date(message.createdAt).getTime() >=
+                      new Date(newestPlain.createdAt).getTime()
+                  ) {
+                    newestPlain = { text: opened, createdAt: message.createdAt };
+                  }
+                } else if (!failedDecryptIdsRef.current[message.id]) {
+                  failed[message.id] = true;
+                }
+              }
             }
-            if (plainByIdRef.current[message.id] || next[message.id]) continue;
-            const opened = await revealChatText(message.text, true, key);
-            if (opened) next[message.id] = opened;
+            if (
+              message.replyTo &&
+              message.replyTo.text &&
+              isEncryptedPayload(message.replyTo.text) &&
+              !plainByIdRef.current[message.replyTo.id] &&
+              !next[message.replyTo.id]
+            ) {
+              const openedReply = await revealChatText(
+                message.replyTo.text,
+                true,
+                key,
+              );
+              if (openedReply) next[message.replyTo.id] = openedReply;
+              else if (!failedDecryptIdsRef.current[message.replyTo.id]) {
+                failed[message.replyTo.id] = true;
+              }
+            }
           }
           if (decryptAliveRef.current && Object.keys(next).length) {
             plainByIdRef.current = { ...plainByIdRef.current, ...next };
             setPlainById((prev) => ({ ...prev, ...next }));
+            setCachedPlainEntries(channelKey, next);
+            if (newestPlain) {
+              setCachedLastPreview(
+                channelKey,
+                newestPlain.text,
+                newestPlain.createdAt,
+              );
+            }
+          }
+          if (decryptAliveRef.current && Object.keys(failed).length) {
+            failedDecryptIdsRef.current = {
+              ...failedDecryptIdsRef.current,
+              ...failed,
+            };
+            setFailedDecryptIds((prev) => ({ ...prev, ...failed }));
           }
         } while (decryptAgainRef.current && decryptAliveRef.current);
       } finally {
@@ -644,8 +735,17 @@ export function ChatScreen({
         setListReady(true);
         return;
       }
-      setMessages([]);
-      setListReady(false);
+      setMessages((prev) => {
+        const pending = prev.filter(
+          (m) => m.id.startsWith('pending:') && m.channelKey === channelKey,
+        );
+        return pending;
+      });
+      setListReady(
+        messagesRef.current.some(
+          (m) => m.id.startsWith('pending:') && m.channelKey === channelKey,
+        ),
+      );
     })();
     return () => {
       cancelled = true;
@@ -798,12 +898,20 @@ export function ChatScreen({
         socket.emit('channel:delivered', { channelKey: message.channelKey });
         if (message.channelKey && message.channelKey !== channelKey) return;
         if (message.clientId) {
-          const kept = sentPlainRef.current[message.clientId];
+          const kept =
+            sentPlainRef.current[message.clientId] ||
+            plainByIdRef.current[message.clientId];
           if (kept && !isEncryptedPayload(kept)) {
             sentPlainRef.current[message.id] = kept;
+            plainByIdRef.current = {
+              ...plainByIdRef.current,
+              [message.id]: kept,
+            };
             setPlainById((current) =>
               current[message.id] ? current : { ...current, [message.id]: kept },
             );
+            setCachedPlainText(channelKey, message.id, kept);
+            setCachedLastPreview(channelKey, kept, message.createdAt);
           }
         }
         setMessages((prev) => {
@@ -813,9 +921,13 @@ export function ChatScreen({
             const idx = prev.findIndex((m) => m.id === message.clientId);
             if (idx >= 0) {
               const kept =
-                sentPlainRef.current[message.clientId] ?? prev[idx]?.text;
+                sentPlainRef.current[message.clientId] ??
+                plainByIdRef.current[message.clientId] ??
+                prev[idx]?.text;
               if (kept && !isEncryptedPayload(kept)) {
                 sentPlainRef.current[message.id] = kept;
+                setCachedPlainText(channelKey, message.id, kept);
+                setCachedLastPreview(channelKey, kept, message.createdAt);
               }
               const next = prev.slice();
               next[idx] = message;
@@ -1172,7 +1284,7 @@ export function ChatScreen({
       }
       return messagesRef.current.some((m) => m.id === messageId);
     },
-    [channelKey],
+    [],
   );
 
   const jumpToMatch = useCallback(
@@ -1236,15 +1348,6 @@ export function ChatScreen({
     [matchIds, jumpToMatch],
   );
 
-  // The most recent message that is mine — "Seen"/"Sent" only shows there,
-  // not on every bubble, mirroring how most chat apps surface receipts.
-  const lastMineId = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].senderId === user?.id) return messages[i].id;
-    }
-    return null;
-  }, [messages, user?.id]);
-
   const receiptsForMessage = useCallback(
     (messageId: string | null) => {
       const message = messages.find((m) => m.id === messageId);
@@ -1258,16 +1361,6 @@ export function ChatScreen({
       };
     },
     [messages, receipts, deliveries],
-  );
-
-  const seenByForLastMine = useMemo(
-    () => receiptsForMessage(lastMineId).seenBy,
-    [receiptsForMessage, lastMineId],
-  );
-
-  const deliveredForLastMine = useMemo(
-    () => receiptsForMessage(lastMineId).deliveredTo,
-    [receiptsForMessage, lastMineId],
   );
 
   const infoReceipts = useMemo(
@@ -1320,41 +1413,47 @@ export function ChatScreen({
     };
   }, [infoMessageId, channelKey]);
 
+  const groupOtherCount = useMemo(() => {
+    const groupOthers =
+      mentionables.length > 0
+        ? mentionables.length
+        : Math.max(0, (loadedMemberCount ?? memberCount ?? 1) - 1);
+    return isGroup ? groupOthers : 1;
+  }, [isGroup, mentionables, loadedMemberCount, memberCount]);
+
   // single tick (sent) -> double grey (delivered) -> double blue (seen).
   // In a group (org/guild) chat this must mean ALL other members, not just
   // one — same as WhatsApp groups. `mentionables` is already "every other
   // member of this channel" (self excluded server-side), so it's the right
   // denominator with no extra plumbing. A DM only ever has one other member.
-  const tickState: 'sent' | 'delivered' | 'seen' = useMemo(() => {
-    const groupOthers =
-      mentionables.length > 0
-        ? mentionables.length
-        : Math.max(0, (loadedMemberCount ?? memberCount ?? 1) - 1);
-    const otherCount = isGroup ? groupOthers : 1;
-    if (otherCount > 0 && seenByForLastMine.length >= otherCount) return 'seen';
-    if (otherCount > 0 && deliveredForLastMine.length >= otherCount) return 'delivered';
-    return 'sent';
-  }, [
-    isGroup,
-    mentionables,
-    loadedMemberCount,
-    memberCount,
-    seenByForLastMine,
-    deliveredForLastMine,
-  ]);
-
-  // Same for every bubble, so it's computed once here rather than per row.
-  const tickLabel = useMemo(() => {
-    if (tickState === 'seen') {
-      return isGroup ? `Seen by ${seenByForLastMine.length}` : 'Seen';
-    }
-    if (tickState === 'delivered') {
-      return isGroup
-        ? `Delivered to ${deliveredForLastMine.length}`
-        : 'Delivered';
-    }
-    return 'Sent';
-  }, [tickState, isGroup, seenByForLastMine.length, deliveredForLastMine.length]);
+  const tickInfoForMessage = useCallback(
+    (message: ChatMessage): {
+      state: 'sent' | 'delivered' | 'seen';
+      label: string;
+    } => {
+      const sentAt = new Date(message.createdAt).getTime();
+      const seenCount = receipts.filter(
+        (r) => new Date(r.lastReadAt).getTime() >= sentAt,
+      ).length;
+      const deliveredCount = deliveries.filter(
+        (d) => new Date(d.lastDeliveredAt).getTime() >= sentAt,
+      ).length;
+      if (groupOtherCount > 0 && seenCount >= groupOtherCount) {
+        return {
+          state: 'seen',
+          label: isGroup ? `Seen by ${seenCount}` : 'Seen',
+        };
+      }
+      if (groupOtherCount > 0 && deliveredCount >= groupOtherCount) {
+        return {
+          state: 'delivered',
+          label: isGroup ? `Delivered to ${deliveredCount}` : 'Delivered',
+        };
+      }
+      return { state: 'sent', label: 'Sent' };
+    },
+    [deliveries, groupOtherCount, isGroup, receipts],
+  );
 
   // `messages` is already chronological (oldest -> newest) — same order the
   // pinned banner cycles through.
@@ -1390,10 +1489,10 @@ export function ChatScreen({
     if (!m) return '';
     if (m.deleted || m.deletedAt) return 'This message has been deleted';
     if (m.viewOnce) return 'View once photo';
-    if (m.encrypted) {
+    if (m.encrypted || isEncryptedPayload(m.text)) {
       return (
         visibleChatPlain(m, plainById, sentPlainRef.current)?.trim() ||
-        'Encrypted message'
+        (failedDecryptIds[m.id] ? 'Unable to decrypt' : '…')
       );
     }
     if (m.text?.trim()) return m.text.trim();
@@ -1402,7 +1501,7 @@ export function ChatScreen({
     if (m.mediaType === 'FILE') return 'Document';
     if (m.mediaType === 'IMAGE') return 'Photo';
     return '';
-  }, [plainById]);
+  }, [failedDecryptIds, plainById]);
 
   const selectedList = useMemo(
     () => messages.filter((m) => selectedIds.has(m.id)),
@@ -1675,9 +1774,9 @@ export function ChatScreen({
       await shareChatMessageExternally({
         text: msg.viewOnce
           ? 'View once photo'
-          : msg.encrypted
+          : msg.encrypted || isEncryptedPayload(msg.text)
             ? visibleChatPlain(msg, plainById, sentPlainRef.current) ||
-              'Encrypted message'
+              (failedDecryptIds[msg.id] ? 'Unable to decrypt' : '')
             : msg.text,
         mediaUrl,
         mediaType: msg.viewOnce ? null : msg.mediaType,
@@ -1685,7 +1784,7 @@ export function ChatScreen({
     } catch {
       emitToast('Could not share');
     }
-  }, [exitSelectMode, plainById, shareClipTarget, uploads]);
+  }, [exitSelectMode, failedDecryptIds, plainById, shareClipTarget, uploads]);
 
   const onForwardFromShareClip = useCallback(() => {
     const msg = shareClipTarget;
@@ -1820,59 +1919,59 @@ export function ChatScreen({
       clientId?: string;
       replyToId?: string;
       viewOnce?: boolean;
-    }) => {
-      let text = payload.text;
-      let encrypted = false;
+    }): Promise<{ ok: boolean; id?: string }> => {
+      const rawPlain = payload.text;
+      const text = payload.text;
       if (payload.clientId && text?.trim() && !isEncryptedPayload(text)) {
         sentPlainRef.current[payload.clientId] = text;
+        setCachedPlainText(channelKey, payload.clientId, text);
       }
-      if (encryptOnRef.current && text?.trim() && dmPeerId) {
-        try {
-          await ensureChatKeyPair();
-          const key =
-            peerChatKeyRef.current ?? (await fetchPeerPublicKey(dmPeerId));
-          if (!key) {
-            emitToast('The other person needs to open chat once before encryption can send');
-            return false;
-          }
-          peerChatKeyRef.current = key;
-          text = await encryptChatText(text, key);
-          encrypted = true;
-        } catch (err) {
-          emitToast(apiErrorMessage(err, 'Could not encrypt message'));
-          return false;
-        }
+      // Offline: stay quietly in the SQLite outbox (clock icon) until reconnect.
+      if (!isOnline()) {
+        return { ok: false };
       }
       const socket = await waitForSocket();
       if (!socket?.connected) {
-        emitToast(
-          isOnline()
-            ? 'Chat disconnected — try again in a moment'
-            : "You're offline — tap the message to retry once you reconnect",
-        );
-        return false;
+        if (isOnline()) {
+          emitToast('Chat disconnected — try again in a moment');
+        }
+        return { ok: false };
       }
       // Server acks { ok, id } (or { ok: false, error }). A dropped socket or
       // a server-side rejection used to vanish silently; now the caller can
       // keep the bubble in a "failed" state with retry.
-      return new Promise<boolean>((resolve) => {
+      return new Promise<{ ok: boolean; id?: string }>((resolve) => {
         socket
           .timeout(15_000)
           .emit(
             'message:send',
-            { channelKey, ...payload, text, encrypted, viewOnce: payload.viewOnce },
-            (err: unknown, ack?: { ok?: boolean; error?: string }) => {
+            { channelKey, ...payload, text, viewOnce: payload.viewOnce },
+            (err: unknown, ack?: { ok?: boolean; id?: string; error?: string }) => {
               if (err) {
-                emitToast('Message not confirmed — check your connection');
-                resolve(false);
+                if (isOnline()) {
+                  emitToast('Message not confirmed — check your connection');
+                }
+                resolve({ ok: false });
                 return;
               }
               if (ack && ack.ok === false) {
                 emitToast(ack.error || 'Could not send message');
-                resolve(false);
+                resolve({ ok: false });
                 return;
               }
-              resolve(true);
+              if (ack?.id && rawPlain?.trim() && !isEncryptedPayload(rawPlain)) {
+                sentPlainRef.current[ack.id] = rawPlain;
+                plainByIdRef.current = {
+                  ...plainByIdRef.current,
+                  [ack.id]: rawPlain,
+                };
+                setPlainById((prev) =>
+                  prev[ack.id!] ? prev : { ...prev, [ack.id!]: rawPlain },
+                );
+                setCachedPlainText(channelKey, ack.id, rawPlain);
+                setCachedLastPreview(channelKey, rawPlain);
+              }
+              resolve({ ok: true, id: ack?.id });
             },
           );
       });
@@ -1980,13 +2079,27 @@ export function ChatScreen({
         void refreshHistory();
         return;
       }
+      if (!isOnline()) return;
       void emitMessage({
         text: msg.text ?? undefined,
         clientId,
         replyToId: msg.replyToId ?? undefined,
-      }).then((ok) => {
-        if (ok) {
+      }).then((res) => {
+        if (res.ok) {
           void removeOutbox(clientId);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientId
+                ? {
+                    ...m,
+                    id: res.id && !prev.some((x) => x.id === res.id) ? res.id : m.id,
+                    clientId,
+                    sendPending: false,
+                    sendFailed: false,
+                  }
+                : m,
+            ),
+          );
           return;
         }
         setMessages((prev) =>
@@ -2052,12 +2165,13 @@ export function ChatScreen({
       replyTo: parent
         ? {
             id: parent.id,
-            text: parent.encrypted
-              ? visibleChatPlain(parent, plainById, sentPlainRef.current) ||
-                'Encrypted message'
-              : parent.viewOnce
-                ? 'View once photo'
-                : parent.text,
+            text:
+              parent.encrypted || isEncryptedPayload(parent.text)
+                ? visibleChatPlain(parent, plainById, sentPlainRef.current) ||
+                  (failedDecryptIds[parent.id] ? 'Unable to decrypt' : '…')
+                : parent.viewOnce
+                  ? 'View once photo'
+                  : parent.text,
             senderName: parent.senderName,
             mediaType: parent.mediaType,
           }
@@ -2065,7 +2179,11 @@ export function ChatScreen({
     };
     // Show immediately so the sender never sees a vanished bubble while
     // waiting for message:new (or if the echo is dropped).
+    sentPlainRef.current[clientId] = text;
+    setCachedPlainText(channelKey, clientId, text);
+    setCachedLastPreview(channelKey, text, optimistic.createdAt);
     stickToBottomRef.current = true;
+    setListReady(true);
     setMessages((prev) =>
       prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic],
     );
@@ -2084,26 +2202,47 @@ export function ChatScreen({
       replyToId: parent?.id ?? null,
       createdAt: optimistic.createdAt,
     });
+    // Offline: keep cleanly queued with clock icon; auto-flushes on reconnect.
+    if (!isOnline()) return;
     void emitMessage({
       text,
       clientId,
       replyToId: parent?.id,
-    }).then((ok) => {
-      if (ok) {
+    }).then((res) => {
+      if (res.ok) {
         void removeOutbox(clientId);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientId
+              ? {
+                  ...m,
+                  id: res.id && !prev.some((x) => x.id === res.id) ? res.id : m.id,
+                  clientId,
+                  sendPending: false,
+                  sendFailed: false,
+                }
+              : m,
+          ),
+        );
         return;
       }
-      const online = isOnline();
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === clientId
-            ? { ...m, sendFailed: online, sendPending: !online }
-            : m,
-        ),
-      );
-      if (online) void flushOutbox();
+      if (!isOnline()) return;
+      void flushOutbox().then((sentCount) => {
+        if (sentCount > 0) {
+          void refreshHistory();
+          return;
+        }
+        const stillOnline = isOnline();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientId
+              ? { ...m, sendFailed: stillOnline, sendPending: !stillOnline }
+              : m,
+          ),
+        );
+      });
     });
-  }, [channelKey, clearTypingNow, draft, editingId, emitMessage, plainById, refreshHistory, replyTo, user]);
+  }, [channelKey, clearTypingNow, draft, editingId, emitMessage, failedDecryptIds, plainById, refreshHistory, replyTo, user]);
 
   const pickMention = useCallback(
     (mate: ChatTeammate) => {
@@ -2139,6 +2278,8 @@ export function ChatScreen({
         clientId,
         sendPending: true,
       };
+      sentPlainRef.current[clientId] = emoji;
+      setCachedPlainText(channelKey, clientId, emoji);
       stickToBottomRef.current = true;
       setMessages((prev) =>
         prev.some((m) => m.id === clientId) ? prev : [...prev, optimistic],
@@ -2154,23 +2295,43 @@ export function ChatScreen({
         replyToId: null,
         createdAt: optimistic.createdAt,
       });
-      void emitMessage({ text: emoji, clientId }).then((ok) => {
-        if (ok) {
+      if (!isOnline()) return;
+      void emitMessage({ text: emoji, clientId }).then((res) => {
+        if (res.ok) {
           void removeOutbox(clientId);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientId
+                ? {
+                    ...m,
+                    id: res.id && !prev.some((x) => x.id === res.id) ? res.id : m.id,
+                    clientId,
+                    sendPending: false,
+                    sendFailed: false,
+                  }
+                : m,
+            ),
+          );
           return;
         }
-        const online = isOnline();
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === clientId
-              ? { ...m, sendFailed: online, sendPending: !online }
-              : m,
-          ),
-        );
-        if (online) void flushOutbox();
+        if (!isOnline()) return;
+        void flushOutbox().then((sentCount) => {
+          if (sentCount > 0) {
+            void refreshHistory();
+            return;
+          }
+          const stillOnline = isOnline();
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === clientId
+                ? { ...m, sendFailed: stillOnline, sendPending: !stillOnline }
+                : m,
+            ),
+          );
+        });
       });
     },
-    [channelKey, emitMessage, user],
+    [channelKey, emitMessage, refreshHistory, user],
   );
 
   /**
@@ -2215,8 +2376,16 @@ export function ChatScreen({
           replyToId: job.replyToId ?? undefined,
           clientId,
         });
-        if (!sent) {
-          patchPendingUpload(clientId, { status: 'failed', error: 'Could not send' });
+        if (!sent.ok) {
+          if (!isOnline()) {
+            patchPendingUpload(clientId, {
+              status: 'queued',
+              label: 'Waiting for network…',
+              error: undefined,
+            });
+          } else {
+            patchPendingUpload(clientId, { status: 'failed', error: 'Could not send' });
+          }
           void enqueueOutbox({
             id: clientId,
             channelKey,
@@ -2240,10 +2409,18 @@ export function ChatScreen({
         // The user cancelled: the bubble is already gone, so do not bring it
         // back as a failure they have to dismiss.
         if (controller.signal.aborted) return;
-        patchPendingUpload(clientId, {
-          status: 'failed',
-          error: apiErrorMessage(err, 'Upload failed — file may be too large'),
-        });
+        if (!isOnline()) {
+          patchPendingUpload(clientId, {
+            status: 'queued',
+            label: 'Waiting for network…',
+            error: undefined,
+          });
+        } else {
+          patchPendingUpload(clientId, {
+            status: 'failed',
+            error: apiErrorMessage(err, 'Upload failed — file may be too large'),
+          });
+        }
         void enqueueOutbox({
           id: clientId,
           channelKey,
@@ -2581,6 +2758,11 @@ export function ChatScreen({
     }
     // A picked photo opens the cropper, where Send is one tap away and an
     // untouched frame skips the work entirely.
+    // Android needs the picker activity to finish before a full-screen
+    // Modal can take over; opening immediately can drop the app to Recents.
+    if (Platform.OS === 'android') {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
     setCropShot({ asset, option: viewOnce ? 'viewOnce' : option });
   };
 
@@ -2918,6 +3100,10 @@ export function ChatScreen({
               </View>
             );
           }
+          const tickInfo =
+            item.message.senderId === user?.id
+              ? tickInfoForMessage(item.message)
+              : { state: 'sent' as const, label: 'Sent' };
           return (
           // Every prop here is a primitive or an already-memoized value, so
           // the memoized bubble re-renders only when its own row changes —
@@ -2927,6 +3113,7 @@ export function ChatScreen({
               item.message,
               plainById,
               sentPlainRef.current,
+              failedDecryptIds,
             )}
             styles={styles}
             colors={colors}
@@ -2939,13 +3126,14 @@ export function ChatScreen({
             knownIgns={knownIgns}
             showSeen={
               item.message.senderId === user?.id &&
-              item.message.id === lastMineId &&
               !item.message.sendFailed &&
               !item.message.sendPending &&
-              !item.message.id.startsWith('pending:')
+              !item.message.id.startsWith('pending:') &&
+              !item.message.deleted &&
+              !item.message.deletedAt
             }
-            tickState={tickState}
-            tickLabel={tickLabel}
+            tickState={tickInfo.state}
+            tickLabel={tickInfo.label}
             showAddMatch={latestPointsIds.has(item.message.id)}
             onPress={onPressMessage}
             onLongPress={onLongPressMessage}
@@ -3019,36 +3207,20 @@ export function ChatScreen({
         </Pressable>
       ) : null}
       </View>
-      {listReady && !isConnected && connectError && (
+      {listReady && online && !isConnected && connectError && (
         <Text style={styles.connecting}>Please Try Again</Text>
       )}
       {!selectMode && dmPeerId ? (
-        <Pressable
-          onPress={() => {
-            void (async () => {
-              try {
-                await ensureChatKeyPair();
-                const next = await chatApi.setChatEncryption(channelKey, !encryptOn);
-                setEncryptOn(next.enabled);
-                emitToast(
-                  next.enabled
-                    ? 'Encryption on for this chat'
-                    : 'Encryption off for this chat',
-                );
-              } catch (err) {
-                emitToast(apiErrorMessage(err, 'Could not change encryption'));
-              }
-            })();
+        <Text
+          style={{
+            color: colors.textMuted,
+            fontWeight: '700',
+            paddingHorizontal: 16,
+            paddingVertical: 6,
           }}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: encryptOn }}
-          accessibilityLabel="Chat encryption"
-          style={{ paddingHorizontal: 16, paddingVertical: 6 }}
         >
-          <Text style={{ color: colors.textMuted, fontWeight: '700' }}>
-            {encryptOn ? 'Lock on · messages are encrypted' : 'Lock off · tap to encrypt this chat'}
-          </Text>
-        </Pressable>
+          End to end encryption
+        </Text>
       ) : null}
       {!selectMode && showAttach ? (
         <AttachMenu
@@ -3256,8 +3428,10 @@ export function ChatScreen({
                     : replyTo &&
                         visibleChatPlain(replyTo, plainById, sentPlainRef.current)
                       ? visibleChatPlain(replyTo, plainById, sentPlainRef.current)
-                      : replyTo?.encrypted
-                        ? 'Encrypted message'
+                      : replyTo?.encrypted || isEncryptedPayload(replyTo?.text)
+                        ? failedDecryptIds[replyTo?.id ?? '']
+                          ? 'Unable to decrypt'
+                          : '…'
                         : replyTo?.viewOnce
                           ? 'View once photo'
                           : replyTo?.text?.trim() ||

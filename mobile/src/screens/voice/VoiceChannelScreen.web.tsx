@@ -25,6 +25,7 @@ export function loadRtcView(): React.ComponentType<{
   style?: object;
   objectFit?: 'cover' | 'contain';
   mirror?: boolean;
+  zOrder?: number;
 }> | null {
   return null;
 }

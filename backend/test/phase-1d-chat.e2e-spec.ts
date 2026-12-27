@@ -598,6 +598,62 @@ describe('Phase 1D — Chat (e2e)', () => {
         text: 'still here even if you never opened the DM',
       });
     });
+
+    it('seals DM plaintext on the server and returns the same text to every session', async () => {
+      const { coach, player } = await setUpOrgWithPlayer();
+      const coachSocket = await connectSocket(baseUrl, coach.accessToken);
+      const playerSocket = await connectSocket(baseUrl, player.accessToken);
+      openSockets.push(coachSocket, playerSocket);
+
+      const dmChannelKey = (
+        await request(server)
+          .get('/chat/channels')
+          .set('Authorization', `Bearer ${coach.accessToken}`)
+          .expect(200)
+      ).body.teammates[0].channelKey;
+
+      await emitAck(coachSocket, 'channel:join', { channelKey: dmChannelKey });
+      await emitAck(playerSocket, 'channel:join', { channelKey: dmChannelKey });
+
+      const received = waitForEvent(playerSocket, 'message:new');
+      coachSocket.emit('message:send', {
+        channelKey: dmChannelKey,
+        text: 'same account two phones',
+      });
+      const live = await received;
+      expect(live).toMatchObject({
+        channelKey: dmChannelKey,
+        text: 'same account two phones',
+        encrypted: false,
+      });
+
+      const stored = await prisma.chatMessage.findFirst({
+        where: { channelKey: dmChannelKey, senderId: coach.user.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(stored?.encrypted).toBe(true);
+      expect(stored?.text?.startsWith('srv.v1.')).toBe(true);
+      expect(stored?.text).not.toContain('same account two phones');
+
+      const history = await request(server)
+        .get('/chat/messages')
+        .query({ channelKey: dmChannelKey })
+        .set('Authorization', `Bearer ${player.accessToken}`)
+        .expect(200);
+      expect(history.body.at(-1)).toMatchObject({
+        text: 'same account two phones',
+        encrypted: false,
+      });
+
+      const channels = await request(server)
+        .get('/chat/channels')
+        .set('Authorization', `Bearer ${player.accessToken}`)
+        .expect(200);
+      const dmEntry = channels.body.channels.find(
+        (c: { channelKey: string }) => c.channelKey === dmChannelKey,
+      );
+      expect(dmEntry.lastPreview).toBe('same account two phones');
+    });
   });
 
   describe('WebSocket connection', () => {

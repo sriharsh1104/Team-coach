@@ -43,7 +43,12 @@ export function notifyFocusedRouteChanged(): void {
 
 export function navigateToVoice(
   room: 'team' | 'guild' | 'organization' | 'direct',
-  peer?: { peerId: string; peerName?: string; peerAvatarUrl?: string | null },
+  peer?: {
+    peerId: string;
+    peerName?: string;
+    peerAvatarUrl?: string | null;
+    video?: boolean;
+  },
 ) {
   if (!navigationRef.isReady()) return;
   try {
@@ -53,6 +58,7 @@ export function navigateToVoice(
         peerId: peer.peerId,
         peerName: peer.peerName,
         peerAvatarUrl: peer.peerAvatarUrl,
+        video: peer.video,
       });
       return;
     }

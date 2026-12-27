@@ -6,7 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import * as voiceApi from '../../api/voice';
 import type { DirectVoicePeer } from '../../api/voice';
 import { apiErrorMessage } from '../../api/apiErrorMessage';
@@ -23,6 +23,7 @@ import type { MainStackParamList } from '../../navigation/types';
 import { useSharedStyles } from '../shared';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { VoiceScreenRoot } from './VoiceChannelScreen';
+import { useVoiceContext } from '../../voice/VoiceContext';
 
 /**
  * Private 1-on-1 voice between two people in the same guild.
@@ -41,6 +42,13 @@ export function DirectVoiceScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const route = useRoute<RouteProp<MainStackParamList, 'DirectVoice'>>();
+  const navigation = useNavigation();
+  const { controller } = useVoiceContext();
+  const videoLive = !!(
+    controller?.localCamera ||
+    controller?.remoteCamera ||
+    (controller?.cameraShares?.length ?? 0) > 0
+  );
   const routePeerId = route.params?.peerId;
   const routePeerName = route.params?.peerName;
   const routePeerAvatar = route.params?.peerAvatarUrl;
@@ -87,25 +95,38 @@ export function DirectVoiceScreen() {
     });
   }, [routePeerId, routePeerName, routePeerAvatar]);
 
+  // Video call takes the whole screen, WhatsApp-style — no stack title and
+  // no "leave before switching" strip above the camera.
+  useEffect(() => {
+    if (!active) {
+      navigation.setOptions({ headerShown: true });
+      return;
+    }
+    navigation.setOptions({ headerShown: !videoLive });
+    return () => navigation.setOptions({ headerShown: true });
+  }, [active, videoLive, navigation]);
+
   // In a call: hand the whole screen to the shared voice UI, keyed by peer so
   // switching person tears the old session down instead of reusing it.
   if (active) {
     return (
       <View style={styles.root}>
-        <View style={[styles.callBar, { borderBottomColor: colors.border }]}>
-          <SoftPressable
-            onPress={() => setActive(null)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Back to contacts"
-            pressScale={0.95}
-          >
-            <AppIcon name="chevron-back" size={22} color={colors.text} />
-          </SoftPressable>
-          <Text style={[styles.callBarText, { color: colors.textMuted }]}>
-            Leave the call before switching person
-          </Text>
-        </View>
+        {videoLive ? null : (
+          <View style={[styles.callBar, { borderBottomColor: colors.border }]}>
+            <SoftPressable
+              onPress={() => setActive(null)}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to contacts"
+              pressScale={0.95}
+            >
+              <AppIcon name="chevron-back" size={22} color={colors.text} />
+            </SoftPressable>
+            <Text style={[styles.callBarText, { color: colors.textMuted }]}>
+              Leave the call before switching person
+            </Text>
+          </View>
+        )}
         <VoiceScreenRoot
           key={active.id}
           room="direct"

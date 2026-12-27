@@ -43,7 +43,11 @@ export function VoiceNotificationBridge() {
         return;
       }
       if (req.room === 'direct') {
-        navigateToVoice('direct', { peerId: req.peerId });
+        navigateToVoice('direct', {
+          peerId: req.peerId,
+          peerName: req.peerName,
+          video: req.video,
+        });
         return;
       }
       try {
@@ -89,6 +93,20 @@ export function VoiceNotificationBridge() {
           type === 'voice_joined' ||
           typeof roomRaw === 'string';
         if (!isVoicePush) return;
+        const key = `voice-push:${response.notification.request.identifier}`;
+        if (handledKeys.has(key)) return;
+        if (roomRaw === 'direct') {
+          const peerId = typeof data?.peerId === 'string' ? data.peerId : '';
+          if (!peerId) return;
+          handledKeys.add(key);
+          requestOpenVoice({
+            room: 'direct',
+            peerId,
+            peerName: typeof data?.peerName === 'string' ? data.peerName : undefined,
+            video: data?.video === '1' || data?.video === true,
+          });
+          return;
+        }
         const room =
           roomRaw === 'guild'
             ? 'guild'
@@ -98,8 +116,6 @@ export function VoiceNotificationBridge() {
                 ? 'team'
                 : null;
         if (!room) return;
-        const key = `voice-push:${response.notification.request.identifier}`;
-        if (handledKeys.has(key)) return;
         handledKeys.add(key);
         requestOpenVoice({
           room,

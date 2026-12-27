@@ -933,6 +933,38 @@ describe('ChatScreen', () => {
       expect(screen.getByText('Alice')).toBeTruthy();
       expect(screen.getByText('Bob')).toBeTruthy();
     });
+
+    it('shows per-message ticks so delivered messages stay double-ticked while newer ones are pending', async () => {
+      mockedChatApi.getChatHistory.mockResolvedValue([
+        {
+          id: 'm1',
+          channelKey: 'org',
+          senderId: 'user-1',
+          senderName: 'Me',
+          text: 'already delivered',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'pending:123',
+          clientId: 'pending:123',
+          channelKey: 'org',
+          senderId: 'user-1',
+          senderName: 'Me',
+          text: 'still waiting',
+          sendPending: true,
+          createdAt: '2026-01-01T00:10:00.000Z',
+        },
+      ] as any);
+      mockedChatApi.getDeliveryReceipts.mockResolvedValue([
+        { userId: 'user-2', name: 'Teammate', lastDeliveredAt: '2026-01-01T00:02:00.000Z' },
+      ]);
+      mockedChatApi.getReadReceipts.mockResolvedValue([]);
+
+      await connectAndSettle();
+
+      expect(await screen.findByLabelText('Delivered to 1')).toBeTruthy();
+      expect(screen.getByLabelText('Pending')).toBeTruthy();
+    });
   });
 
   describe('pinned message banner', () => {

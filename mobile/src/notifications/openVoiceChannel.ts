@@ -12,7 +12,7 @@ export type OpenVoiceRequest =
       autoJoin?: boolean;
     }
   | { room: 'game'; gameRoomId: string }
-  | { room: 'direct'; peerId: string };
+  | { room: 'direct'; peerId: string; peerName?: string; video?: boolean };
 
 type Listener = (req: OpenVoiceRequest) => void;
 
@@ -26,7 +26,12 @@ export function requestOpenVoice(req: OpenVoiceRequest) {
     req.room === 'game'
       ? { room: 'game', gameRoomId: req.gameRoomId }
       : req.room === 'direct'
-        ? { room: 'direct', peerId: req.peerId }
+        ? {
+            room: 'direct',
+            peerId: req.peerId,
+            ...(req.peerName ? { peerName: req.peerName } : {}),
+            ...(req.video ? { video: true } : {}),
+          }
         : {
             room: req.room === 'guild' ? 'guild' : 'team',
             ...(req.autoJoin ? { autoJoin: true } : {}),
@@ -85,7 +90,14 @@ export function parseVoiceDeepLink(url: string | null | undefined): OpenVoiceReq
   if (room === 'direct') {
     const peerId = query.get('peerId');
     if (!peerId) return null;
-    return { room: 'direct', peerId };
+    const peerName = query.get('peerName') ?? undefined;
+    const video = query.get('video') === '1';
+    return {
+      room: 'direct',
+      peerId,
+      ...(peerName ? { peerName } : {}),
+      ...(video ? { video: true } : {}),
+    };
   }
   return { room: room === 'guild' ? 'guild' : 'team' };
 }

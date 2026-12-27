@@ -14,6 +14,12 @@ import {
 } from '../common/push-notification.service';
 import { MediaStorageService } from '../media/media-storage.service';
 import { ChatPresenceTracker } from './chat-presence.tracker';
+import {
+  isLegacyE2eeChatText,
+  isServerSealedChatText,
+  revealStoredChatText,
+  sealChatText,
+} from './chat-at-rest';
 
 // Matches the chat-file proxy URL chat.controller.ts mints at upload time
 // (local disk or Cloudinary fileKey) — see rescopeMediaUrlForViewer below.
@@ -908,20 +914,30 @@ export class ChatService {
       place.joinedAt,
     );
 
-    const messages = await this.prisma.chatMessage.findMany({
-      where: {
-        orgId,
-        channelKey,
-        deletedAt: null,
-        text: { contains: query, mode: 'insensitive' },
-        encrypted: false,
-        ...(historyCutoff ? { createdAt: { gte: historyCutoff } } : {}),
-      },
-      include: { sender: { select: { name: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: HISTORY_LIMIT,
-      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
-    });
+    const messages = channelKey.startsWith('dm:')
+      ? await this.scanDecryptedChannelMessages({
+          orgId,
+          channelKey,
+          historyCutoff,
+          before,
+          skipDeleted: true,
+          match: (plain) =>
+            !!plain && plain.toLowerCase().includes(query.toLowerCase()),
+        })
+      : await this.prisma.chatMessage.findMany({
+          where: {
+            orgId,
+            channelKey,
+            deletedAt: null,
+            text: { contains: query, mode: 'insensitive' },
+            encrypted: false,
+            ...(historyCutoff ? { createdAt: { gte: historyCutoff } } : {}),
+          },
+          include: { sender: { select: { name: true } } },
+          orderBy: { createdAt: 'desc' },
+          take: HISTORY_LIMIT,
+          ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+        });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
     const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
@@ -955,18 +971,25 @@ export class ChatService {
   async listLinks(userId: string, channelKey = ORG_CHANNEL, before?: string) {
     const { orgId } = await this.resolveChannel(userId, channelKey);
 
-    const messages = await this.prisma.chatMessage.findMany({
-      where: {
-        orgId,
-        channelKey,
-        text: { contains: 'http', mode: 'insensitive' },
-        encrypted: false,
-      },
-      include: { sender: { select: { name: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: HISTORY_LIMIT,
-      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
-    });
+    const messages = channelKey.startsWith('dm:')
+      ? await this.scanDecryptedChannelMessages({
+          orgId,
+          channelKey,
+          before,
+          match: (plain) => !!plain && /http/i.test(plain),
+        })
+      : await this.prisma.chatMessage.findMany({
+          where: {
+            orgId,
+            channelKey,
+            text: { contains: 'http', mode: 'insensitive' },
+            encrypted: false,
+          },
+          include: { sender: { select: { name: true } } },
+          orderBy: { createdAt: 'desc' },
+          take: HISTORY_LIMIT,
+          ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+        });
 
     const senderIds = [...new Set(messages.map((m) => m.senderId))];
     const [roleByUserId, creatorIds, staffRoles] = await Promise.all([
@@ -1037,7 +1060,8 @@ export class ChatService {
     if (!text && !input.mediaUrl) {
       throw new BadRequestException('Message text or media is required');
     }
-    const encrypted = !!input.encrypted;
+    const legacyE2ee = isLegacyE2eeChatText(text);
+    const encrypted = !!input.encrypted || legacyE2ee;
     const textLimit = encrypted ? 34000 : 8000;
     if (text && text.length > textLimit) {
       throw new BadRequestException('Message too long');
@@ -1053,24 +1077,21 @@ export class ChatService {
       }
     }
 
-    if (encrypted) {
-      if (!dmPeer) {
-        throw new BadRequestException('Encryption is only available in direct chats');
-      }
-      if (text && !text.startsWith('e2e.v1.')) {
-        throw new BadRequestException('Encrypted messages must use the e2e.v1 payload');
-      }
+    if (legacyE2ee && !dmPeer) {
+      throw new BadRequestException('Encryption is only available in direct chats');
     }
-    if (dmPeer) {
-      const enc = await this.prisma.chatDmEncryption.findUnique({
-        where: { orgId_channelKey: { orgId, channelKey } },
-      });
-      const encryptionRequired = enc ? enc.enabled : true;
-      if (encryptionRequired && text && !encrypted && !input.allowPlaintext) {
-        throw new BadRequestException(
-          'This chat is encrypted — send an encrypted message',
-        );
-      }
+    if (encrypted && text && !legacyE2ee && !isServerSealedChatText(text)) {
+      throw new BadRequestException('Encrypted messages must use a sealed payload');
+    }
+
+    // Direct chats are sealed on the server so every logged-in device of the
+    // same account sees the same plaintext. Legacy `e2e.v1.` rows from older
+    // apps are stored as-is.
+    let storedText = text;
+    let storedEncrypted = legacyE2ee;
+    if (dmPeer && text && !legacyE2ee) {
+      storedText = sealChatText(text);
+      storedEncrypted = true;
     }
 
     if (clientId) {
@@ -1121,14 +1142,14 @@ export class ChatService {
           orgId,
           channelKey,
           senderId: userId,
-          text,
+          text: storedText,
           mediaUrl: input.mediaUrl ?? null,
           mediaType: input.mediaType ?? null,
           replyToId,
           forwarded: input.forwarded ?? false,
           clientId,
           viewOnce,
-          encrypted,
+          encrypted: storedEncrypted,
         },
       });
     } catch (err) {
@@ -1179,9 +1200,7 @@ export class ChatService {
         channelKey,
         userId,
         mentionedIds,
-        encrypted
-          ? 'Encrypted message'
-          : viewOnce
+        viewOnce
             ? 'View once photo'
             : text,
         viewOnce ? 'IMAGE' : input.mediaType,
@@ -1332,11 +1351,12 @@ export class ChatService {
     if (source.viewOnce) {
       throw new BadRequestException('View-once photos cannot be forwarded');
     }
-    if (source.encrypted) {
+    const revealedSource = revealStoredChatText(source.text, source.encrypted);
+    if (revealedSource.encrypted) {
       throw new BadRequestException('Encrypted messages cannot be forwarded');
     }
     await this.assertChannelAccess(userId, source.orgId, source.channelKey);
-    if (!source.text && !source.mediaUrl) {
+    if (!revealedSource.text && !source.mediaUrl) {
       throw new BadRequestException('Nothing to forward');
     }
 
@@ -1368,7 +1388,7 @@ export class ChatService {
           senderName,
           {
             channelKey: target,
-            text: source.text ?? undefined,
+            text: revealedSource.text ?? undefined,
             mediaUrl: source.mediaUrl ?? undefined,
             mediaType:
               (source.mediaType as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | null) ??
@@ -1409,7 +1429,11 @@ export class ChatService {
     if (message.deletedAt) {
       throw new BadRequestException('Deleted messages cannot be edited');
     }
-    if (message.encrypted) {
+    const revealedExisting = revealStoredChatText(
+      message.text,
+      message.encrypted,
+    );
+    if (revealedExisting.encrypted) {
       throw new BadRequestException('Encrypted messages cannot be edited');
     }
     if (!message.text && !trimmed) {
@@ -1430,9 +1454,14 @@ export class ChatService {
       );
     }
 
+    const dmEdit = !!this.parseDmPeer(message.channelKey, userId);
     const updated = await this.prisma.chatMessage.update({
       where: { id: message.id },
-      data: { text: trimmed, editedAt: new Date() },
+      data: {
+        text: dmEdit ? sealChatText(trimmed) : trimmed,
+        encrypted: dmEdit ? true : message.encrypted,
+        editedAt: new Date(),
+      },
       include: { sender: { select: { name: true } } },
     });
 
@@ -2043,6 +2072,60 @@ export class ChatService {
     });
   }
 
+  private async scanDecryptedChannelMessages(opts: {
+    orgId: string;
+    channelKey: string;
+    historyCutoff?: Date;
+    before?: string;
+    skipDeleted?: boolean;
+    match: (plain: string | null) => boolean;
+  }) {
+    const hits: Array<{
+      id: string;
+      senderId: string;
+      text: string | null;
+      mediaUrl: string | null;
+      mediaType: string | null;
+      createdAt: Date;
+      editedAt: Date | null;
+      deletedAt: Date | null;
+      replyToId: string | null;
+      forwarded: boolean;
+      clientId: string | null;
+      viewOnce: boolean;
+      encrypted: boolean;
+      channelKey: string;
+      sender: { name: string };
+    }> = [];
+    let cursor = opts.before;
+    const batchSize = 100;
+    for (let page = 0; page < 20 && hits.length < HISTORY_LIMIT; page += 1) {
+      const batch = await this.prisma.chatMessage.findMany({
+        where: {
+          orgId: opts.orgId,
+          channelKey: opts.channelKey,
+          ...(opts.skipDeleted ? { deletedAt: null } : {}),
+          ...(opts.historyCutoff
+            ? { createdAt: { gte: opts.historyCutoff } }
+            : {}),
+        },
+        include: { sender: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: batchSize,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (batch.length === 0) break;
+      for (const row of batch) {
+        const revealed = revealStoredChatText(row.text, row.encrypted);
+        if (opts.match(revealed.text)) hits.push(row);
+        if (hits.length >= HISTORY_LIMIT) break;
+      }
+      cursor = batch[batch.length - 1]?.id;
+      if (batch.length < batchSize) break;
+    }
+    return hits;
+  }
+
   private async lastMessage(
     orgId: string,
     channelKey: string,
@@ -2066,9 +2149,10 @@ export class ChatService {
     viewOnce?: boolean;
   }) {
     if (message.deletedAt) return 'This message has been deleted';
-    if (message.encrypted) return 'Encrypted message';
+    const revealed = revealStoredChatText(message.text, message.encrypted);
+    if (revealed.encrypted) return 'New message';
     if (message.viewOnce) return 'View once photo';
-    if (message.text) return message.text.slice(0, 80);
+    if (revealed.text) return revealed.text.slice(0, 80);
     if (message.mediaType === 'IMAGE') return '📷 Photo';
     if (message.mediaType === 'VIDEO') return '🎬 Video';
     if (message.mediaType === 'FILE') return '📎 Document';
@@ -2496,12 +2580,13 @@ export class ChatService {
       select: { text: true, mediaType: true, encrypted: true, viewOnce: true },
     });
     return rows.reverse().map((r) => {
+      const revealed = revealStoredChatText(r.text, r.encrypted);
       const line =
-        (r.encrypted
-          ? 'Encrypted message'
+        (revealed.encrypted
+          ? 'New message'
           : r.viewOnce
             ? 'View once photo'
-            : truncatePushBody(r.text, 80)) ||
+            : truncatePushBody(revealed.text, 80)) ||
         (r.mediaType === 'VIDEO'
           ? 'Sent a video'
           : r.mediaType === 'IMAGE'
@@ -2706,11 +2791,12 @@ export class ChatService {
         senderId: row.senderId,
         text: deleted
           ? null
-          : row.encrypted
-            ? 'Encrypted message'
-            : row.viewOnce
-              ? 'View once photo'
-              : row.text,
+          : (() => {
+              const revealed = revealStoredChatText(row.text, row.encrypted);
+              if (revealed.encrypted) return 'New message';
+              if (row.viewOnce) return 'View once photo';
+              return revealed.text;
+            })(),
         senderName: row.sender.name,
         mediaType: deleted ? null : row.mediaType,
         deleted,
@@ -2762,6 +2848,9 @@ export class ChatService {
     const hideViewOnceMedia =
       viewOnce &&
       (viewOnceOpened || !viewerId || viewerId !== message.senderId);
+    const revealed = deleted
+      ? { text: null as string | null, encrypted: false }
+      : revealStoredChatText(message.text, message.encrypted);
     return {
       id: message.id,
       channelKey: message.channelKey ?? ORG_CHANNEL,
@@ -2778,12 +2867,12 @@ export class ChatService {
       senderStaffRole,
       /** FREE_FIRE | BGMI | … — Organization Chat uses this for F / B tags. */
       senderGame: senderGame ?? null,
-      text: deleted ? null : message.text,
+      text: revealed.text,
       mediaUrl: deleted || hideViewOnceMedia ? null : message.mediaUrl,
       mediaType: deleted ? null : message.mediaType,
       viewOnce,
       viewOnceOpened: viewOnce ? viewOnceOpened : false,
-      encrypted: deleted ? false : !!message.encrypted,
+      encrypted: revealed.encrypted,
       createdAt: message.createdAt,
       editedAt: deleted ? null : (message.editedAt ?? null),
       deletedAt: message.deletedAt ?? null,
@@ -3182,7 +3271,7 @@ export class ChatService {
     ]);
     return {
       channelKey,
-      // Direct chats stay encrypted unless someone explicitly turned it off.
+      // Direct chats stay encrypted. Devices no longer need matching keys.
       enabled: row ? row.enabled : true,
       myPublicKey: mine?.chatPublicKey ?? null,
       peerPublicKey: peer?.chatPublicKey ?? null,

@@ -5,6 +5,7 @@ export type AppIconName =
   | 'add-circle'
   | 'add-circle-outline'
   | 'alarm-outline'
+  | 'time-outline'
   | 'bluetooth'
   | 'camera-outline'
   | 'camera-reverse-outline'
@@ -504,6 +505,12 @@ const ICONS: Record<AppIconName, Renderer> = {
     <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
       <Circle cx="12" cy="13" r="8" stroke={c} strokeWidth={2} />
       <Path d="M12 9v4l2.5 2.5M5 3L2.5 5.5M19 3l2.5 2.5" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  ),
+  'time-outline': (c, s) => (
+    <Svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="9" stroke={c} strokeWidth={2} />
+      <Path d="M12 7v5l3 2" stroke={c} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   ),
   'mic': (c, s) => (

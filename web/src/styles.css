@@ -12281,7 +12281,21 @@ h2.name-with-badge {
   font-weight: 700;
 }
 
+.chat-view-once {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
 .chat-view-once.opened {
   opacity: 0.7;
+}
+
+/* View-once chip keeps the timestamp in normal flow under the label. */
+.bubble.view-once .bubble-time {
+  position: static;
+  margin-top: 4px;
 }
 

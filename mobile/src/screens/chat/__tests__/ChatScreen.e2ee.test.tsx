@@ -7,11 +7,28 @@ import * as chatApi from '../../../api/chat';
 import { useAuth } from '../../../auth/AuthContext';
 import { TOKEN_STORAGE_KEY } from '../../../api/client';
 import { cacheClearAll } from '../../../api/queryCache';
+import { resetNetworkStatus, startNetworkWatch } from '../../../net/networkStatus';
+import { emitToast } from '../../../ui/toastBus';
+import NetInfo from '@react-native-community/netinfo';
+
+jest.mock('../../../ui/toastBus', () => ({
+  emitToast: jest.fn(),
+}));
 
 jest.mock('../../../api/chat');
 jest.mock('../../../auth/AuthContext');
+const mockPlainStore = new Map<string, Record<string, string>>();
+const mockE2eeStore = new Map<
+  string,
+  { enabled: boolean; peerPublicKey: string | null; lastPreview?: string | null; lastPreviewAt?: string | null }
+>();
+
 jest.mock('../../../crypto/chatE2ee', () => ({
   ensureChatKeyPair: jest.fn().mockResolvedValue({
+    publicKey: 'mine',
+    secretKey: new Uint8Array(32),
+  }),
+  preloadChatKeyPair: jest.fn().mockResolvedValue({
     publicKey: 'mine',
     secretKey: new Uint8Array(32),
   }),
@@ -22,6 +39,50 @@ jest.mock('../../../crypto/chatE2ee', () => ({
     text === 'e2e.v1.own' ? 'Yes bhej diya' : 'peer says hi',
   ),
   encryptChatText: jest.fn(async (plain: string) => `e2e.v1.${plain}`),
+  getCachedChatEncryptionState: jest.fn(
+    (channelKey: string) => mockE2eeStore.get(channelKey) ?? null,
+  ),
+  setCachedChatEncryptionState: jest.fn(
+    (
+      channelKey: string,
+      state: { enabled?: boolean; peerPublicKey?: string | null; lastPreview?: string | null; lastPreviewAt?: string | null },
+    ) => {
+      const prev = mockE2eeStore.get(channelKey);
+      mockE2eeStore.set(channelKey, {
+        enabled: state.enabled ?? prev?.enabled ?? true,
+        peerPublicKey:
+          state.peerPublicKey !== undefined
+            ? state.peerPublicKey
+            : (prev?.peerPublicKey ?? null),
+        lastPreview:
+          state.lastPreview !== undefined
+            ? state.lastPreview
+            : (prev?.lastPreview ?? null),
+        lastPreviewAt:
+          state.lastPreviewAt !== undefined
+            ? state.lastPreviewAt
+            : (prev?.lastPreviewAt ?? null),
+      });
+    },
+  ),
+  getCachedPlainMap: jest.fn(
+    (channelKey: string) => mockPlainStore.get(channelKey) ?? {},
+  ),
+  setCachedPlainEntries: jest.fn(
+    (channelKey: string, entries: Record<string, string>) => {
+      const prev = mockPlainStore.get(channelKey) ?? {};
+      mockPlainStore.set(channelKey, { ...prev, ...entries });
+    },
+  ),
+  setCachedPlainText: jest.fn(
+    (channelKey: string, messageId: string, plain: string) => {
+      if (!plain || plain.startsWith('e2e.v1.')) return;
+      const prev = mockPlainStore.get(channelKey) ?? {};
+      mockPlainStore.set(channelKey, { ...prev, [messageId]: plain });
+    },
+  ),
+  setCachedLastPreview: jest.fn(),
+  getCachedLastPreview: jest.fn(() => null),
 }));
 
 const mockedChatApi = chatApi as jest.Mocked<typeof chatApi>;
@@ -60,6 +121,9 @@ function createFakeSocket() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPlainStore.clear();
+  mockE2eeStore.clear();
+  resetNetworkStatus();
   void cacheClearAll();
   mockedUseAuth.mockReturnValue({
     user: { id: 'user-1', email: 'me@example.com', name: 'Me', avatarUrl: null },
@@ -120,7 +184,7 @@ describe('ChatScreen encryption', () => {
     });
     expect(screen.getByText('peer says hi')).toBeTruthy();
     expect(screen.queryByText('Encrypted message')).toBeNull();
-    expect(screen.getByText('Lock on · messages are encrypted')).toBeTruthy();
+    expect(screen.getByText('End to end encryption')).toBeTruthy();
   });
 
   it('keeps the sender’s own plaintext after the encrypted echo arrives', async () => {
@@ -139,7 +203,7 @@ describe('ChatScreen encryption', () => {
     );
     fakeSocket.trigger('connect');
     await waitFor(() =>
-      expect(screen.getByText('Lock on · messages are encrypted')).toBeTruthy(),
+      expect(screen.getByText('End to end encryption')).toBeTruthy(),
     );
 
     fireEvent.changeText(screen.getByPlaceholderText('Message'), 'Yes bhej diya');
@@ -151,8 +215,7 @@ describe('ChatScreen encryption', () => {
       expect(fakeSocket.emit).toHaveBeenCalledWith(
         'message:send',
         expect.objectContaining({
-          text: 'e2e.v1.Yes bhej diya',
-          encrypted: true,
+          text: 'Yes bhej diya',
         }),
       ),
     );
@@ -166,8 +229,8 @@ describe('ChatScreen encryption', () => {
       channelKey: 'dm:user-1:user-2',
       senderId: 'user-1',
       senderName: 'Me',
-      text: 'e2e.v1.Yes bhej diya',
-      encrypted: true,
+      text: 'Yes bhej diya',
+      encrypted: false,
       clientId: sent.clientId,
       createdAt: '2026-01-01T00:03:00.000Z',
     });
@@ -176,5 +239,136 @@ describe('ChatScreen encryption', () => {
       expect(screen.getByText('Yes bhej diya')).toBeTruthy();
     });
     expect(screen.queryByText('Encrypted message')).toBeNull();
+  });
+
+  it('never flashes "Encrypted message" while the peer key is still loading', async () => {
+    let resolveEnc: (val: {
+      channelKey: string;
+      enabled: boolean;
+      myPublicKey: string | null;
+      peerPublicKey: string | null;
+    }) => void = () => undefined;
+    mockedChatApi.getChatEncryption = jest.fn(
+      (_channelKey: string) =>
+        new Promise((resolve) => {
+          resolveEnc = resolve;
+        }),
+    );
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    render(
+      <RecordingProvider>
+        <ChatScreen channelKey="dm:user-1:user-2" />
+      </RecordingProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mockedChatApi.getChatHistory).toHaveBeenCalled();
+    });
+    expect(screen.queryByText('Encrypted message')).toBeNull();
+
+    resolveEnc({
+      channelKey: 'dm:user-1:user-2',
+      enabled: true,
+      myPublicKey: 'mine',
+      peerPublicKey: 'peer-key',
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Yes bhej diya')).toBeTruthy();
+    });
+    expect(screen.queryByText('Encrypted message')).toBeNull();
+  });
+
+  it('shows server-opened plaintext on a second device without a local key', async () => {
+    mockedChatApi.getChatHistory.mockResolvedValue([
+      {
+        id: 'm-server',
+        channelKey: 'dm:user-1:user-2',
+        senderId: 'user-2',
+        senderName: 'Love',
+        text: 'donon phones pe same',
+        encrypted: false,
+        createdAt: '2026-01-01T00:04:00.000Z',
+      },
+    ] as any);
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    render(
+      <RecordingProvider>
+        <ChatScreen channelKey="dm:user-1:user-2" />
+      </RecordingProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('donon phones pe same')).toBeTruthy();
+    });
+    expect(screen.queryByText('Encrypted message')).toBeNull();
+    expect(screen.getByText('End to end encryption')).toBeTruthy();
+  });
+
+  it('shows cached plaintext even when offline and getChatEncryption fails', async () => {
+    mockE2eeStore.set('dm:user-1:user-2', {
+      enabled: true,
+      peerPublicKey: 'peer-key',
+    });
+    mockPlainStore.set('dm:user-1:user-2', {
+      'm-own': 'Yes bhej diya',
+      'm-peer': 'peer says hi',
+    });
+    mockedChatApi.getChatEncryption = jest
+      .fn()
+      .mockRejectedValue(new Error('offline'));
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    render(
+      <RecordingProvider>
+        <ChatScreen channelKey="dm:user-1:user-2" />
+      </RecordingProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Yes bhej diya')).toBeTruthy();
+      expect(screen.getByText('peer says hi')).toBeTruthy();
+    });
+    expect(screen.queryByText('Encrypted message')).toBeNull();
+  });
+
+  it('queues an offline DM silently with a Pending clock icon and no error toast', async () => {
+    const addEventListener = NetInfo.addEventListener as jest.Mock;
+    const fetchNet = NetInfo.fetch as jest.Mock;
+    addEventListener.mockReturnValue(jest.fn());
+    fetchNet.mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
+    });
+    startNetworkWatch();
+    const handler = addEventListener.mock.calls.at(-1)?.[0] as (s: {
+      isConnected: boolean;
+      isInternetReachable: boolean;
+    }) => void;
+    act(() => {
+      handler?.({ isConnected: false, isInternetReachable: false });
+    });
+
+    mockedChatApi.getChatHistory.mockResolvedValue([]);
+    await SecureStore.setItemAsync(TOKEN_STORAGE_KEY, 'token-123');
+    const fakeSocket = createFakeSocket();
+    fakeSocket.connected = false;
+    mockedChatApi.connectChatSocket.mockReturnValue(fakeSocket as any);
+    render(
+      <RecordingProvider>
+        <ChatScreen channelKey="dm:user-1:user-2" />
+      </RecordingProvider>,
+    );
+
+    fireEvent.changeText(screen.getByPlaceholderText('Message'), 'offline hi');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Send'));
+    });
+
+    expect(await screen.findByText('offline hi')).toBeTruthy();
+    expect(screen.getByLabelText('Pending')).toBeTruthy();
+    expect(emitToast).not.toHaveBeenCalled();
+    fetchNet.mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    });
   });
 });

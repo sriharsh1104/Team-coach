@@ -96,6 +96,15 @@ function parseClientPlatform(raw: unknown): VoiceClientPlatform {
   return raw === 'mobile' || raw === 'desktop' || raw === 'web' ? raw : 'web';
 }
 
+/** `direct:<sortedA>:<sortedB>` → the other person's id. */
+function directPeerId(roomKey: string, selfId: string): string | null {
+  const parts = roomKey.split(':');
+  if (parts.length !== 3 || parts[0] !== 'direct') return null;
+  if (parts[1] === selfId) return parts[2] || null;
+  if (parts[2] === selfId) return parts[1] || null;
+  return null;
+}
+
 /** "Alice joined…" / "Alice and Bob joined…" / "Alice, Bob and 2 others joined…" */
 function formatTeamJoinTitle(names: string[]): string {
   if (names.length === 1) return `${names[0]} joined Team Voice`;
@@ -126,6 +135,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
   private readonly guildRooms = new Map<string, GuildRoomState>();
   /** userId → last team-join roster push (ms). */
   private readonly teamJoinPushAt = new Map<string, number>();
+  /** Last direct-call ring per caller, so a reconnect does not ring again. */
+  private readonly directCallPushAt = new Map<string, number>();
   /** orgId → joiners waiting to be flushed as one combined push. */
   private readonly teamJoinBatches = new Map<
     string,
@@ -291,6 +302,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
             );
           });
         }
+        if (kind === 'direct') {
+          const video = socket.handshake.auth?.video === true;
+          void this.notifyDirectIncomingCall(socket, data, video).catch((err) => {
+            this.logger.warn(
+              `direct call push failed: ${(err as Error).message}`,
+            );
+          });
+        }
         next();
       } catch (err) {
         this.logger.warn(
@@ -420,6 +439,73 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           priority: 'high',
         });
       }
+    }
+    if (messages.length) await this.push.send(messages);
+  }
+
+  /**
+   * Ring the other person when a 1-on-1 call starts and they are not already
+   * in the pair room. Tap opens their call screen with the caller.
+   */
+  private async notifyDirectIncomingCall(
+    socket: Socket,
+    data: VoiceSocketData,
+    video: boolean,
+  ) {
+    const peerId = directPeerId(data.roomKey, data.userId);
+    if (!peerId) return;
+
+    const peers = await this.server.in(this.roomFor(data.roomKey)).fetchSockets();
+    const peerAlreadyIn = peers.some(
+      (s) => (s.data as Partial<VoiceSocketData>)?.userId === peerId,
+    );
+    if (peerAlreadyIn) return;
+    const selfReconnect = peers.some(
+      (s) =>
+        s.id !== socket.id &&
+        (s.data as Partial<VoiceSocketData>)?.userId === data.userId,
+    );
+    if (selfReconnect) return;
+
+    const now = Date.now();
+    const last = this.directCallPushAt.get(data.userId);
+    if (last !== undefined && now - last < 45_000) return;
+    this.directCallPushAt.set(data.userId, now);
+
+    const [caller, peer] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: data.userId },
+        select: { name: true, inGameName: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: peerId },
+        select: { expoPushToken: true },
+      }),
+    ]);
+    if (!peer) return;
+    const displayName =
+      caller?.inGameName?.trim() ||
+      caller?.name?.trim() ||
+      data.userName?.trim() ||
+      'Someone';
+
+    const messages: PushMessage[] = [];
+    for (const to of this.push.tokensFor(peer.expoPushToken)) {
+      messages.push({
+        to,
+        title: displayName,
+        body: video ? 'Incoming video call' : 'Incoming voice call',
+        data: {
+          type: 'voice_invite',
+          voiceRoom: 'direct',
+          peerId: data.userId,
+          peerName: displayName,
+          video: video ? '1' : '0',
+        },
+        collapseId: `direct-call:${data.roomKey}`,
+        channelId: 'voice',
+        priority: 'high',
+      });
     }
     if (messages.length) await this.push.send(messages);
   }

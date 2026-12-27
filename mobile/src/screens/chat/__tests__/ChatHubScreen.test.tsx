@@ -275,6 +275,14 @@ describe('ChatHubScreen', () => {
     expect(screen.getByLabelText('New chat')).toBeTruthy();
   });
 
+  it('opens New chat on a solid sheet so the inbox does not show through', async () => {
+    render(<ChatHubScreen />);
+    await screen.findByText('Team Chat');
+    fireEvent.press(screen.getByLabelText('New chat'));
+    expect(await screen.findByText('Choose a contact to start messaging')).toBeTruthy();
+    expect(screen.getByLabelText('Search contacts')).toBeTruthy();
+  });
+
   it('keeps Team Chat separate from DM names and shows member count', async () => {
     mockedChatApi.getChatChannels.mockResolvedValue({
       ...channelsResponse,

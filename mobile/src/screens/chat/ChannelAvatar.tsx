@@ -1,19 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Image } from 'expo-image';
 import { resolveMediaUrl } from '../../api/client';
 import { ThemeColors } from '../../theme';
 import { useThemedStyles } from '../../theme/useThemedStyles';
+import { AppIcon } from '../../ui/AppIcon';
 import { SoftPressable } from '../../ui/SoftPressable';
 
 type Props = {
   uri: string | null | undefined;
   size?: number;
   fallback?: string;
-  /** When true, tap opens a full-screen preview (group banner / photo). */
+  /** When true, tap opens a circular photo preview. */
   previewable?: boolean;
   /** Live presence — small green pip on the bottom-right (DM / member rows). */
   online?: boolean;
+  /** When set, the preview shows an edit control that can replace the photo. */
+  onEditPress?: () => void;
+  editAccessibilityLabel?: string;
 };
 
 /**
@@ -33,9 +44,15 @@ export function ChannelAvatar({
   fallback = '◈',
   previewable = true,
   online = false,
+  onEditPress,
+  editAccessibilityLabel = 'Edit photo',
 }: Props) {
   const [open, setOpen] = useState(false);
   const styles = useThemedStyles(avatarStyles);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const previewSize = Math.round(
+    Math.min(windowWidth, windowHeight) * 0.72,
+  );
   const resolved = resolveMediaUrl(uri);
   const cacheKey = useMemo(
     () => avatarCacheKey(uri) ?? avatarCacheKey(resolved),
@@ -92,7 +109,7 @@ export function ChannelAvatar({
     </View>
   );
 
-  if (!previewable || !resolved) {
+  if ((!previewable && !onEditPress) || (!resolved && !onEditPress)) {
     return body;
   }
 
@@ -101,7 +118,7 @@ export function ChannelAvatar({
       <SoftPressable
         onPress={() => setOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel="View group photo"
+        accessibilityLabel={resolved ? 'View photo' : editAccessibilityLabel}
         hitSlop={6}
         pressScale={0.94}
       >
@@ -113,7 +130,11 @@ export function ChannelAvatar({
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <View style={staticStyles.backdrop}>
+        <Pressable
+          style={staticStyles.backdrop}
+          onPress={() => setOpen(false)}
+          accessibilityLabel="Close photo"
+        >
           <Pressable
             style={staticStyles.closeBtn}
             onPress={() => setOpen(false)}
@@ -122,14 +143,53 @@ export function ChannelAvatar({
           >
             <Text style={staticStyles.closeIcon}>✕</Text>
           </Pressable>
-          <Image
-            source={{ uri: resolved, cacheKey }}
-            style={staticStyles.full}
-            contentFit="contain"
-            cachePolicy="memory-disk"
-            recyclingKey={cacheKey}
-          />
-        </View>
+          {onEditPress ? (
+            <Pressable
+              style={staticStyles.editBtn}
+              onPress={() => {
+                setOpen(false);
+                // Android drops the next activity if it launches while this
+                // Modal window is still dismissing.
+                setTimeout(() => onEditPress(), 350);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={editAccessibilityLabel}
+              hitSlop={8}
+            >
+              <AppIcon name="pencil-outline" size={20} color="#fff" />
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => undefined}
+            accessibilityRole="image"
+            accessibilityLabel="Profile photo"
+          >
+            <View
+              style={[
+                staticStyles.previewCircle,
+                {
+                  width: previewSize,
+                  height: previewSize,
+                  borderRadius: previewSize / 2,
+                },
+              ]}
+            >
+              {resolved ? (
+                <Image
+                  source={{ uri: resolved, cacheKey }}
+                  style={staticStyles.previewImg}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={cacheKey}
+                />
+              ) : (
+                <Text style={[styles.fallback, { fontSize: previewSize * 0.32 }]}>
+                  {fallback}
+                </Text>
+              )}
+            </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </>
   );
@@ -164,15 +224,35 @@ const staticStyles = StyleSheet.create({
     top: 48,
     right: 20,
     zIndex: 1,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editBtn: {
+    position: 'absolute',
+    top: 48,
+    right: 76,
+    zIndex: 1,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   closeIcon: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  full: { width: '100%', height: '80%' },
+  previewCircle: {
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(201,204,209,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  previewImg: { width: '100%', height: '100%' },
 });
 
 /** Theme-dependent — rebuilt live by useThemedStyles() on every theme change. */

@@ -26,7 +26,6 @@ import { AppUpdatePrompt } from './src/update/AppUpdatePrompt';
 import { installInviteLinkListener } from './src/invite/inviteLinks';
 import { startNetworkWatch } from './src/net/networkStatus';
 import { MaintenanceLock } from './src/ui/MaintenanceLock';
-import { OfflineBanner } from './src/ui/OfflineBanner';
 import { hydrateQueryCache } from './src/api/queryCache';
 import { startChatPushCapture } from './src/notifications/ChatNotificationBridge';
 import { startStepSyncOnAppActive } from './src/tracker/syncSteps';
@@ -102,7 +101,6 @@ function AppShell() {
           </LoaderProvider>
         </ToastProvider>
       </View>
-      <OfflineBanner />
       <AppUpdatePrompt />
       <StatusBar style={colors.statusBar} />
     </View>

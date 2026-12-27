@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { apiBaseUrl } from '../api/client';
+import { isOnline, subscribeNetworkStatus } from '../net/networkStatus';
 
 /**
  * Live round-trip time to the backend, game-style: GET /health every
@@ -11,9 +12,11 @@ import { apiBaseUrl } from '../api/client';
 const PING_INTERVAL_MS = 3000;
 const PING_TIMEOUT_MS = 5000;
 
-export type PingSample = { ms: number | null; failed: boolean };
+export type PingSample = { ms: number | null; failed: boolean; offline?: boolean };
 
-let sample: PingSample = { ms: null, failed: false };
+let sample: PingSample = isOnline()
+  ? { ms: null, failed: false, offline: false }
+  : { ms: null, failed: true, offline: true };
 const listeners = new Set<(s: PingSample) => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inflight = false;
@@ -31,6 +34,10 @@ function nowMs(): number {
 }
 
 async function pingOnce() {
+  if (!isOnline()) {
+    publish({ ms: null, failed: true, offline: true });
+    return;
+  }
   if (inflight) return;
   inflight = true;
   const controller = new AbortController();
@@ -44,9 +51,9 @@ async function pingOnce() {
       headers: { 'Cache-Control': 'no-cache' },
     });
     const ms = Math.max(1, Math.round(nowMs() - started));
-    publish({ ms, failed: !res.ok });
+    publish({ ms, failed: !res.ok, offline: !isOnline() });
   } catch {
-    publish({ ms: null, failed: true });
+    publish({ ms: null, failed: true, offline: !isOnline() });
   } finally {
     clearTimeout(timeout);
     inflight = false;
@@ -54,10 +61,10 @@ async function pingOnce() {
 }
 
 function schedule() {
-  if (timer) return;
+  if (timer || !isOnline()) return;
   timer = setTimeout(async () => {
     timer = null;
-    if (listeners.size === 0 || !foreground) return;
+    if (listeners.size === 0 || !foreground || !isOnline()) return;
     await pingOnce();
     schedule();
   }, PING_INTERVAL_MS);
@@ -65,6 +72,11 @@ function schedule() {
 
 function start() {
   if (listeners.size === 0 || !foreground) return;
+  if (!isOnline()) {
+    stop();
+    publish({ ms: null, failed: true, offline: true });
+    return;
+  }
   if (!timer) {
     void pingOnce().then(schedule);
   }
@@ -76,6 +88,17 @@ function stop() {
     timer = null;
   }
 }
+
+subscribeNetworkStatus((online) => {
+  if (!online) {
+    stop();
+    publish({ ms: null, failed: true, offline: true });
+    return;
+  }
+  // Immediately measure latency again on reconnect instead of waiting 3s.
+  stop();
+  start();
+});
 
 AppState.addEventListener('change', (state) => {
   foreground = state === 'active';
