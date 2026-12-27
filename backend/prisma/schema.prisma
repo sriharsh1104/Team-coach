@@ -211,6 +211,8 @@ model User {
   statusReplies         StatusReply[]
   statusReports         StatusReport[]
   viewOnceOpens         ChatViewOnceOpen[]
+  directCallsMade       DirectCall[]        @relation("DirectCallCaller")
+  directCallsReceived   DirectCall[]        @relation("DirectCallCallee")
   contentCreatorOf      ContentCreator[]    @relation("ContentCreatorUser")
   contentCreatorsAdded  ContentCreator[]    @relation("ContentCreatorAddedBy")
   staffOf               OrgStaff[]          @relation("OrgStaffUser")
@@ -1627,4 +1629,27 @@ model TryoutApplication {
 
   @@index([status, createdAt])
   @@index([email])
+}
+
+/// One 1-on-1 voice/video call. Written when the caller joins the pair room
+/// and closed when the ring is missed, declined, or the connected call ends.
+model DirectCall {
+  id          String    @id @default(cuid())
+  orgId       String
+  callerId    String
+  calleeId    String
+  video       Boolean   @default(false)
+  /// ringing | answered | missed | declined | cancelled | ended
+  status      String    @default("ringing")
+  startedAt   DateTime  @default(now())
+  answeredAt  DateTime?
+  endedAt     DateTime?
+  durationSec Int       @default(0)
+
+  caller User @relation("DirectCallCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee User @relation("DirectCallCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([callerId, startedAt])
+  @@index([calleeId, startedAt])
+  @@index([orgId, startedAt])
 }

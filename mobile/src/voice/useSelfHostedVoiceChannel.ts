@@ -19,6 +19,7 @@ import { AudioSession } from '@livekit/react-native';
 import { androidVoiceAudioConfig } from './voiceAudioProfile';
 import { connectVoiceSocket, logVoiceJoin, VoiceRoomKind } from '../api/voice';
 import { isDirectCallVideo } from './directCallIntent';
+import { getDirectCallSession } from './directCallSession';
 import { emitToast } from '../ui/toastBus';
 import {
   addVoiceNotificationActionListener,
@@ -1474,6 +1475,7 @@ export function useSelfHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
+    const peerName = getDirectCallSession().peer?.name ?? '';
     const title =
       room === 'guild'
         ? 'Guild Voice'
@@ -1482,9 +1484,12 @@ export function useSelfHostedVoiceChannel(
           : room === 'game'
           ? 'Game Voice'
           : room === 'direct'
-            ? 'Call'
+            ? peerName || 'Call'
             : 'Team Voice';
-    const text = 'You are in voice. Tap to return to the voice channel.';
+    const text =
+      room === 'direct'
+        ? 'Ongoing call. Tap to return.'
+        : 'You are in voice. Tap to return to the voice channel.';
     let graceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const pushNow = () => {
@@ -1494,9 +1499,17 @@ export function useSelfHostedVoiceChannel(
         room,
         gameRoomId: gameRoomId ?? undefined,
         peerId: peerId ?? undefined,
+        connectedAtMs: voiceBgConnectedAtRef.current ?? Date.now(),
+        peerName,
       });
     };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
+      // 1-on-1 is a phone call: keep the ongoing notification up even while
+      // the call screen is open, so switching to another app never drops it.
+      if (room === 'direct') {
+        pushNow();
+        return;
+      }
       if (appState !== 'background') return;
       const startedAt = voiceBgConnectedAtRef.current ?? Date.now();
       const wait = Math.max(0, 2500 - (Date.now() - startedAt));

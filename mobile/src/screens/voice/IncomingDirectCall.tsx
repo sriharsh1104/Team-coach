@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -8,13 +8,16 @@ import {
   Vibration,
   View,
 } from 'react-native';
+import { Audio } from 'expo-av';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '../../ui/AppIcon';
 import { haptic } from '../../ui/haptics';
+import { emitToast } from '../../ui/toastBus';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import {
   acceptIncomingDirectCall,
   declineIncomingDirectCall,
+  endDirectCallSession,
   getDirectCallSession,
   presentIncomingDirectCall,
   subscribeDirectCallSession,
@@ -22,6 +25,8 @@ import {
 import { navigateToVoice } from '../../navigation/navigationRef';
 import { unwrapPushData } from '../../notifications/unwrapPushData';
 import { useVoiceContext } from '../../voice/VoiceContext';
+import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
+import * as voiceApi from '../../api/voice';
 
 const RING_MS = 45_000;
 
@@ -35,6 +40,7 @@ function readDirectInvite(data: Record<string, unknown> | undefined) {
   if (!data) return null;
   const room = data.voiceRoom ?? data.room;
   const type = typeof data.type === 'string' ? data.type : '';
+  if (type === 'missed_call') return null;
   if (room !== 'direct' && type !== 'voice_invite') return null;
   if (room && room !== 'direct') return null;
   const peerId = typeof data.peerId === 'string' ? data.peerId : '';
@@ -46,14 +52,69 @@ function readDirectInvite(data: Record<string, unknown> | undefined) {
   };
 }
 
+async function notifyMissedCall(peer: {
+  id: string;
+  name: string;
+  video?: boolean;
+}) {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+    await Notifications.scheduleNotificationAsync({
+      identifier: `missed-call:${peer.id}`,
+      content: {
+        title: peer.video ? 'Missed Video Call' : 'Missed Call',
+        body: `${peer.name} called you`,
+        data: {
+          type: 'missed_call',
+          voiceRoom: 'direct',
+          peerId: peer.id,
+          peerName: peer.name,
+          video: peer.video ? '1' : '0',
+        },
+        ...(Platform.OS === 'android' ? { channelId: 'missed-calls' } : null),
+      } as import('expo-notifications').NotificationContentInput,
+      trigger: null,
+    });
+  } catch {
+    /* tray permission is optional */
+  }
+}
+
+async function stopRingSound(sound: Audio.Sound | null) {
+  if (!sound) return;
+  try {
+    await sound.stopAsync();
+  } catch {
+    /* already stopped */
+  }
+  try {
+    await sound.unloadAsync();
+  } catch {
+    /* already unloaded */
+  }
+}
+
 /** Full-screen incoming 1-on-1 call — Accept joins, Decline dismisses. */
 export function IncomingDirectCallHost() {
   const session = useDirectCallSession();
   const insets = useSafeAreaInsets();
   const { controller } = useVoiceContext();
+  const realtime = useOrgRealtimeOptional();
   const incoming = session.role === 'incoming' ? session.peer : null;
   const busy =
     controller?.status === 'connected' || controller?.status === 'connecting';
+  const soundRef = useRef<Audio.Sound | null>(null);
+
+  const ring = (invite: {
+    id: string;
+    name: string;
+    avatarUrl?: string | null;
+    video?: boolean;
+  }) => {
+    if (busy) return;
+    presentIncomingDirectCall(invite);
+  };
 
   // Foreground push: ring in-app instead of waiting for a notification tap.
   useEffect(() => {
@@ -68,25 +129,102 @@ export function IncomingDirectCallHost() {
         );
         const invite = readDirectInvite(data);
         if (!invite) return;
-        if (busy) return;
-        presentIncomingDirectCall(invite);
+        ring(invite);
       });
       remove = () => sub.remove();
     } catch {
       // Notifications unavailable — tap / deep link still opens the call.
     }
     return () => remove?.();
+    // ring closes over `busy`; rebind when the live call state changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy]);
+
+  // App open: SSE rings immediately, even when a push token is missing.
+  useEffect(() => {
+    if (!realtime) return;
+    return realtime.subscribe((event) => {
+      if (event.type === 'direct.call.incoming') {
+        const peerId = event.peerId?.trim();
+        if (!peerId) return;
+        ring({
+          id: peerId,
+          name: event.peerName?.trim() || 'Call',
+          avatarUrl: event.peerAvatarUrl ?? null,
+          video: !!event.video,
+        });
+        return;
+      }
+      if (event.type === 'direct.call.ended') {
+        const current = getDirectCallSession();
+        if (
+          current.role === 'incoming' &&
+          current.peer &&
+          (!event.peerId || current.peer.id === event.peerId)
+        ) {
+          const peer = current.peer;
+          declineIncomingDirectCall();
+          void notifyMissedCall(peer);
+        }
+        return;
+      }
+      if (event.type === 'direct.call.declined') {
+        const current = getDirectCallSession();
+        if (
+          current.peer &&
+          (!event.peerId || current.peer.id === event.peerId) &&
+          (current.role === 'outgoing' ||
+            current.role === 'accepted' ||
+            current.role === 'active')
+        ) {
+          controller?.leave();
+          endDirectCallSession();
+          emitToast(event.missed ? 'No Answer' : 'Call Declined');
+        }
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [realtime, busy, controller]);
 
   useEffect(() => {
     if (!incoming) return;
     Vibration.vibrate([0, 500, 400, 500, 400], true);
+    let cancelled = false;
+    void (async () => {
+      try {
+        await Audio.setAudioModeAsync({
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: false,
+          shouldDuckAndroid: false,
+        });
+        const created = await Audio.Sound.createAsync(
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require('../../../assets/sounds/incoming-call.wav'),
+          { isLooping: true, volume: 1 },
+        );
+        if (cancelled) {
+          await stopRingSound(created.sound);
+          return;
+        }
+        soundRef.current = created.sound;
+        await created.sound.playAsync();
+      } catch {
+        /* vibration still rings if the speaker path fails */
+      }
+    })();
     const timeout = setTimeout(() => {
+      const peer = incoming;
       declineIncomingDirectCall();
+      void voiceApi.declineDirectCall(peer.id, true);
+      void notifyMissedCall(peer);
     }, RING_MS);
     return () => {
+      cancelled = true;
       Vibration.cancel();
       clearTimeout(timeout);
+      const sound = soundRef.current;
+      soundRef.current = null;
+      void stopRingSound(sound);
     };
   }, [incoming]);
 
@@ -105,7 +243,9 @@ export function IncomingDirectCallHost() {
 
   const decline = () => {
     haptic('light');
+    const peerId = incoming.id;
     declineIncomingDirectCall();
+    void voiceApi.declineDirectCall(peerId);
   };
 
   return (

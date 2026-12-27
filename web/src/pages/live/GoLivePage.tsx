@@ -14,6 +14,7 @@ import {
   StreamPreset,
   createBlankPreset,
   joinIngestEndpoint,
+  normalizeDesktopIngestUrl,
   defaultLiveBitrate,
   liveBitrateBounds,
   liveOutputSize,
@@ -78,7 +79,7 @@ export function GoLivePage() {
   const applyPreset = useCallback((p: StreamPreset) => {
     setPresetId(p.id);
     setLabel(p.label);
-    setRtmpUrl(p.rtmpUrl);
+    setRtmpUrl(normalizeDesktopIngestUrl(p.rtmpUrl) || p.rtmpUrl);
     setStreamKey(p.streamKey);
     setTitle(p.title);
   }, []);
@@ -178,7 +179,9 @@ export function GoLivePage() {
       id: presetId || `${editPlatform}-${Date.now()}`,
       label: label.trim() || meta.label,
       platform: editPlatform,
-      rtmpUrl: rtmpUrl.trim() || meta.defaultUrl,
+      rtmpUrl:
+        normalizeDesktopIngestUrl(rtmpUrl.trim() || meta.defaultUrl) ||
+        meta.defaultUrl,
       streamKey: streamKey.trim(),
       title: title.trim(),
     };
@@ -346,30 +349,42 @@ export function GoLivePage() {
     'This desktop build is missing its bundled ffmpeg. Reinstall Sacred Esports from the latest release — ffmpeg ships inside the app (no winget/apt). On Linux, prefer an X11 session (or XWayland) for screen capture.';
 
   const streamDisabled =
-    busy || !ffmpegOk || !canUseDesktopLive() || capturing;
+    busy ||
+    !ffmpegOk ||
+    !canUseDesktopLive() ||
+    capturing ||
+    destinationsForGoLive.length === 0;
   const recordDisabled =
     busy || !ffmpegOk || !canUseDesktopLive() || capturing;
 
   return (
     <div className="page go-live-page">
-      <div className="go-live-stage" aria-hidden={!capturing}>
-        <div className="go-live-stage-fill">
-          <p>
-            {capturing
-              ? 'Full desktop is on the stream. Switch to the game — LIVE and the timer stay in the bar at the top.'
-              : `Output ${liveOutputSize(quality)} covers the whole frame. Start streaming, then open the game.`}
+      <header className="go-live-header">
+        <div>
+          <h1>Go Live</h1>
+          <p role="status" className="go-live-status-line">
+            {statusMsg ||
+              (ffmpegOk
+                ? 'Screen + system audio · pick platforms, then Start Streaming'
+                : 'Install ffmpeg to enable streaming')}
           </p>
         </div>
-      </div>
-      <header className="go-live-header">
-        <h1>Go Live</h1>
-        <p role="status" className="go-live-status-line">
-          {statusMsg ||
-            (ffmpegOk
-              ? 'Screen + system audio · pick platforms, then Start Streaming'
-              : 'Install ffmpeg to enable streaming')}
+        <p className="go-live-output-chip">
+          {liveOutputSize(quality)} · {bitrate} kbps
         </p>
       </header>
+
+      {capturing ? (
+        <div className="go-live-live-banner" role="status">
+          Full desktop is on the stream. Switch to the game — LIVE and the timer
+          stay in the bar at the top.
+        </div>
+      ) : (
+        <p className="muted go-live-lead">
+          Output {liveOutputSize(quality)} covers the whole frame. Start
+          streaming, then open the game.
+        </p>
+      )}
 
       {!ffmpegOk ? (
         <div className="go-live-setup" role="alert">
@@ -621,7 +636,9 @@ export function GoLivePage() {
                   title={
                     !ffmpegOk
                       ? 'Install ffmpeg, then Recheck ffmpeg above'
-                      : undefined
+                      : destinationsForGoLive.length === 0
+                        ? 'Add a stream URL and key in Settings'
+                        : undefined
                   }
                   onClick={() =>
                     void startCapture({ stream: true, record: false })
@@ -633,6 +650,10 @@ export function GoLivePage() {
                   <p className="muted go-live-controls-hint" role="status">
                     Start Streaming stays off until ffmpeg is installed — use
                     Recheck ffmpeg after installing.
+                  </p>
+                ) : destinationsForGoLive.length === 0 ? (
+                  <p className="muted go-live-controls-hint" role="status">
+                    Add a stream key in Settings, then Start Streaming.
                   </p>
                 ) : null}
               </>
@@ -661,8 +682,8 @@ export function GoLivePage() {
             {!streaming && !recording ? (
               <button
                 type="button"
-                className="btn btn-primary go-live-control-btn"
-                disabled={streamDisabled || destinationsForGoLive.length === 0}
+                className="btn go-live-control-btn"
+                disabled={streamDisabled}
                 onClick={() =>
                   void startCapture({ stream: true, record: true })
                 }
@@ -670,26 +691,6 @@ export function GoLivePage() {
                 Stream + Record
               </button>
             ) : null}
-
-            <button
-              type="button"
-              className="btn go-live-control-btn"
-              aria-disabled="true"
-              title="Virtual camera is not available in this app yet"
-              onClick={(e) => e.preventDefault()}
-            >
-              Start Virtual Camera
-            </button>
-
-            <button
-              type="button"
-              className="btn go-live-control-btn"
-              aria-disabled="true"
-              title="Studio mode / scenes are not available yet"
-              onClick={(e) => e.preventDefault()}
-            >
-              Studio Mode
-            </button>
 
             <button
               type="button"

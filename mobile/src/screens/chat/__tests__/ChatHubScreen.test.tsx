@@ -455,15 +455,15 @@ describe('ChatHubScreen', () => {
     );
     await screen.findByText('Organization Chat');
     fireEvent.press(screen.getByText('Organization Chat'));
-    await screen.findByLabelText('Join guild voice');
+    await screen.findByLabelText('Join organization voice');
 
     expect(screen.queryByLabelText('Join team voice')).toBeNull();
 
     await act(async () => {
-      fireEvent.press(screen.getByLabelText('Join guild voice'));
+      fireEvent.press(screen.getByLabelText('Join organization voice'));
     });
 
-    expect(navigate).toHaveBeenCalledWith('GuildVoice');
+    expect(navigate).toHaveBeenCalledWith('OrganizationVoice');
   });
 
   it('puts team voice next to the chat settings menu in the header', async () => {
@@ -474,6 +474,18 @@ describe('ChatHubScreen', () => {
 
     expect(screen.getByLabelText('Join team voice')).toBeTruthy();
     expect(screen.getByLabelText('Chat settings')).toBeTruthy();
+  });
+
+  it('opens Call History from the chats header when 1-on-1 voice is granted', async () => {
+    mockAuth.user = { id: 'user-1', name: 'Me', canDirectVoice: true };
+    const navigate = jest.fn();
+    render(
+      <NavigationContext.Provider value={{ navigate } as any}>
+        <ChatHubScreen />
+      </NavigationContext.Provider>,
+    );
+    fireEvent.press(await screen.findByLabelText('Call History'));
+    expect(navigate).toHaveBeenCalledWith('CallHistory');
   });
 
   it('puts a 1-on-1 voice button on a DM when both people are granted', async () => {
@@ -523,7 +535,8 @@ describe('ChatHubScreen', () => {
     fireEvent.press(screen.getByText('Teammate'));
     await screen.findByLabelText('Back');
 
-    expect(await screen.findByLabelText('1-on-1 voice call')).toBeTruthy();
+    expect(await screen.findByLabelText('Voice call')).toBeTruthy();
+    expect(screen.getByLabelText('Video call')).toBeTruthy();
   });
 
   it('hides the 1-on-1 voice button on a DM when the peer is not granted', async () => {
@@ -539,7 +552,7 @@ describe('ChatHubScreen', () => {
     fireEvent.press(screen.getByLabelText('Teammate, online'));
     await screen.findByLabelText('Back');
 
-    expect(screen.queryByLabelText('1-on-1 voice call')).toBeNull();
+    expect(screen.queryByLabelText('Voice call')).toBeNull();
   });
 
   it('opens the members list when the group chat title is pressed (Media stays a separate button)', async () => {

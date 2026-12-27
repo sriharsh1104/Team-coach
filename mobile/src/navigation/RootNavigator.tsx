@@ -31,6 +31,7 @@ import { HelpSupportScreen } from '../screens/HelpSupportScreen';
 import { AboutScreen } from '../screens/AboutScreen';
 import { PersonalSpaceScreen } from '../screens/PersonalSpaceScreen';
 import { BlockedUsersScreen } from '../screens/BlockedUsersScreen';
+import { CallHistoryScreen } from '../screens/voice/CallHistoryScreen';
 import { TwoFactorSetupScreen } from '../screens/TwoFactorSetupScreen';
 import { PermissionsScreen } from '../screens/PermissionsScreen';
 import { ProfileScreen } from '../screens/profile/ProfileScreen';
@@ -631,6 +632,11 @@ export function RootNavigator() {
               }
               options={detailOptions(() => ({ title: '1-on-1 Voice' }))}
             />
+            <MainStack.Screen
+              name="CallHistory"
+              component={CallHistoryScreen}
+              options={detailOptions(() => ({ title: 'Call History' }))}
+            />
           </MainStack.Navigator>,
           )}
           </FloatingTabBarHost>
@@ -1015,6 +1021,11 @@ export function RootNavigator() {
                 require('../screens/voice/DirectVoiceScreen').DirectVoiceScreen
               }
               options={detailOptions(() => ({ title: '1-on-1 Voice' }))}
+            />
+            <MainStack.Screen
+              name="CallHistory"
+              component={CallHistoryScreen}
+              options={detailOptions(() => ({ title: 'Call History' }))}
             />
           </MainStack.Navigator>,
           )}

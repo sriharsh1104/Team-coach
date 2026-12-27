@@ -23,6 +23,12 @@ export type OrgRealtimeType =
   | 'directVoice.changed'
   /** Someone joined/left team or guild voice — clients re-fetch occupancy. */
   | 'voice.occupancy'
+  /** 1-on-1: callee's phone should ring. */
+  | 'direct.call.incoming'
+  /** 1-on-1: caller hung up before the other person answered. */
+  | 'direct.call.ended'
+  /** 1-on-1: callee declined. */
+  | 'direct.call.declined'
   /** Status feed, views, reactions, or replies changed for this user. */
   | 'status.changed'
   | 'status.deleted'
@@ -35,7 +41,17 @@ export type OrgRealtimeEvent = {
   type: OrgRealtimeType;
   orgId?: string;
   at: string;
+  peerId?: string;
+  peerName?: string;
+  peerAvatarUrl?: string | null;
+  video?: boolean;
+  missed?: boolean;
 };
+
+export type OrgRealtimeExtra = Pick<
+  OrgRealtimeEvent,
+  'peerId' | 'peerName' | 'peerAvatarUrl' | 'video' | 'missed'
+>;
 
 /**
  * In-process fan-out for org-scoped Server-Sent Events. Fine for a single
@@ -67,18 +83,20 @@ export class RealtimeService {
     userId: string,
     type: Exclude<OrgRealtimeType, 'heartbeat'>,
     orgId?: string,
+    extra?: OrgRealtimeExtra,
   ) {
-    this.emit(RealtimeService.userKey(userId), type, orgId);
+    this.emit(RealtimeService.userKey(userId), type, orgId, extra);
   }
 
   private emit(
     key: string,
     type: Exclude<OrgRealtimeType, 'heartbeat'>,
     orgId?: string,
+    extra?: OrgRealtimeExtra,
   ) {
     const channel = this.channels.get(key);
     if (!channel) return;
-    channel.next({ type, orgId, at: new Date().toISOString() });
+    channel.next({ type, orgId, at: new Date().toISOString(), ...extra });
   }
 
   private channelFor(key: string): Subject<OrgRealtimeEvent> {

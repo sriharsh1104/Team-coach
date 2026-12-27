@@ -182,6 +182,55 @@ async function openWithViewIntent(fileUri: string): Promise<void> {
   });
 }
 
+const UPDATE_NOTIF_ID = 'sacred-update-download';
+const UPDATE_CHANNEL = 'sacred-update-download';
+
+async function ensureUpdateNotifications(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+    const current = await Notifications.getPermissionsAsync();
+    if (current.status !== 'granted') {
+      await Notifications.requestPermissionsAsync();
+    }
+    await Notifications.setNotificationChannelAsync(UPDATE_CHANNEL, {
+      name: 'App Updates',
+      importance: Notifications.AndroidImportance.DEFAULT,
+      showBadge: false,
+    });
+  } catch {
+    /* tray permission is optional — the download still runs */
+  }
+}
+
+async function postUpdateDownloadNotification(
+  fraction: number,
+  done = false,
+): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+    const percent = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+    await Notifications.scheduleNotificationAsync({
+      identifier: UPDATE_NOTIF_ID,
+      content: {
+        title: done ? 'Update Ready' : 'Downloading Update',
+        body: done
+          ? 'Open the app to install.'
+          : `Updating in the background · ${percent}%`,
+        sticky: !done,
+        data: { type: 'app_update' },
+        channelId: UPDATE_CHANNEL,
+      } as import('expo-notifications').NotificationContentInput,
+      trigger: null,
+    });
+  } catch {
+    /* notification permission is optional — the download still runs */
+  }
+}
+
 let inflightDownload: Promise<DownloadResult> | null = null;
 
 async function downloadViaNative(
@@ -197,7 +246,18 @@ async function downloadViaNative(
 
   const startedAt = Date.now();
   while (true) {
-    const state = native.getApkDownloadState();
+    let state: NativeDownloadState;
+    try {
+      state = native.getApkDownloadState();
+    } catch (err) {
+      // Android can pause JS the moment the user leaves the app. Keep waiting
+      // instead of aborting a download the foreground service still owns.
+      if (Date.now() - startedAt > 25_000 && !isNativeUpdateDownloadRunning(apkUrl)) {
+        throw err;
+      }
+      await sleep(400);
+      continue;
+    }
     if (state.status === 'running' || state.status === 'done') {
       onProgress?.(state.status === 'done' ? 1 : Math.max(0, Math.min(1, state.progress || 0)));
     }
@@ -211,7 +271,9 @@ async function downloadViaNative(
       throw new Error(state.error || 'download failed');
     }
     const staleDone = state.status === 'done' && !!state.url && state.url !== apkUrl;
-    if ((state.status === 'idle' || staleDone) && Date.now() - startedAt > 8000) {
+    // Give the foreground service time to boot. A short 8s window used to
+    // fail the update the moment Android paused JS after the user left the app.
+    if ((state.status === 'idle' || staleDone) && Date.now() - startedAt > 25_000) {
       throw new Error('background download did not start');
     }
     await sleep(400);
@@ -237,29 +299,54 @@ export async function downloadUpdate(
 
   inflightDownload = (async () => {
     try {
+      await ensureUpdateNotifications();
       const target = apkPath();
       try {
         const nativeResult = await downloadViaNative(apkUrl, version, target, onProgress);
         if (nativeResult) return nativeResult;
       } catch (err) {
-        console.warn('Background update download failed:', err);
-        return { ok: false as const };
+        console.warn('Background update download failed, retrying in-app:', err);
+        if (isNativeUpdateDownloadRunning(apkUrl)) {
+          const nativeResult = await downloadViaNative(apkUrl, version, target, onProgress);
+          if (nativeResult) return nativeResult;
+        }
       }
 
-      await FileSystem.deleteAsync(target, { idempotent: true });
-      const download = FileSystem.createDownloadResumable(apkUrl, target, {}, (p) => {
-        if (p.totalBytesExpectedToWrite > 0) {
-          onProgress?.(p.totalBytesWritten / p.totalBytesExpectedToWrite);
+      await postUpdateDownloadNotification(0);
+      if (!isNativeUpdateDownloadRunning(apkUrl)) {
+        await FileSystem.deleteAsync(target, { idempotent: true });
+      }
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const download = FileSystem.createDownloadResumable(apkUrl, target, {}, (p) => {
+            if (p.totalBytesExpectedToWrite > 0) {
+              const fraction = p.totalBytesWritten / p.totalBytesExpectedToWrite;
+              onProgress?.(fraction);
+              void postUpdateDownloadNotification(fraction);
+            }
+          });
+          const result = await download.downloadAsync();
+          if (!result || result.status !== 200) {
+            throw new Error(`download failed (${result?.status})`);
+          }
+          if (!(await apkLooksComplete(result.uri))) throw new Error('downloaded update is empty');
+          await writeMeta({ version, apkUrl, uri: result.uri });
+          onProgress?.(1);
+          await postUpdateDownloadNotification(1, true);
+          return { ok: true as const, uri: result.uri };
+        } catch (err) {
+          lastError = err;
+          if (attempt < 2) {
+            const wait = typeof jest !== 'undefined' ? 0 : 1200 * (attempt + 1);
+            if (wait) await sleep(wait);
+          }
         }
-      });
-      const result = await download.downloadAsync();
-      if (!result || result.status !== 200) throw new Error(`download failed (${result?.status})`);
-      if (!(await apkLooksComplete(result.uri))) throw new Error('downloaded update is empty');
-      await writeMeta({ version, apkUrl, uri: result.uri });
-      onProgress?.(1);
-      return { ok: true as const, uri: result.uri };
+      }
+      throw lastError instanceof Error ? lastError : new Error('download failed');
     } catch (err) {
       console.warn('In-app update download failed:', err);
+      void postUpdateDownloadNotification(0, false);
       return { ok: false as const };
     } finally {
       inflightDownload = null;

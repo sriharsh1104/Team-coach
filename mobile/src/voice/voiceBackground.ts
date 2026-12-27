@@ -14,6 +14,8 @@ type NativeVoiceService = {
     room: string,
     gameRoomId: string,
     peerId: string,
+    connectedAtMs: number,
+    peerName: string,
   ) => boolean;
   stopVoiceService?: () => boolean;
   addListener?: (
@@ -55,18 +57,48 @@ export function startVoiceBackground(
     room?: VoiceBackgroundRoom;
     gameRoomId?: string;
     peerId?: string;
+    connectedAtMs?: number;
+    peerName?: string;
   } = {},
 ): void {
   try {
-    loadNative()?.startVoiceService?.(
-      title,
-      text,
-      !!state.muted,
-      !!state.deafened,
-      state.room ?? 'team',
-      state.gameRoomId ?? '',
-      state.peerId ?? '',
-    );
+    const native = loadNative();
+    try {
+      native?.startVoiceService?.(
+        title,
+        text,
+        !!state.muted,
+        !!state.deafened,
+        state.room ?? 'team',
+        state.gameRoomId ?? '',
+        state.peerId ?? '',
+        state.connectedAtMs ?? 0,
+        state.peerName ?? '',
+      );
+    } catch {
+      // Older APKs still expose the 7-argument keep-alive entry point.
+      (
+        native?.startVoiceService as
+          | ((
+              title: string,
+              text: string,
+              muted: boolean,
+              deafened: boolean,
+              room: string,
+              gameRoomId: string,
+              peerId: string,
+            ) => boolean)
+          | undefined
+      )?.(
+        title,
+        text,
+        !!state.muted,
+        !!state.deafened,
+        state.room ?? 'team',
+        state.gameRoomId ?? '',
+        state.peerId ?? '',
+      );
+    }
   } catch (err) {
     console.warn('startVoiceBackground failed (voice still works in foreground):', err);
   }

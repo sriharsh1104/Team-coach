@@ -299,4 +299,25 @@ describe('native background APK download', () => {
     expect(FileSystem.createDownloadResumable).not.toHaveBeenCalled();
     expect(progress[progress.length - 1]).toBe(1);
   });
+
+  it('falls back to an in-app download with a status notification when native fails', async () => {
+    native.startApkDownload.mockReturnValue(false);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.deleteAsync.mockResolvedValue(undefined);
+    FileSystem.createDownloadResumable.mockImplementation(() => ({
+      downloadAsync: async () => {
+        finished = true;
+        return {
+          uri: 'file:///doc/sacred-update.apk',
+          status: 200,
+          headers: { 'Content-Length': '4096' },
+        };
+      },
+    }));
+    await expect(
+      appUpdate.downloadUpdate('https://example.com/app.apk', '1.0.3'),
+    ).resolves.toEqual({ ok: true, uri: 'file:///doc/sacred-update.apk' });
+    expect(FileSystem.createDownloadResumable).toHaveBeenCalled();
+  });
 });

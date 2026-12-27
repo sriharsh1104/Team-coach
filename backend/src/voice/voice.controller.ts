@@ -66,6 +66,25 @@ export class VoiceController {
     return this.voiceService.listDirectVoicePeers(user.userId);
   }
 
+  /** Callee declined (or missed) a 1-on-1 ring — notify the caller. */
+  @Post('direct/decline')
+  declineDirectCall(
+    @CurrentUser() user: { userId: string },
+    @Body() body: { peerId?: string; missed?: boolean },
+  ) {
+    return this.voiceService.declineDirectCall(
+      user.userId,
+      typeof body?.peerId === 'string' ? body.peerId : '',
+      body?.missed === true,
+    );
+  }
+
+  /** Recent 1-on-1 calls for this user, newest first. */
+  @Get('direct/history')
+  listDirectCallHistory(@CurrentUser() user: { userId: string }) {
+    return this.voiceService.listDirectCallHistory(user.userId);
+  }
+
   /**
    * Who is already in the voice channel (without joining). Used by the
    * voice lobby and the chat headset indicator.

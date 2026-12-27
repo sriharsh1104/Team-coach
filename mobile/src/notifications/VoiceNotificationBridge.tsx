@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { Linking, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { navigateToGameRoom, navigateToVoice } from '../navigation/navigationRef';
+import { navigationRef, navigateToGameRoom, navigateToVoice } from '../navigation/navigationRef';
 import {
   OpenVoiceRequest,
   parseVoiceDeepLink,
@@ -97,10 +97,24 @@ export function VoiceNotificationBridge() {
           type === 'voice_keepalive' ||
           type === 'voice_invite' ||
           type === 'voice_joined' ||
+          type === 'missed_call' ||
           typeof roomRaw === 'string';
         if (!isVoicePush) return;
         const key = `voice-push:${response.notification.request.identifier}`;
         if (handledKeys.has(key)) return;
+        if (type === 'missed_call') {
+          handledKeys.add(key);
+          try {
+            if (navigationRef.isReady()) {
+              navigationRef.navigate('CallHistory');
+            } else {
+              navigation.navigate('CallHistory');
+            }
+          } catch {
+            // Call History is missing on this stack — stay put.
+          }
+          return;
+        }
         if (roomRaw === 'direct') {
           const peerId = typeof data?.peerId === 'string' ? data.peerId : '';
           if (!peerId) return;
@@ -134,7 +148,11 @@ export function VoiceNotificationBridge() {
         .then((response) => {
           const date = (response as { notification?: { date?: number } } | null)
             ?.notification?.date;
-          if (typeof date === 'number' && Date.now() - date > 45_000) return;
+          const missed =
+            (response as { notification?: { request?: { content?: { data?: { type?: string } } } } } | null)
+              ?.notification?.request?.content?.data?.type === 'missed_call';
+          const maxAge = missed ? 24 * 60 * 60 * 1000 : 45_000;
+          if (typeof date === 'number' && Date.now() - date > maxAge) return;
           handle(response);
         })
         .catch(() => undefined);

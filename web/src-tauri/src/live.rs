@@ -250,6 +250,49 @@ fn profile_for(quality: &str, bitrate_kbps: Option<u32>) -> EncodeProfile {
     }
 }
 
+/// Bundled static ffmpeg cannot load the OS CA store, so RTMPS exits 251
+/// (`certificate verify failed`) before a single frame is sent. YouTube and
+/// Twitch still accept plain RTMP; rewrite those URLs. Kick stays on RTMPS
+/// and uses `-tls_verify 0` so the handshake can finish.
+fn rewrite_destination(url: &str) -> String {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let youtube = lower.contains("rtmp.youtube") || lower.contains("youtube.com");
+    let twitch = lower.contains("twitch.tv");
+    if (youtube || twitch) && lower.starts_with("rtmps://") {
+        let rest = &trimmed["rtmps://".len()..];
+        let rest = rest.replacen(":443/", "/", 1);
+        return format!("rtmp://{rest}");
+    }
+    trimmed.to_string()
+}
+
+fn destinations_need_rtmps(destinations: &[String]) -> bool {
+    destinations
+        .iter()
+        .any(|dest| dest.to_ascii_lowercase().starts_with("rtmps://"))
+}
+
+fn friendly_ffmpeg_error(detail: &str, status: &str) -> String {
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("certificate verify failed") {
+        return "Could not open a secure RTMPS connection (TLS certificate check failed). Try again — YouTube/Twitch now use RTMP.".into();
+    }
+    if lower.contains("connection refused") || lower.contains("failed to connect") {
+        return "Could not reach the stream server. Check the Stream URL and your internet.".into();
+    }
+    if lower.contains("error opening output") || lower.contains("input/output error") {
+        return "The stream server rejected the connection. Check the Stream URL and stream key, then start the YouTube/Twitch/Kick stream from the platform dashboard if needed.".into();
+    }
+    if lower.contains("x11grab") || lower.contains("cannot open display") {
+        return "Screen capture failed. On Linux use an X11 session (or XWayland) and try again.".into();
+    }
+    if !detail.is_empty() {
+        return format!("ffmpeg exited immediately: {detail}");
+    }
+    format!("ffmpeg exited immediately ({status}). Check screen capture and the stream URL/key.")
+}
+
 /// Escape a path/URL for ffmpeg's tee muxer (`| [ ] \`).
 fn escape_tee(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
@@ -331,7 +374,7 @@ fn silent_audio_args() -> Vec<String> {
     ]
 }
 
-fn audio_device_opens(ffmpeg: &str, format: &str) -> bool {
+fn audio_device_opens(ffmpeg: &str, format: &str, device: &str) -> bool {
     let mut child = match Command::new(ffmpeg)
         .args([
             "-hide_banner",
@@ -340,7 +383,7 @@ fn audio_device_opens(ffmpeg: &str, format: &str) -> bool {
             "-f",
             format,
             "-i",
-            "default",
+            device,
             "-t",
             "0.3",
             "-f",
@@ -383,26 +426,45 @@ fn is_video_capture_failure(err: &str) -> bool {
         || lower.contains("gdigrab")
         || lower.contains("cannot open display")
         || lower.contains("unable to capture")
-        || (lower.contains("video") && lower.contains("error"))
+        || lower.contains("screen capture failed")
 }
 
-/// Bundled static ffmpeg often ships without Pulse/PipeWire. Try real
-/// capture first, then fall back to silent AAC so YouTube still gets a stream.
+fn is_audio_capture_failure(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("pulse")
+        || lower.contains("alsa")
+        || lower.contains("wasapi")
+        || lower.contains("openal")
+        || lower.contains("audio")
+        || lower.contains("no such device")
+        || lower.contains("unknown input format")
+        || lower.contains("error opening input")
+}
+
+fn pulse_input(device: &str) -> Vec<String> {
+    vec!["-f".into(), "pulse".into(), "-i".into(), device.into()]
+}
+
+/// Bundled static ffmpeg often ships without Pulse/PipeWire. Prefer desktop
+/// monitor audio, then the default input, then silent AAC so YouTube still
+/// gets a stream.
 fn audio_input_plans(ffmpeg: &str) -> Vec<Vec<String>> {
     let devices = ffmpeg_devices(ffmpeg);
     let mut plans: Vec<Vec<String>> = Vec::new();
 
     #[cfg(target_os = "linux")]
     {
-        if device_listed(&devices, "pulse") && audio_device_opens(ffmpeg, "pulse") {
-            plans.push(vec![
-                "-f".into(),
-                "pulse".into(),
-                "-i".into(),
-                "default".into(),
-            ]);
+        if device_listed(&devices, "pulse") {
+            // Pulse "default" is the microphone. Go Live needs game/system
+            // audio, which Pulse exposes as default.monitor.
+            if audio_device_opens(ffmpeg, "pulse", "default.monitor") {
+                plans.push(pulse_input("default.monitor"));
+            }
+            if audio_device_opens(ffmpeg, "pulse", "default") {
+                plans.push(pulse_input("default"));
+            }
         }
-        if device_listed(&devices, "alsa") && audio_device_opens(ffmpeg, "alsa") {
+        if device_listed(&devices, "alsa") && audio_device_opens(ffmpeg, "alsa", "default") {
             plans.push(vec![
                 "-f".into(),
                 "alsa".into(),
@@ -414,7 +476,7 @@ fn audio_input_plans(ffmpeg: &str) -> Vec<Vec<String>> {
 
     #[cfg(target_os = "windows")]
     {
-        if device_listed(&devices, "wasapi") && audio_device_opens(ffmpeg, "wasapi") {
+        if device_listed(&devices, "wasapi") && audio_device_opens(ffmpeg, "wasapi", "default") {
             plans.push(vec![
                 "-f".into(),
                 "wasapi".into(),
@@ -545,8 +607,14 @@ fn build_ffmpeg_args(
         return Err("No stream destinations or recording path".into());
     }
 
+    if destinations_need_rtmps(destinations) {
+        // Static ffmpeg cannot verify platform TLS certificates; without this
+        // every RTMPS publish dies immediately with exit 251.
+        args.extend(["-tls_verify".into(), "0".into()]);
+    }
+
     if destinations.len() <= 1 && record_path.is_none() {
-        // Single RTMPS — avoid tee (slightly more reliable for one URL).
+        // Single RTMP — avoid tee (slightly more reliable for one URL).
         args.extend(["-f".into(), "flv".into(), destinations[0].clone()]);
     } else {
         args.extend(["-f".into(), "tee".into(), tee_parts.join("|")]);
@@ -577,6 +645,13 @@ fn spawn_and_settle(ffmpeg: &str, args: &[String]) -> Result<Child, String> {
                     || line.contains("Connection")
                     || line.contains("Unknown input format")
                     || line.contains("No such device")
+                    || line.contains("certificate")
+                    || line.contains("rtmp")
+                    || line.contains("tls")
+                    || line.contains("pulse")
+                    || line.contains("alsa")
+                    || line.contains("wasapi")
+                    || line.contains("Failed")
                 {
                     eprintln!("[go-live] {line}");
                 }
@@ -593,7 +668,7 @@ fn spawn_and_settle(ffmpeg: &str, args: &[String]) -> Result<Child, String> {
     }
 
     // Brief settle — if ffmpeg dies immediately, surface a clear error.
-    thread::sleep(std::time::Duration::from_millis(900));
+    thread::sleep(std::time::Duration::from_millis(1800));
     match child.try_wait() {
         Ok(Some(status)) => {
             thread::sleep(std::time::Duration::from_millis(80));
@@ -609,18 +684,13 @@ fn spawn_and_settle(ffmpeg: &str, args: &[String]) -> Result<Child, String> {
                                 || lower.contains("unknown input")
                                 || lower.contains("no such")
                                 || lower.contains("failed")
+                                || lower.contains("certificate")
                         })
                         .unwrap_or("")
                         .to_string()
                 })
                 .unwrap_or_default();
-            if detail.is_empty() {
-                Err(format!(
-                    "ffmpeg exited immediately ({status}). Check screen capture and the stream URL/key."
-                ))
-            } else {
-                Err(format!("ffmpeg exited immediately: {detail}"))
-            }
+            Err(friendly_ffmpeg_error(&detail, &status.to_string()))
         }
         Ok(None) => Ok(child),
         Err(e) => Err(format!("ffmpeg status check failed: {e}")),
@@ -687,7 +757,7 @@ pub fn live_start(
     let ffmpeg = resolve_ffmpeg().ok_or_else(|| ffmpeg_install_hint().to_string())?;
     let dests: Vec<String> = destinations
         .into_iter()
-        .map(|d| d.trim().to_string())
+        .map(|d| rewrite_destination(&d))
         .filter(|d| !d.is_empty())
         .collect();
     if dests.is_empty() && !record {
@@ -742,6 +812,11 @@ pub fn live_start(
             Err(err) => {
                 last_error = err;
                 if is_video_capture_failure(&last_error) {
+                    break;
+                }
+                // A bad stream key / RTMP reject is not an audio problem —
+                // retrying silent capture would just delay the real error.
+                if !is_audio_capture_failure(&last_error) {
                     break;
                 }
                 let more = index + 1 < audio_plans.len();
@@ -806,5 +881,32 @@ mod tests {
         assert!(silent[3].contains("anullsrc"));
         assert!(super::device_listed(" D  x11grab\n D  alsa\n", "alsa"));
         assert!(!super::device_listed(" D  x11grab\n D  alsa\n", "pulse"));
+        assert!(super::is_audio_capture_failure(
+            "ffmpeg exited immediately: [pulse @ 0x1] No such device"
+        ));
+        assert!(!super::is_audio_capture_failure(
+            "The stream server rejected the connection. Check the Stream URL and stream key"
+        ));
+        assert!(super::is_video_capture_failure(
+            "Screen capture failed. On Linux use an X11 session (or XWayland) and try again."
+        ));
+    }
+
+    #[test]
+    fn rewrites_youtube_and_twitch_rtmps_to_rtmp() {
+        assert_eq!(
+            super::rewrite_destination("rtmps://a.rtmp.youtube.com:443/live2/abc"),
+            "rtmp://a.rtmp.youtube.com/live2/abc"
+        );
+        assert_eq!(
+            super::rewrite_destination("rtmps://live.twitch.tv/app/xyz"),
+            "rtmp://live.twitch.tv/app/xyz"
+        );
+        assert_eq!(
+            super::rewrite_destination(
+                "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/kick"
+            ),
+            "rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/kick"
+        );
     }
 }

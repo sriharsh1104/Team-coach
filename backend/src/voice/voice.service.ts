@@ -12,6 +12,7 @@ import {
 } from '../common/push-notification.service';
 import { MembershipService } from '../membership/membership.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { MediasoupSfuService } from './mediasoup-sfu.service';
 import { VoiceGateway } from './voice.gateway';
 import {
@@ -66,6 +67,7 @@ export class VoiceService {
     private readonly membershipService: MembershipService,
     private readonly voiceGateway: VoiceGateway,
     private readonly pushNotifications: PushNotificationService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /**
@@ -403,6 +405,78 @@ export class VoiceService {
       if (now - at >= VOICE_INVITE_COOLDOWN_MS)
         this.inviteCooldowns.delete(key);
     }
+  }
+
+  /**
+   * Callee tapped Decline (or the ring timed out). Tell the caller so their
+   * phone stops ringing instead of waiting out the 45s no-answer window.
+   */
+  async declineDirectCall(
+    userId: string,
+    peerId: string,
+    missed = false,
+  ) {
+    const access = await resolveDirectRoomAccess(this.prisma, userId, peerId);
+    this.realtime.publishToUser(peerId, 'direct.call.declined', access.orgId, {
+      peerId: userId,
+      missed,
+    });
+    const open = await this.prisma.directCall.findFirst({
+      where: {
+        callerId: peerId,
+        calleeId: userId,
+        status: 'ringing',
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+    if (open) {
+      await this.prisma.directCall.update({
+        where: { id: open.id },
+        data: {
+          status: missed ? 'missed' : 'declined',
+          endedAt: new Date(),
+        },
+      });
+    }
+    return { ok: true };
+  }
+
+  async listDirectCallHistory(userId: string) {
+    const me = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { canDirectVoice: true },
+    });
+    if (!me?.canDirectVoice) return { calls: [] };
+
+    const rows = await this.prisma.directCall.findMany({
+      where: { OR: [{ callerId: userId }, { calleeId: userId }] },
+      orderBy: { startedAt: 'desc' },
+      take: 60,
+      include: {
+        caller: { select: { id: true, name: true, inGameName: true, avatarUrl: true } },
+        callee: { select: { id: true, name: true, inGameName: true, avatarUrl: true } },
+      },
+    });
+
+    return {
+      calls: rows.map((row) => {
+        const outgoing = row.callerId === userId;
+        const peer = outgoing ? row.callee : row.caller;
+        return {
+          id: row.id,
+          peerId: peer.id,
+          peerName: peer.inGameName?.trim() || peer.name,
+          peerAvatarUrl: peer.avatarUrl,
+          video: row.video,
+          outgoing,
+          status: row.status,
+          startedAt: row.startedAt.toISOString(),
+          answeredAt: row.answeredAt?.toISOString() ?? null,
+          endedAt: row.endedAt?.toISOString() ?? null,
+          durationSec: row.durationSec,
+        };
+      }),
+    };
   }
 
   /**

@@ -56,6 +56,7 @@ export function AppUpdatePrompt() {
   const installing = progress !== null && !!downloadedUri;
   const downloadingRef = useRef(false);
   downloadingRef.current = downloading;
+  const wantDownloadRef = useRef(false);
   const infoRef = useRef(info);
   infoRef.current = info;
 
@@ -72,15 +73,20 @@ export function AppUpdatePrompt() {
   const resumeDownload = useCallback(async (next: UpdateInfo) => {
     if (!next.apkUrl || !next.latestVersion) return;
     if (downloadingRef.current) return;
-    if (!isNativeUpdateDownloadRunning(next.apkUrl)) return;
+    const nativeRunning = isNativeUpdateDownloadRunning(next.apkUrl);
+    if (!nativeRunning && !wantDownloadRef.current) return;
     setInstallLater(false);
+    setBackgrounded(true);
     setProgress((current) => current ?? 0);
+    wantDownloadRef.current = true;
     const result = await downloadUpdate(next.apkUrl, next.latestVersion, setProgress);
     if (!result.ok) {
+      wantDownloadRef.current = false;
       setProgress(null);
       emitToast('Could not download the update. Check your internet and try again.');
       return;
     }
+    wantDownloadRef.current = false;
     setDownloadedUri(result.uri);
     setProgress(null);
   }, []);
@@ -97,7 +103,12 @@ export function AppUpdatePrompt() {
   useEffect(() => {
     void check();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
+      if (state !== 'active') {
+        // Leaving the app mid-download: keep the transfer going and show
+        // the status-bar notification instead of the blocking dialog.
+        if (downloadingRef.current) setBackgrounded(true);
+        return;
+      }
       if (Date.now() - lastCheck.current > RECHECK_MS) {
         void check();
         return;
@@ -119,14 +130,19 @@ export function AppUpdatePrompt() {
     setBackgrounded(false);
     setInstallLater(false);
     setProgress(0);
+    wantDownloadRef.current = true;
     const result = await downloadUpdate(info.apkUrl, info.latestVersion, setProgress);
     if (!result.ok) {
+      wantDownloadRef.current = false;
       setProgress(null);
       emitToast('Could not download the update. Check your internet and try again.');
       return;
     }
+    wantDownloadRef.current = false;
     setDownloadedUri(result.uri);
-    if (thenInstall && !backgroundedRef.current) {
+    const appState = AppState.currentState;
+    const appAway = appState === 'background' || appState === 'inactive';
+    if (thenInstall && !appAway && !backgroundedRef.current) {
       await runInstall(result.uri);
       return;
     }

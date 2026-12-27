@@ -21,14 +21,14 @@ export const LIVE_PLATFORMS: Array<{
   {
     id: 'youtube',
     label: 'YouTube',
-    defaultUrl: 'rtmps://a.rtmp.youtube.com:443/live2',
-    urlHint: 'YouTube Stream URL (RTMPS)',
+    defaultUrl: 'rtmp://a.rtmp.youtube.com/live2',
+    urlHint: 'YouTube Stream URL',
     keyHint: 'YouTube Stream Key',
   },
   {
     id: 'twitch',
     label: 'Twitch',
-    defaultUrl: 'rtmps://live.twitch.tv/app',
+    defaultUrl: 'rtmp://live.twitch.tv/app',
     urlHint: 'Twitch Ingest URL',
     keyHint: 'Twitch Stream Key',
   },
@@ -98,7 +98,7 @@ export function upsertPreset(preset: StreamPreset): StreamPreset[] {
   all.push({
     ...preset,
     label: preset.label.trim() || createBlankPreset(preset.platform).label,
-    rtmpUrl: preset.rtmpUrl.trim(),
+    rtmpUrl: normalizeDesktopIngestUrl(preset.rtmpUrl) || preset.rtmpUrl.trim(),
     streamKey: preset.streamKey.trim(),
     title: preset.title.trim(),
   });
@@ -193,7 +193,7 @@ export function joinIngestEndpoint(baseRaw: string, keyRaw: string): string | nu
   const key = keyRaw.trim().replace(/\s+/g, '').replace(/^\//, '');
   let base = baseRaw.trim().replace(/\s+/g, '').replace(/\/$/, '');
   if (!base) return null;
-  base = normalizeIngestBase(base);
+  base = normalizeDesktopIngestUrl(base);
 
   if (/^srt:\/\//i.test(base)) {
     if (/streamid=[^&]+/i.test(base)) return base;
@@ -209,13 +209,17 @@ export function joinIngestEndpoint(baseRaw: string, keyRaw: string): string | nu
   return null;
 }
 
-function normalizeIngestBase(base: string): string {
-  const youtube =
-    /youtube\.com|youtu\.be|rtmp\.youtube/i.test(base);
-  const kick = /live-video\.net|kick\.com/i.test(base);
-  let out = base;
-  if ((youtube || kick) && /^rtmp:\/\//i.test(out)) {
-    out = `rtmps://${out.slice('rtmp://'.length)}`;
+/** Desktop static ffmpeg cannot verify RTMPS certificates, so YouTube and
+ * Twitch publish over plain RTMP. Kick stays on RTMPS. */
+export function normalizeDesktopIngestUrl(base: string): string {
+  const youtube = /youtube\.com|youtu\.be|rtmp\.youtube/i.test(base);
+  const twitch = /twitch\.tv/i.test(base);
+  let out = base.trim();
+  if ((youtube || twitch) && /^rtmps:\/\//i.test(out)) {
+    out = `rtmp://${out.slice('rtmps://'.length)}`.replace(
+      /^(rtmp:\/\/[^/]+):443\//i,
+      '$1/',
+    );
   }
   return out.replace(/\/$/, '');
 }

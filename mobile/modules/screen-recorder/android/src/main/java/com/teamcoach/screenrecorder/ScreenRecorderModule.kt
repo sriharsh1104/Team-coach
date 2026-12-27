@@ -58,7 +58,9 @@ class ScreenRecorderModule : Module() {
         deafened: Boolean,
         room: String,
         gameRoomId: String,
-        peerId: String ->
+        peerId: String,
+        connectedAtMs: Double,
+        peerName: String ->
       val context = appContext.reactContext ?: return@Function false
       val intent = Intent(context, VoiceKeepAliveService::class.java).apply {
         action = VoiceKeepAliveService.ACTION_START
@@ -69,6 +71,8 @@ class ScreenRecorderModule : Module() {
         putExtra(VoiceKeepAliveService.EXTRA_ROOM, room)
         putExtra(VoiceKeepAliveService.EXTRA_GAME_ROOM_ID, gameRoomId)
         putExtra(VoiceKeepAliveService.EXTRA_PEER_ID, peerId)
+        putExtra(VoiceKeepAliveService.EXTRA_CONNECTED_AT, connectedAtMs.toLong())
+        putExtra(VoiceKeepAliveService.EXTRA_PEER_NAME, peerName)
       }
       try {
         if (android.os.Build.VERSION.SDK_INT >= 26) {

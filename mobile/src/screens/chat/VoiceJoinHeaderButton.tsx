@@ -19,9 +19,7 @@ function voiceLabel(
   count: number,
 ): string {
   if (room === 'direct') {
-    return count > 0
-      ? `1-on-1 voice call, ${count} already in`
-      : '1-on-1 voice call';
+    return 'Voice call';
   }
   if (room === 'organization') {
     return count > 0
@@ -39,17 +37,22 @@ function voiceLabel(
 }
 
 /**
- * Headset + live occupancy avatars for the chat header (next to the ⋮ menu).
- * Team/guild rooms and admin-granted 1-on-1 (from a DM) share this control.
+ * Chat header call control. Team/guild rooms keep the Discord-style headset
+ * + occupancy. A 1-on-1 DM uses a phone icon — tapping it rings the other
+ * person, it does not drop you into a joinable room.
  */
 export function VoiceJoinHeaderButton({ room, peerId, onPress }: Props) {
   const { colors } = useTheme();
-  const { occupancy } = useVoiceOccupancy(room, { peerId });
-  const count = occupancy.count;
+  const isDirect = room === 'direct';
+  const { occupancy } = useVoiceOccupancy(room, {
+    peerId,
+    enabled: !isDirect,
+  });
+  const count = isDirect ? 0 : occupancy.count;
 
   return (
     <View style={styles.wrap}>
-      {count > 0 ? (
+      {!isDirect && count > 0 ? (
         <View
           style={styles.avatars}
           accessibilityElementsHidden
@@ -85,7 +88,11 @@ export function VoiceJoinHeaderButton({ room, peerId, onPress }: Props) {
         pressScale={0.92}
         style={styles.btn}
       >
-        <AppIcon name="headset" size={22} color={count > 0 ? colors.link : colors.icon} />
+        <AppIcon
+          name={isDirect ? 'phone' : 'headset'}
+          size={22}
+          color={count > 0 ? colors.link : colors.icon}
+        />
         {count > 0 ? (
           <View style={[styles.badge, { backgroundColor: colors.link }]}>
             <Text style={styles.badgeText}>{count > 9 ? '9+' : String(count)}</Text>

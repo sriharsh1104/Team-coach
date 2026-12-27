@@ -486,8 +486,9 @@ function FullscreenVideoCall({
   const { width, height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
-  // 1-on-1: tap the small tile to swap who is fullscreen.
+  // 1-on-1: double-tap the small tile to swap who is fullscreen.
   const [swapped, setSwapped] = useState(false);
+  const lastPipTapAt = useRef(0);
   const remoteJoined = voice.participants.length > 0;
   const duration = useCallDuration(
     voice.connectedAt,
@@ -534,6 +535,12 @@ function FullscreenVideoCall({
     return () => navigation.setOptions({ headerShown: true });
   }, [navigation]);
 
+  // Other person on camera → they take the big view. Local stays the PiP
+  // until the user double-taps to swap.
+  useEffect(() => {
+    if (!bothLive) setSwapped(false);
+  }, [bothLive]);
+
   // Caller only mounts this while showCameraStage is true, but a camera can
   // close between renders — bail to nothing for one frame rather than crash;
   // the parent flips back to the roster list right behind it.
@@ -576,14 +583,21 @@ function FullscreenVideoCall({
   const selfPreview = pip ? (
     <Pressable
       onPress={() => {
-        if (isDirect && bothLive) setSwapped((v) => !v);
+        if (!isDirect || !bothLive) return;
+        const now = Date.now();
+        if (now - lastPipTapAt.current < 320) {
+          lastPipTapAt.current = 0;
+          setSwapped((v) => !v);
+          return;
+        }
+        lastPipTapAt.current = now;
       }}
       style={[
         styles.vcSelfPreview,
         { width: pipW, height: pipH, bottom: insets.bottom + 108 },
       ]}
       accessibilityRole="button"
-      accessibilityLabel="Swap cameras"
+      accessibilityLabel="Double tap to swap cameras"
     >
       {RtcView && pip.streamURL ? (
         <RtcView

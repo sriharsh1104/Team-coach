@@ -12,6 +12,9 @@ export type OrgRealtimeEvent = {
     | 'directVoice.changed'
     /** Someone joined/left team or guild voice — refresh occupancy. */
     | 'voice.occupancy'
+    | 'direct.call.incoming'
+    | 'direct.call.ended'
+    | 'direct.call.declined'
     | 'status.changed'
     | 'status.deleted'
     | 'status.viewed'
@@ -20,6 +23,11 @@ export type OrgRealtimeEvent = {
     | 'heartbeat';
   orgId?: string;
   at: string;
+  peerId?: string;
+  peerName?: string;
+  peerAvatarUrl?: string | null;
+  video?: boolean;
+  missed?: boolean;
 };
 
 /**

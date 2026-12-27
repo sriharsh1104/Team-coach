@@ -26,6 +26,7 @@ import {
   startVoiceBackground,
   stopVoiceBackground,
 } from './voiceBackground';
+import { getDirectCallSession } from './directCallSession';
 import {
   VoiceChannelController,
   VoiceChannelStatus,
@@ -1244,8 +1245,11 @@ export function useHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
-    const title = isGuild ? 'Guild Voice' : isDirect ? 'Call' : 'Team Voice';
-    const text = 'You are in voice. Tap to return to the voice channel.';
+    const peerName = getDirectCallSession().peer?.name ?? '';
+    const title = isGuild ? 'Guild Voice' : isDirect ? peerName || 'Call' : 'Team Voice';
+    const text = isDirect
+      ? 'Ongoing call. Tap to return.'
+      : 'You are in voice. Tap to return to the voice channel.';
     // This used to always collapse to 'team'/'guild' — a Direct call's
     // notification said "Team Voice" and tapping it opened Team Voice
     // instead of the actual 1-on-1 call.
@@ -1258,9 +1262,15 @@ export function useHostedVoiceChannel(
         deafened: isDeafened,
         room,
         peerId,
+        connectedAtMs: voiceBgConnectedAtRef.current ?? Date.now(),
+        peerName,
       });
     };
     const pushIfBackgrounded = (appState: AppStateStatus) => {
+      if (isDirect) {
+        pushNow();
+        return;
+      }
       if (appState !== 'background') return;
       const startedAt = voiceBgConnectedAtRef.current ?? Date.now();
       const wait = Math.max(0, 2500 - (Date.now() - startedAt));

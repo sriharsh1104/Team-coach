@@ -304,6 +304,11 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         }
         if (kind === 'direct') {
           const video = socket.handshake.auth?.video === true;
+          void this.trackDirectCallJoin(data, video).catch((err) => {
+            this.logger.warn(
+              `direct call history failed: ${(err as Error).message}`,
+            );
+          });
           void this.notifyDirectIncomingCall(socket, data, video).catch((err) => {
             this.logger.warn(
               `direct call push failed: ${(err as Error).message}`,
@@ -475,7 +480,7 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
     const [caller, peer] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: data.userId },
-        select: { name: true, inGameName: true },
+        select: { name: true, inGameName: true, avatarUrl: true },
       }),
       this.prisma.user.findUnique({
         where: { id: peerId },
@@ -488,6 +493,14 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
       caller?.name?.trim() ||
       data.userName?.trim() ||
       'Someone';
+
+    // Foreground apps listen on SSE — don't wait for a push token.
+    this.realtime.publishToUser(peerId, 'direct.call.incoming', data.orgId, {
+      peerId: data.userId,
+      peerName: displayName,
+      peerAvatarUrl: caller?.avatarUrl ?? data.avatarUrl ?? null,
+      video,
+    });
 
     const messages: PushMessage[] = [];
     for (const to of this.push.tokensFor(peer.expoPushToken)) {
@@ -504,6 +517,117 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         },
         collapseId: `direct-call:${data.roomKey}`,
         channelId: 'voice',
+        priority: 'high',
+      });
+    }
+    if (messages.length) await this.push.send(messages);
+  }
+
+  private async trackDirectCallJoin(data: VoiceSocketData, video: boolean) {
+    const peerId = directPeerId(data.roomKey, data.userId);
+    if (!peerId) return;
+    const open = await this.prisma.directCall.findFirst({
+      where: {
+        status: { in: ['ringing', 'answered'] },
+        OR: [
+          { callerId: data.userId, calleeId: peerId },
+          { callerId: peerId, calleeId: data.userId },
+        ],
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+    if (open?.status === 'ringing' && open.calleeId === data.userId) {
+      await this.prisma.directCall.update({
+        where: { id: open.id },
+        data: { status: 'answered', answeredAt: new Date() },
+      });
+      return;
+    }
+    if (open) return;
+    await this.prisma.directCall.create({
+      data: {
+        orgId: data.orgId,
+        callerId: data.userId,
+        calleeId: peerId,
+        video,
+        status: 'ringing',
+      },
+    });
+  }
+
+  private async finishDirectCall(data: VoiceSocketData, peerStillIn: boolean) {
+    const peerId = directPeerId(data.roomKey, data.userId);
+    if (!peerId) return;
+    const open = await this.prisma.directCall.findFirst({
+      where: {
+        status: { in: ['ringing', 'answered'] },
+        OR: [
+          { callerId: data.userId, calleeId: peerId },
+          { callerId: peerId, calleeId: data.userId },
+        ],
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+    if (!open) return;
+    const now = new Date();
+    if (open.status === 'ringing') {
+      if (peerStillIn) return;
+      const missed = data.userId === open.callerId;
+      await this.prisma.directCall.update({
+        where: { id: open.id },
+        data: {
+          status: missed ? 'missed' : 'cancelled',
+          endedAt: now,
+        },
+      });
+      if (missed) {
+        void this.notifyMissedDirectCall(open.calleeId, data, open.video).catch(
+          (err) => {
+            this.logger.warn(
+              `missed call push failed: ${(err as Error).message}`,
+            );
+          },
+        );
+      }
+      return;
+    }
+    const started = open.answeredAt ?? open.startedAt;
+    const durationSec = Math.max(
+      0,
+      Math.round((now.getTime() - started.getTime()) / 1000),
+    );
+    await this.prisma.directCall.update({
+      where: { id: open.id },
+      data: { status: 'ended', endedAt: now, durationSec },
+    });
+  }
+
+  private async notifyMissedDirectCall(
+    calleeId: string,
+    caller: VoiceSocketData,
+    video: boolean,
+  ) {
+    const peer = await this.prisma.user.findUnique({
+      where: { id: calleeId },
+      select: { expoPushToken: true },
+    });
+    if (!peer) return;
+    const displayName = caller.userName?.trim() || 'Someone';
+    const messages: PushMessage[] = [];
+    for (const to of this.push.tokensFor(peer.expoPushToken)) {
+      messages.push({
+        to,
+        title: video ? 'Missed Video Call' : 'Missed Call',
+        body: `${displayName} called you`,
+        data: {
+          type: 'missed_call',
+          voiceRoom: 'direct',
+          peerId: caller.userId,
+          peerName: displayName,
+          video: video ? '1' : '0',
+        },
+        collapseId: `missed-call:${caller.userId}`,
+        channelId: 'missed-calls',
         priority: 'high',
       });
     }
@@ -585,6 +709,24 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         return !!d?.userId && d.roomKey === roomKey;
       });
       this.sfu.closeRoomIfEmpty(roomKey, liveOthers.length);
+      if (kind === 'direct') {
+        this.directCallPushAt.delete(userId);
+        const peerId = directPeerId(roomKey, userId);
+        const peerStillIn = liveOthers.some(
+          (s) => (s.data as Partial<VoiceSocketData>)?.userId === peerId,
+        );
+        // Caller cancelled while it was still ringing — stop the other phone.
+        if (peerId && !peerStillIn) {
+          this.realtime.publishToUser(peerId, 'direct.call.ended', orgId, {
+            peerId: userId,
+          });
+        }
+        void this.finishDirectCall(data, peerStillIn).catch((err) => {
+          this.logger.warn(
+            `direct call close failed: ${(err as Error).message}`,
+          );
+        });
+      }
       if (kind === 'guild') {
         await this.afterGuildLeave(
           { ...data, orgId, roomKey, userId, kind },

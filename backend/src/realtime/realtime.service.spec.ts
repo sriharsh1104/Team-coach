@@ -104,6 +104,28 @@ describe('RealtimeService', () => {
     expect(() => service.publish('org-1', 'members.changed')).not.toThrow();
   });
 
+  it('carries 1-on-1 ring details on a personal call event', async () => {
+    const service = build({ u1: 'org-1' });
+    const { seen, stop } = await open(service, 'u1');
+
+    service.publishToUser('u1', 'direct.call.incoming', 'org-1', {
+      peerId: 'caller-1',
+      peerName: 'Riya',
+      video: true,
+    });
+
+    const ring = seen.find((e) => e.type === 'direct.call.incoming') as
+      | (Event & { peerId?: string; peerName?: string; video?: boolean })
+      | undefined;
+    expect(ring).toMatchObject({
+      type: 'direct.call.incoming',
+      peerId: 'caller-1',
+      peerName: 'Riya',
+      video: true,
+    });
+    stop();
+  });
+
   it('publishing to an org nobody is watching is harmless', async () => {
     const service = build({});
     expect(() => service.publish('ghost-org', 'stats.changed')).not.toThrow();

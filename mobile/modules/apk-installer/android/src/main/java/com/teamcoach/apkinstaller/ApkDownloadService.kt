@@ -48,7 +48,13 @@ class ApkDownloadService : Service() {
       return START_NOT_STICKY
     }
 
-    startInForeground(buildNotification("Downloading update", "Starting…", indeterminate = true))
+    startInForeground(
+      buildNotification(
+        "Downloading Update",
+        "Sacred Team Coach is updating in the background",
+        indeterminate = true,
+      ),
+    )
     acquireWakeLock()
 
     if (working.compareAndSet(false, true)) {
@@ -72,7 +78,7 @@ class ApkDownloadService : Service() {
     val stored = ApkDownloadStore.read(this)
     if (stored.url == url && stored.version == version && ApkFiles.isCompleteApk(dest)) {
       ApkDownloadStore.markDone(this, dest, version, url)
-      notifyProgress("Update ready", "Open the app to install.", 100, ongoing = false)
+      notifyProgress("Update Ready", "Open the app to install.", 100, ongoing = false)
       return
     }
     val part = File(dest.parentFile, ApkFiles.PART_NAME)
@@ -95,7 +101,7 @@ class ApkDownloadService : Service() {
           throw IllegalStateException("downloaded update is empty")
         }
         ApkDownloadStore.markDone(this, dest, version, url)
-        notifyProgress("Update ready", "Open the app to install.", 100, ongoing = false)
+        notifyProgress("Update Ready", "Open the app to install.", 100, ongoing = false)
         return
       } catch (err: Exception) {
         lastError = err.message ?: "download failed"
@@ -111,7 +117,7 @@ class ApkDownloadService : Service() {
     }
     if (!cancelled) {
       ApkDownloadStore.markFailed(this, lastError)
-      notifyProgress("Update download failed", "Open the app to try again.", 0, ongoing = false)
+      notifyProgress("Update Download Failed", "Open the app to try again.", 0, ongoing = false)
     }
   }
 
@@ -168,8 +174,10 @@ class ApkDownloadService : Service() {
     val fraction = if (total > 0L) (written.toDouble() / total.toDouble()).coerceIn(0.0, 1.0) else 0.0
     ApkDownloadStore.markProgress(this, fraction)
     val percent = if (total > 0L) (fraction * 100).toInt() else 0
-    val text = if (total > 0L) "Downloading $percent%" else "Downloading…"
-    notifyProgress("Downloading update", text, percent, ongoing = true, indeterminate = total <= 0L)
+    val text =
+      if (total > 0L) "Updating in the background · $percent%"
+      else "Updating in the background…"
+    notifyProgress("Downloading Update", text, percent, ongoing = true, indeterminate = total <= 0L)
   }
 
   private fun open(url: String, rangeStart: Long): HttpURLConnection {
@@ -233,7 +241,7 @@ class ApkDownloadService : Service() {
   ): Notification {
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) {
-      val channel = NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW)
+      val channel = NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT)
       channel.setShowBadge(false)
       manager.createNotificationChannel(channel)
     }

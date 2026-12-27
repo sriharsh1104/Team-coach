@@ -62,7 +62,19 @@ class VoiceKeepAliveService : Service() {
     val room = intent?.getStringExtra(EXTRA_ROOM) ?: "team"
     val gameRoomId = intent?.getStringExtra(EXTRA_GAME_ROOM_ID) ?: ""
     val peerId = intent?.getStringExtra(EXTRA_PEER_ID) ?: ""
-    val notification = buildNotification(title, text, muted, deafened, room, gameRoomId, peerId)
+    val connectedAt = intent?.getLongExtra(EXTRA_CONNECTED_AT, 0L) ?: 0L
+    val peerName = intent?.getStringExtra(EXTRA_PEER_NAME) ?: ""
+    val notification = buildNotification(
+      title,
+      text,
+      muted,
+      deafened,
+      room,
+      gameRoomId,
+      peerId,
+      connectedAt,
+      peerName,
+    )
     try {
       if (Build.VERSION.SDK_INT >= 30) {
         startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -137,6 +149,8 @@ class VoiceKeepAliveService : Service() {
     room: String,
     gameRoomId: String,
     peerId: String,
+    connectedAt: Long,
+    peerName: String,
   ): Notification {
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) {
@@ -173,11 +187,19 @@ class VoiceKeepAliveService : Service() {
       openIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    val displayTitle =
+      if (room == "direct" && peerName.isNotBlank()) peerName else title
+    val displayText =
+      if (room == "direct") {
+        if (connectedAt > 0L) "Ongoing call · tap to return" else "Calling…"
+      } else {
+        text
+      }
     // Not CATEGORY_CALL / phone icon: on several OEMs that combination
     // collapses the app the moment Join starts this foreground service.
-    return NotificationCompat.Builder(this, CHANNEL)
-      .setContentTitle(title)
-      .setContentText(text)
+    val builder = NotificationCompat.Builder(this, CHANNEL)
+      .setContentTitle(displayTitle)
+      .setContentText(displayText)
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
@@ -189,16 +211,21 @@ class VoiceKeepAliveService : Service() {
         actionPendingIntent(ACTION_TOGGLE_MUTE, 1),
       )
       .addAction(
+        android.R.drawable.ic_menu_close_clear_cancel,
+        if (room == "direct") "Hang Up" else "Leave",
+        actionPendingIntent(ACTION_LEAVE, 3),
+      )
+    if (room != "direct") {
+      builder.addAction(
         android.R.drawable.ic_lock_silent_mode,
         if (deafened) "Undeafen" else "Deafen",
         actionPendingIntent(ACTION_TOGGLE_DEAFEN, 2),
       )
-      .addAction(
-        android.R.drawable.ic_menu_close_clear_cancel,
-        "Leave",
-        actionPendingIntent(ACTION_LEAVE, 3),
-      )
-      .build()
+    }
+    if (connectedAt > 0L) {
+      builder.setWhen(connectedAt).setUsesChronometer(true).setShowWhen(true)
+    }
+    return builder.build()
   }
 
   companion object {
@@ -214,6 +241,8 @@ class VoiceKeepAliveService : Service() {
     const val EXTRA_ROOM = "room"
     const val EXTRA_GAME_ROOM_ID = "gameRoomId"
     const val EXTRA_PEER_ID = "peerId"
+    const val EXTRA_CONNECTED_AT = "connectedAt"
+    const val EXTRA_PEER_NAME = "peerName"
     private const val CHANNEL = "sacred-voice"
     private const val NOTIF_ID = 4108
     private const val MAX_MS = 6L * 60L * 60L * 1000L

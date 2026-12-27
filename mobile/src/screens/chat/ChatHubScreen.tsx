@@ -313,7 +313,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
     };
   }, [load]);
 
-  // Who we can place a 1-on-1 call to — drives the DM header headset.
+  // Who we can place a 1-on-1 call to — drives the DM header call buttons.
   // Re-runs when canDirectVoice flips live (SSE / foreground refresh).
   useEffect(() => {
     if (!canDirectVoice) {
@@ -1289,7 +1289,7 @@ export function ChatHubScreen({ onLoadError }: Props) {
                       });
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel="1-on-1 video call"
+                    accessibilityLabel="Video call"
                     hitSlop={8}
                     pressScale={0.92}
                     style={styles.iconBtn}
@@ -1394,20 +1394,36 @@ export function ChatHubScreen({ onLoadError }: Props) {
     <View style={styles.flex}>
       <View style={styles.inboxHeader}>
         <Text style={[styles.inboxTitle, { color: theme.text }]}>Chats</Text>
-        {startDmTeammates.length > 0 ? (
-          <SoftPressable
-            style={[styles.newChatBtn, { borderColor: theme.border }]}
-            onPress={() => setNewChatOpen(true)}
-            pressScale={0.96}
-            accessibilityRole="button"
-            accessibilityLabel="New chat"
-          >
-            <AppIcon name="person-add" size={16} color={theme.link} />
-            <Text style={[styles.newChatBtnText, { color: theme.link }]}>
-              New chat
-            </Text>
-          </SoftPressable>
-        ) : null}
+        <View style={styles.inboxActions}>
+          {canDirectVoice ? (
+            <SoftPressable
+              style={[styles.newChatBtn, { borderColor: theme.border }]}
+              onPress={() => (navigation as any)?.navigate('CallHistory')}
+              pressScale={0.96}
+              accessibilityRole="button"
+              accessibilityLabel="Call History"
+            >
+              <AppIcon name="phone" size={16} color={theme.link} />
+              <Text style={[styles.newChatBtnText, { color: theme.link }]}>
+                Calls
+              </Text>
+            </SoftPressable>
+          ) : null}
+          {startDmTeammates.length > 0 ? (
+            <SoftPressable
+              style={[styles.newChatBtn, { borderColor: theme.border }]}
+              onPress={() => setNewChatOpen(true)}
+              pressScale={0.96}
+              accessibilityRole="button"
+              accessibilityLabel="New chat"
+            >
+              <AppIcon name="person-add" size={16} color={theme.link} />
+              <Text style={[styles.newChatBtnText, { color: theme.link }]}>
+                New chat
+              </Text>
+            </SoftPressable>
+          ) : null}
+        </View>
       </View>
       <View style={{ paddingHorizontal: 16 }}>
         <ListSearchField
@@ -1981,6 +1997,14 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 10,
     letterSpacing: -0.3,
+    flexShrink: 0,
+  },
+  inboxActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginLeft: 'auto',
+    paddingBottom: 6,
   },
   section: {
     fontWeight: '700',

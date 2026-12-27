@@ -7943,38 +7943,49 @@ button.linkish:hover {
   background: #ef4444;
 }
 
-.go-live-stage {
+.go-live-page {
   position: relative;
-  width: min(100%, 960px);
-  aspect-ratio: 16 / 9;
-  margin-bottom: 1rem;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background: #07080d;
-}
-
-.go-live-stage-fill {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  text-align: center;
-}
-
-.go-live-stage-fill p {
-  margin: 0;
-  max-width: 36rem;
-  color: var(--text-muted);
+  z-index: 1;
+  max-width: 1120px;
 }
 
 .go-live-page .go-live-header {
-  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 0.75rem;
 }
 
 .go-live-page .go-live-header h1 {
   margin-bottom: 0.35rem;
+}
+
+.go-live-output-chip {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, #121216);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-live-lead {
+  margin: 0 0 1rem;
+  max-width: 40rem;
+}
+
+.go-live-live-banner {
+  margin: 0 0 1rem;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #ef4444 40%, var(--border));
+  background: color-mix(in srgb, #ef4444 12%, var(--bg-elevated, #121216));
+  color: var(--text);
 }
 
 .go-live-page .go-live-status-line {
@@ -7988,6 +7999,10 @@ button.linkish:hover {
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-top: 1rem;
+}
+
+.go-live-page .go-live-download-row .btn-primary {
+  width: auto;
 }
 
 .go-live-page .go-live-browser-only {
@@ -8042,6 +8057,10 @@ button.linkish:hover {
 
 .go-live-page .go-live-section {
   margin-bottom: 1.25rem;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-elevated, #121216);
 }
 
 .go-live-page .go-live-section h2 {
@@ -8124,9 +8143,9 @@ button.linkish:hover {
 
 .go-live-page .go-live-controls-panel {
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
-  background: var(--surface, #12151c);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--bg-elevated, #121216);
   position: sticky;
   top: 0.75rem;
 }

@@ -70,6 +70,8 @@ export type MainStackParamList = {
         video?: boolean;
       }
     | undefined;
+  /** Recent 1-on-1 voice / video calls. */
+  CallHistory: undefined;
   TwoFactorSetup: undefined;
   Permissions: undefined;
   MemberProfile: { userId: string; name: string };

@@ -59,6 +59,39 @@ export type DirectVoicePeer = {
  * `needsGuild: true` means they hold it but are in no guild yet, so there is
  * nobody they could call until they join one.
  */
+/** Tell the caller this 1-on-1 ring was declined or missed. */
+export function declineDirectCall(peerId: string, missed = false) {
+  return apiClient
+    .post('/voice/direct/decline', { peerId, missed }, {
+      skipErrorToast: true,
+    } as Record<string, unknown>)
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+export type DirectCallHistoryItem = {
+  id: string;
+  peerId: string;
+  peerName: string;
+  peerAvatarUrl: string | null;
+  video: boolean;
+  outgoing: boolean;
+  status: string;
+  startedAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  durationSec: number;
+};
+
+export function getDirectCallHistory() {
+  return apiClient
+    .get<{ calls: DirectCallHistoryItem[] }>('/voice/direct/history', {
+      skipErrorToast: true,
+    } as Record<string, unknown>)
+    .then((res) => res.data.calls ?? [])
+    .catch(() => [] as DirectCallHistoryItem[]);
+}
+
 export function getDirectVoicePeers() {
   return apiClient
     .get<{

@@ -75,6 +75,7 @@ describe('VoiceService (unit)', () => {
       membership,
       gateway,
       stubPush(),
+      { publishToUser: jest.fn() } as never,
     );
   }
 
@@ -178,6 +179,7 @@ describe('VoiceService guild voice (unit)', () => {
         removeUserFromRoom: jest.fn().mockResolvedValue(1),
       } as unknown as VoiceGateway,
       stubPush(),
+      { publishToUser: jest.fn() } as never,
     );
     return {
       service,
@@ -309,6 +311,7 @@ describe('VoiceService "ping to join" (unit)', () => {
         listOccupants: jest.fn().mockResolvedValue(occupants),
       } as unknown as VoiceGateway,
       push,
+      { publishToUser: jest.fn() } as never,
     );
     return { service, send };
   }
@@ -456,6 +459,7 @@ describe('VoiceService 1-on-1 voice', () => {
       { hasEditAccess: jest.fn() } as unknown as MembershipService,
       { listOccupants: jest.fn() } as unknown as VoiceGateway,
       stubPush(),
+      { publishToUser: jest.fn() } as never,
     );
   }
 

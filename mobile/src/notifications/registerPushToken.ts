@@ -95,6 +95,10 @@ async function doRegister() {
         name: 'Voice channel',
         ...channel,
       });
+      await Notifications.setNotificationChannelAsync('missed-calls', {
+        name: 'Missed Calls',
+        ...channel,
+      });
       // Guild announcements from the owner. Its own channel so people can
       // mute chat and still hear "scrim in 10 minutes" — the whole point of
       // an announcement is that it is the one thing you do not want muted
