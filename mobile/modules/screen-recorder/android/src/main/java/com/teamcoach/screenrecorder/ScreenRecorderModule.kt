@@ -51,6 +51,7 @@ class ScreenRecorderModule : Module() {
     // Foreground service that keeps an active voice channel alive in the
     // background (see VoiceKeepAliveService). Both calls are safe to repeat —
     // also how JS refreshes the Mute/Deafen button labels after toggling.
+    // Expo's Function DSL caps typed arguments at 8, so call details share one map.
     Function("startVoiceService") {
         title: String,
         text: String,
@@ -59,8 +60,9 @@ class ScreenRecorderModule : Module() {
         room: String,
         gameRoomId: String,
         peerId: String,
-        connectedAtMs: Double,
-        peerName: String ->
+        call: Map<String, Any?> ->
+      val connectedAtMs = (call["connectedAtMs"] as? Number)?.toLong() ?: 0L
+      val peerName = call["peerName"] as? String ?: ""
       val context = appContext.reactContext ?: return@Function false
       val intent = Intent(context, VoiceKeepAliveService::class.java).apply {
         action = VoiceKeepAliveService.ACTION_START
@@ -71,7 +73,7 @@ class ScreenRecorderModule : Module() {
         putExtra(VoiceKeepAliveService.EXTRA_ROOM, room)
         putExtra(VoiceKeepAliveService.EXTRA_GAME_ROOM_ID, gameRoomId)
         putExtra(VoiceKeepAliveService.EXTRA_PEER_ID, peerId)
-        putExtra(VoiceKeepAliveService.EXTRA_CONNECTED_AT, connectedAtMs.toLong())
+        putExtra(VoiceKeepAliveService.EXTRA_CONNECTED_AT, connectedAtMs)
         putExtra(VoiceKeepAliveService.EXTRA_PEER_NAME, peerName)
       }
       try {

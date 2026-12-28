@@ -14,8 +14,7 @@ type NativeVoiceService = {
     room: string,
     gameRoomId: string,
     peerId: string,
-    connectedAtMs: number,
-    peerName: string,
+    call: { connectedAtMs: number; peerName: string },
   ) => boolean;
   stopVoiceService?: () => boolean;
   addListener?: (
@@ -72,8 +71,10 @@ export function startVoiceBackground(
         state.room ?? 'team',
         state.gameRoomId ?? '',
         state.peerId ?? '',
-        state.connectedAtMs ?? 0,
-        state.peerName ?? '',
+        {
+          connectedAtMs: state.connectedAtMs ?? 0,
+          peerName: state.peerName ?? '',
+        },
       );
     } catch {
       // Older APKs still expose the 7-argument keep-alive entry point.
