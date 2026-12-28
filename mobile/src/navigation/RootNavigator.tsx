@@ -47,6 +47,7 @@ import { VoiceNotificationBridge } from '../notifications/VoiceNotificationBridg
 import { RoutineAlarmBridge } from '../tracker/RoutineAlarmBridge';
 import { InviteLinkBridge } from '../invite/InviteLinkBridge';
 import { SectionStackHeader } from '../ui/SectionStackHeader';
+import { DetailStackHeader } from '../ui/DetailStackHeader';
 import { SectionNavShell } from '../ui/SectionNavShell';
 import { FloatingTabBarHost } from './FloatingTabBarHost';
 import { useAdminDrawer, useGuildDrawer, useOrgDrawer } from './useAppDrawer';
@@ -98,8 +99,8 @@ function detailOptions(
 ) {
   return (args: { navigation: any; route: any }) => ({
     ...(build ? build(args) : {}),
-    headerBackVisible: true,
-    headerBackButtonDisplayMode: 'minimal' as const,
+    header: (props: any) => <DetailStackHeader {...props} />,
+    headerBackVisible: false,
   });
 }
 

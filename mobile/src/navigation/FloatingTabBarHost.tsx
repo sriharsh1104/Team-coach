@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { FloatingMainTabBar } from '../ui/FloatingMainTabBar';
 import { GlassBackdrop } from '../ui/glass';
 import { useTheme } from '../theme/ThemeContext';
+import { useSectionChromeOptional } from '../layout/SectionChromeContext';
 import { navigationRef, subscribeToFocusedRoute } from './navigationRef';
 import {
   floatingTabActiveForRoute,
@@ -43,18 +44,22 @@ export function FloatingTabBarHost({
 
   const hide = chatOpen || !showFloatingTabForRoute(leaf);
   const { colors } = useTheme();
+  const chrome = useSectionChromeOptional();
+  const tabInset = chrome?.contentInset ?? 0;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <GlassBackdrop />
       <View style={styles.body}>{children}</View>
       {!hide ? (
-        <FloatingMainTabBar
-          docked
-          navigation={navigationRef as any}
-          home={home}
-          active={floatingTabActiveForRoute(leaf)}
-        />
+        <View style={tabInset ? { paddingLeft: tabInset } : null}>
+          <FloatingMainTabBar
+            docked
+            navigation={navigationRef as any}
+            home={home}
+            active={floatingTabActiveForRoute(leaf)}
+          />
+        </View>
       ) : null}
     </View>
   );

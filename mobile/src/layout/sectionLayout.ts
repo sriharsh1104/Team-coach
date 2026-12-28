@@ -27,3 +27,6 @@ export function parseSectionLayout(raw: string | null): SectionLayoutId | null {
 
 /** Icon Rail is the default so the sidebar does not have to be opened. */
 export const DEFAULT_SECTION_LAYOUT: SectionLayoutId = 'rail';
+
+/** Left icon column width — keep in sync with SectionIconRail hit targets. */
+export const SECTION_RAIL_WIDTH = 60;

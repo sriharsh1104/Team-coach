@@ -13,8 +13,10 @@ import { SoftPressable } from './SoftPressable';
 import type { SideDrawerSection } from './SideDrawer';
 import { ThemeId } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../auth/AuthContext';
+import { SECTION_RAIL_WIDTH } from '../layout/sectionLayout';
 
-export const SECTION_RAIL_WIDTH = 60;
+export { SECTION_RAIL_WIDTH };
 
 const SECTION_ICONS: Record<string, AppIconName> = {
   chat: 'chatbubble-outline',
@@ -53,8 +55,8 @@ function iconForSection(section: SideDrawerSection): AppIconName {
 }
 
 /**
- * Always-visible left icon rail. Tap a section icon to expand its items
- * without opening the classic sidebar.
+ * Always-visible left icon rail. Sections with a single destination open
+ * immediately; others expand a flyout of sub-items.
  */
 export function SectionIconRail({
   sections,
@@ -62,6 +64,7 @@ export function SectionIconRail({
   sections: SideDrawerSection[];
 }) {
   const { colors, themeId } = useTheme();
+  const { logout } = useAuth();
   const gold = ACTIVE_GOLD[themeId];
   const insets = useSafeAreaInsets();
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -72,60 +75,79 @@ export function SectionIconRail({
   );
   const openSection = visible.find((section) => section.key === openKey) ?? null;
 
+  const onSectionPress = (section: SideDrawerSection) => {
+    if (section.items.length === 1) {
+      setOpenKey(null);
+      section.items[0].onPress();
+      return;
+    }
+    setOpenKey((current) => (current === section.key ? null : section.key));
+  };
+
   const railButtons = (
-    <ScrollView
-      contentContainerStyle={styles.rail}
-      showsVerticalScrollIndicator={false}
-    >
-      {visible.map((section) => {
-        const active = section.items.some((item) => item.active);
-        const expanded = openKey === section.key;
-        const badge = section.items.reduce(
-          (sum, item) => sum + (item.badge ?? 0),
-          0,
-        );
-        const label = section.label ?? section.items[0]?.label ?? section.key;
-        return (
-          <SoftPressable
-            key={section.key}
-            onPress={() =>
-              setOpenKey((current) =>
-                current === section.key ? null : section.key,
-              )
-            }
-            pressScale={0.94}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityState={{ expanded, selected: active }}
-            style={[
-              styles.iconBtn,
-              {
-                borderColor: expanded || active ? gold.border : 'transparent',
-                backgroundColor:
-                  expanded || active ? gold.fill : 'transparent',
-              },
-            ]}
-          >
-            <AppIcon
-              name={iconForSection(section)}
-              size={22}
-              color={expanded || active ? gold.text : colors.icon}
-            />
-            {badge > 0 ? (
-              <View style={[styles.badge, { backgroundColor: colors.chrome }]}>
-                <Text style={[styles.badgeText, { color: colors.chromeInk }]}>
-                  {badge > 99 ? '99+' : badge}
-                </Text>
-              </View>
-            ) : null}
-          </SoftPressable>
-        );
-      })}
-    </ScrollView>
+    <View style={styles.railBody}>
+      <ScrollView
+        style={styles.railScroll}
+        contentContainerStyle={styles.rail}
+        showsVerticalScrollIndicator={false}
+      >
+        {visible.map((section) => {
+          const active = section.items.some((item) => item.active);
+          const expanded = openKey === section.key;
+          const badge = section.items.reduce(
+            (sum, item) => sum + (item.badge ?? 0),
+            0,
+          );
+          const label = section.label ?? section.items[0]?.label ?? section.key;
+          return (
+            <SoftPressable
+              key={section.key}
+              onPress={() => onSectionPress(section)}
+              pressScale={0.94}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ expanded, selected: active }}
+              style={[
+                styles.iconBtn,
+                {
+                  borderColor: expanded || active ? gold.border : 'transparent',
+                  backgroundColor:
+                    expanded || active ? gold.fill : 'transparent',
+                },
+              ]}
+            >
+              <AppIcon
+                name={iconForSection(section)}
+                size={22}
+                color={expanded || active ? gold.text : colors.icon}
+              />
+              {badge > 0 ? (
+                <View style={[styles.badge, { backgroundColor: colors.chrome }]}>
+                  <Text style={[styles.badgeText, { color: colors.chromeInk }]}>
+                    {badge > 99 ? '99+' : badge}
+                  </Text>
+                </View>
+              ) : null}
+            </SoftPressable>
+          );
+        })}
+      </ScrollView>
+      <SoftPressable
+        onPress={() => {
+          void logout();
+        }}
+        pressScale={0.94}
+        accessibilityRole="button"
+        accessibilityLabel="Logout"
+        style={styles.iconBtn}
+      >
+        <AppIcon name="log-out" size={22} color={colors.danger} />
+      </SoftPressable>
+    </View>
   );
 
   const railChrome = {
-    paddingTop: Math.max(insets.top, 8),
+    paddingTop: 8,
     paddingBottom: Math.max(insets.bottom, 8),
     borderRightColor: colors.border,
     backgroundColor: colors.bg,
@@ -133,13 +155,13 @@ export function SectionIconRail({
 
   return (
     <>
-    <View
-      style={[styles.wrap, railChrome]}
-      accessibilityElementsHidden={!!openSection}
-      importantForAccessibility={openSection ? 'no-hide-descendants' : 'auto'}
-    >
-      {railButtons}
-    </View>
+      <View
+        style={[styles.wrap, railChrome]}
+        accessibilityElementsHidden={!!openSection}
+        importantForAccessibility={openSection ? 'no-hide-descendants' : 'auto'}
+      >
+        {railButtons}
+      </View>
 
       <Modal
         visible={!!openSection}
@@ -149,7 +171,15 @@ export function SectionIconRail({
         statusBarTranslucent
       >
         <View style={styles.modalRoot}>
-          <View style={[styles.wrap, railChrome]}>{railButtons}</View>
+          <View
+            style={[
+              styles.wrap,
+              railChrome,
+              { paddingTop: Math.max(insets.top, 8) },
+            ]}
+          >
+            {railButtons}
+          </View>
           <View
             style={[
               styles.flyout,
@@ -233,12 +263,21 @@ export function SectionIconRail({
 const styles = StyleSheet.create({
   wrap: {
     width: SECTION_RAIL_WIDTH,
+    alignSelf: 'stretch',
     borderRightWidth: StyleSheet.hairlineWidth,
     zIndex: 4,
   },
   modalRoot: {
     flex: 1,
     flexDirection: 'row',
+  },
+  railBody: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  railScroll: {
+    flex: 1,
+    alignSelf: 'stretch',
   },
   rail: {
     alignItems: 'center',
@@ -250,8 +289,10 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 12,
     borderWidth: 1,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 6,
   },
   badge: {
     position: 'absolute',

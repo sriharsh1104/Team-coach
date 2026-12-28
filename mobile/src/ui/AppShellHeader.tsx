@@ -1,4 +1,4 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuButton } from './SideDrawer';
@@ -7,6 +7,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { PingLabel } from './PingLabel';
 import { GlassSurface } from './glass';
 import { useSectionLayout } from '../layout/SectionLayoutContext';
+import { useReportSectionHeaderHeight } from '../layout/SectionChromeContext';
 
 type Props = {
   title: string;
@@ -34,56 +35,60 @@ export function AppShellHeader({
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { layout } = useSectionLayout();
+  const [height, setHeight] = useState(0);
+  useReportSectionHeaderHeight(height);
   return (
-    <GlassSurface
-      intensity={32}
-      style={[
-        styles.topBar,
-        {
-          borderBottomColor: colors.glassBorder,
-          paddingTop: includeSafeArea ? insets.top + 6 : 6,
-        },
-      ]}
-    >
-      {layout === 'drawer' ? <MenuButton onPress={onMenu} /> : null}
-      <View style={styles.titleBlock}>
-        <View style={styles.titleRow}>
-          <Text
-            style={[styles.title, { color: colors.text }]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-          {showPing ? <PingLabel style={styles.ping} /> : null}
-        </View>
-        {subtitle ? (
-          typeof subtitle === 'string' ? (
+    <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+      <GlassSurface
+        intensity={32}
+        style={[
+          styles.topBar,
+          {
+            borderBottomColor: colors.glassBorder,
+            paddingTop: includeSafeArea ? insets.top + 6 : 6,
+          },
+        ]}
+      >
+        {layout === 'drawer' ? <MenuButton onPress={onMenu} /> : null}
+        <View style={styles.titleBlock}>
+          <View style={styles.titleRow}>
             <Text
-              style={[styles.subtitle, { color: colors.textMuted }]}
+              style={[styles.title, { color: colors.text }]}
               numberOfLines={1}
             >
-              {subtitle}
+              {title}
             </Text>
-          ) : (
-            subtitle
-          )
-        ) : null}
-      </View>
-      {onSettings ? (
-        <SoftPressable
-          onPress={onSettings}
-          accessibilityRole="button"
-          accessibilityLabel="Account Settings"
-          hitSlop={8}
-          style={styles.settingsBtn}
-          pressScale={0.9}
-        >
-          <Text style={[styles.settingsIcon, { color: colors.icon }]}>⚙</Text>
-        </SoftPressable>
-      ) : (
-        <View style={styles.settingsBtn} />
-      )}
-    </GlassSurface>
+            {showPing ? <PingLabel style={styles.ping} /> : null}
+          </View>
+          {subtitle ? (
+            typeof subtitle === 'string' ? (
+              <Text
+                style={[styles.subtitle, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                {subtitle}
+              </Text>
+            ) : (
+              subtitle
+            )
+          ) : null}
+        </View>
+        {onSettings ? (
+          <SoftPressable
+            onPress={onSettings}
+            accessibilityRole="button"
+            accessibilityLabel="Account Settings"
+            hitSlop={8}
+            style={styles.settingsBtn}
+            pressScale={0.9}
+          >
+            <Text style={[styles.settingsIcon, { color: colors.icon }]}>⚙</Text>
+          </SoftPressable>
+        ) : (
+          <View style={styles.settingsBtn} />
+        )}
+      </GlassSurface>
+    </View>
   );
 }
 

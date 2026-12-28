@@ -2,8 +2,13 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SideDrawer, SideDrawerSection } from './SideDrawer';
 import { SectionIconRail } from './SectionIconRail';
+import { SECTION_RAIL_WIDTH } from '../layout/sectionLayout';
 import { EdgeSwipe } from './edgeSwipe';
 import { useSectionLayout } from '../layout/SectionLayoutContext';
+import {
+  SectionChromeProvider,
+  useSectionChromeOptional,
+} from '../layout/SectionChromeContext';
 import { navigationRef } from '../navigation/navigationRef';
 
 type DrawerHandle = {
@@ -12,6 +17,19 @@ type DrawerHandle = {
   openWith: (nav: any) => void;
   close: () => void;
 };
+
+function RailOverlay({ sections }: { sections: SideDrawerSection[] }) {
+  const chrome = useSectionChromeOptional();
+  const top = chrome?.headerHeight ?? 0;
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.railOverlay, { top, width: SECTION_RAIL_WIDTH }]}
+    >
+      <SectionIconRail sections={sections} />
+    </View>
+  );
+}
 
 /**
  * Signed-in chrome: Icon Rail by default, Classic Sidebar when that
@@ -31,29 +49,22 @@ export function SectionNavShell({
   const { layout } = useSectionLayout();
   const rail = layout === 'rail';
 
-  return (
-    <View style={styles.row}>
-      {rail ? <SectionIconRail sections={drawer.sections} /> : null}
-      <View style={styles.body}>
+  if (!rail) {
+    return (
+      <View style={styles.fill}>
         <EdgeSwipe
           onSwipeRight={() => {
             if (navigationRef.isReady() && navigationRef.canGoBack()) {
               navigationRef.goBack();
             }
           }}
-          onSwipeLeft={
-            rail
-              ? undefined
-              : () => {
-                  if (!navigationRef.isReady()) return;
-                  drawer.openWith(navigationRef);
-                }
-          }
+          onSwipeLeft={() => {
+            if (!navigationRef.isReady()) return;
+            drawer.openWith(navigationRef);
+          }}
         >
           {children}
         </EdgeSwipe>
-      </View>
-      {rail ? null : (
         <SideDrawer
           open={drawer.open}
           onClose={drawer.close}
@@ -61,12 +72,34 @@ export function SectionNavShell({
           subtitle={subtitle}
           sections={drawer.sections}
         />
-      )}
-    </View>
+      </View>
+    );
+  }
+
+  return (
+    <SectionChromeProvider rail>
+      <View style={styles.fill}>
+        <EdgeSwipe
+          onSwipeRight={() => {
+            if (navigationRef.isReady() && navigationRef.canGoBack()) {
+              navigationRef.goBack();
+            }
+          }}
+        >
+          {children}
+        </EdgeSwipe>
+        <RailOverlay sections={drawer.sections} />
+      </View>
+    </SectionChromeProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flex: 1, flexDirection: 'row' },
-  body: { flex: 1, minWidth: 0 },
+  fill: { flex: 1 },
+  railOverlay: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    zIndex: 4,
+  },
 });

@@ -262,7 +262,7 @@ export function OrgHomeScreen({ navigation }: Props) {
   ]);
 
   return (
-    <Screen padBottom={false}>
+    <View style={styles.home}>
       <AppShellHeader
         title={org?.name ?? detail?.name ?? 'Team Chat'}
         showPing
@@ -297,12 +297,14 @@ export function OrgHomeScreen({ navigation }: Props) {
         }
       />
 
-      <View style={styles.chat}>
-        <HomeSwipeTabs
-          voiceKind="team"
-          onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
-        />
-      </View>
+      <Screen padBottom={false}>
+        <View style={styles.chat}>
+          <HomeSwipeTabs
+            voiceKind="team"
+            onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
+          />
+        </View>
+      </Screen>
 
       {classicDrawer ? (
         <SideDrawer
@@ -319,11 +321,12 @@ export function OrgHomeScreen({ navigation }: Props) {
         onStay={cancelExit}
         onExit={confirmExit}
       />
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  home: { flex: 1 },
   subtitleRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

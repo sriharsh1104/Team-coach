@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HeaderOrgInfo } from './HeaderOrgInfo';
@@ -8,6 +8,7 @@ import { SectionFlowHeader } from './SectionFlowHeader';
 import { useTheme } from '../theme/ThemeContext';
 import { GlassSurface } from './glass';
 import { useSectionLayout } from '../layout/SectionLayoutContext';
+import { useReportSectionHeaderHeight } from '../layout/SectionChromeContext';
 
 type Props = {
   navigation: { canGoBack: () => boolean; goBack: () => void };
@@ -30,34 +31,38 @@ export function SectionStackHeader({
   const { colors } = useTheme();
   const { layout } = useSectionLayout();
   const canPop = navigation.canGoBack();
+  const [height, setHeight] = useState(0);
+  useReportSectionHeaderHeight(height);
 
   return (
-    <GlassSurface
-      intensity={32}
-      style={[
-        styles.root,
-        {
-          paddingTop: insets.top,
-        },
-      ]}
-    >
-      <View style={[styles.topRow, { borderBottomColor: colors.glassBorder }]}>
-        {layout === 'drawer' ? (
-          <MenuButton onPress={() => openWith(navigation)} />
-        ) : null}
-        <View style={styles.titleWrap}>
-          <HeaderOrgInfo fallbackTitle={sectionTitle} />
+    <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+      <GlassSurface
+        intensity={32}
+        style={[
+          styles.root,
+          {
+            paddingTop: insets.top,
+          },
+        ]}
+      >
+        <View style={[styles.topRow, { borderBottomColor: colors.glassBorder }]}>
+          {layout === 'drawer' ? (
+            <MenuButton onPress={() => openWith(navigation)} />
+          ) : null}
+          <View style={styles.titleWrap}>
+            <HeaderOrgInfo fallbackTitle={sectionTitle} />
+          </View>
+          <HeaderSettingsButton />
         </View>
-        <HeaderSettingsButton />
-      </View>
-      {canPop ? (
-        <SectionFlowHeader
-          title={sectionTitle}
-          onBack={() => navigation.goBack()}
-          frosted={false}
-        />
-      ) : null}
-    </GlassSurface>
+        {canPop ? (
+          <SectionFlowHeader
+            title={sectionTitle}
+            onBack={() => navigation.goBack()}
+            frosted={false}
+          />
+        ) : null}
+      </GlassSurface>
+    </View>
   );
 }
 

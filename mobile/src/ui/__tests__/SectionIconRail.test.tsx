@@ -6,6 +6,11 @@ import type { SideDrawerSection } from '../SideDrawer';
 
 const onRoster = jest.fn();
 const onChat = jest.fn();
+const mockLogout = jest.fn();
+
+jest.mock('../../auth/AuthContext', () => ({
+  useAuth: () => ({ logout: mockLogout }),
+}));
 
 const sections: SideDrawerSection[] = [
   {
@@ -16,7 +21,10 @@ const sections: SideDrawerSection[] = [
   {
     key: 'arena',
     label: 'Esports Arena',
-    items: [{ key: 'members', label: 'Roster', onPress: onRoster }],
+    items: [
+      { key: 'members', label: 'Roster', onPress: onRoster },
+      { key: 'media', label: 'Media', onPress: jest.fn() },
+    ],
   },
   {
     key: 'organization',
@@ -61,6 +69,14 @@ describe('SectionIconRail', () => {
     expect(screen.getByLabelText('Guild')).toBeTruthy();
     expect(screen.getByLabelText('Streaming')).toBeTruthy();
     expect(screen.getByLabelText('Tracker')).toBeTruthy();
+    expect(screen.getByLabelText('Logout')).toBeTruthy();
+    expect(screen.queryByText('Roster')).toBeNull();
+  });
+
+  it('opens Chat directly when that section has only the Chat item', () => {
+    renderRail();
+    fireEvent.press(screen.getByLabelText('Chat'));
+    expect(onChat).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Roster')).toBeNull();
   });
 
@@ -71,5 +87,11 @@ describe('SectionIconRail', () => {
     fireEvent.press(screen.getByText('Roster'));
     expect(onRoster).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Roster')).toBeNull();
+  });
+
+  it('logs the user out from the red rail icon', () => {
+    renderRail();
+    fireEvent.press(screen.getByLabelText('Logout'));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
   });
 });

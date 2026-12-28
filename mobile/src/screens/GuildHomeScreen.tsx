@@ -127,7 +127,7 @@ export function GuildHomeScreen({ navigation }: Props) {
   }, [navigation, startRecording, unreadAnnouncements, guildLabel]);
 
   return (
-    <Screen padBottom={false}>
+    <View style={styles.home}>
       <AppShellHeader
         title={guild?.name ?? detail?.name ?? `${guildLabel} Chat`}
         showPing
@@ -157,12 +157,14 @@ export function GuildHomeScreen({ navigation }: Props) {
         }
       />
 
-      <View style={styles.chat}>
-        <HomeSwipeTabs
-          voiceKind="guild"
-          onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
-        />
-      </View>
+      <Screen padBottom={false}>
+        <View style={styles.chat}>
+          <HomeSwipeTabs
+            voiceKind="guild"
+            onChatLoadError={(err) => showAppError(err, 'Could not load chats')}
+          />
+        </View>
+      </Screen>
 
       {classicDrawer ? (
         <SideDrawer
@@ -179,11 +181,12 @@ export function GuildHomeScreen({ navigation }: Props) {
         onStay={cancelExit}
         onExit={confirmExit}
       />
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  home: { flex: 1 },
   subtitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
