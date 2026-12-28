@@ -13,9 +13,20 @@ export const DESKTOP_WINDOWS_URL =
   import.meta.env.VITE_DESKTOP_WINDOWS_URL?.trim() ||
   `${RELEASES_LATEST}/sacred-esports-windows-x64-setup.exe`;
 
-export const ANDROID_APK_URL =
-  import.meta.env.VITE_APK_URL?.trim() ||
+const ANDROID_APK_GITHUB =
   'https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk';
+
+function resolveAndroidApkUrl(raw: string | undefined): string {
+  const value = raw?.trim() || '';
+  // Older deploys pointed the button at public/downloads/, but that folder
+  // never ships the APK. Vercel then rewrites the path to index.html.
+  if (!value || /(^|\/)downloads\/sacred-esports\.apk$/i.test(value)) {
+    return ANDROID_APK_GITHUB;
+  }
+  return value;
+}
+
+export const ANDROID_APK_URL = resolveAndroidApkUrl(import.meta.env.VITE_APK_URL);
 
 export const LINUX_DEB_INSTALL_CMD = `curl -L -o /tmp/sacred-esports-linux-x64.deb "${DESKTOP_LINUX_DEB_URL}"
 sudo apt install -y /tmp/sacred-esports-linux-x64.deb`;
