@@ -58,7 +58,7 @@ describe('AppUpdateController', () => {
       updateAvailable: true,
       forced: false,
       latestVersion: '1.0.3',
-      apkUrl: 'https://example.com/app.apk',
+      apkUrl: 'https://example.com/app.apk?v=1.0.3',
       notes: 'Guild voice',
     });
   });
@@ -127,5 +127,12 @@ describe('AppUpdateController', () => {
     }) as unknown as typeof fetch;
 
     expect((await controller.check('1.0.16')).latestVersion).toBe('1.1.0');
+  });
+
+  it('puts the offered version on the APK url so older apps download a new file', async () => {
+    configure({ APP_APK_URL: 'https://sacredesports.com/app-release.apk' });
+    expect((await controller.check('1.0.2')).apkUrl).toBe(
+      'https://sacredesports.com/app-release.apk?v=1.0.3',
+    );
   });
 });
