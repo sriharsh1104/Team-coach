@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Icon Rail Layout Example</title>
+  <style>
+    :root {
+      --bg: #0a0a0c;
+      --surface: #14161c;
+      --surface-2: #1c1f27;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f2f3f5;
+      --muted: #9aa0a6;
+      --gold: #e8c547;
+      --gold-fill: rgba(232, 197, 71, 0.18);
+      --link: #a8b0ff;
+      --danger: #f87171;
+      --rail: 64px;
+      --target: 44px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-block-size: 100dvh;
+      background: #07080b;
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      padding: 0.85rem;
+    }
+
+    .stage {
+      display: grid;
+      gap: 0.85rem;
+      inline-size: min(100%, 980px);
+    }
+
+    .intro {
+      color: #c9ccd1;
+    }
+
+    .intro h1 {
+      margin: 0 0 0.4rem;
+      font-size: 1.35rem;
+      text-wrap: balance;
+      color: var(--text);
+    }
+
+    .intro p {
+      margin: 0;
+      max-inline-size: 62ch;
+      text-wrap: pretty;
+      line-height: 1.5;
+    }
+
+    .phone {
+      inline-size: min(100%, 390px);
+      block-size: min(720px, calc(100dvh - 7.5rem));
+      margin-inline: auto;
+      border: 1px solid #2a2d36;
+      border-radius: 28px;
+      overflow: hidden;
+      background: var(--bg);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      position: relative;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-block-size: 56px;
+      padding: max(0.7rem, var(--safe-top)) 0.85rem 0.7rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(16, 18, 24, 0.92);
+    }
+
+    .topbar h2 {
+      margin: 0;
+      font-size: 1rem;
+      text-wrap: balance;
+      flex: 1;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      min-block-size: var(--target);
+      min-inline-size: var(--target);
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:focus-visible,
+    .rail-btn:focus-visible,
+    .sub-link:focus-visible,
+    .layout-option:focus-visible,
+    .drawer-item:focus-visible,
+    .drawer-head:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .shell {
+      display: grid;
+      grid-template-columns: var(--rail) 1fr;
+      min-block-size: 0;
+      position: relative;
+    }
+
+    .phone[data-layout="drawer"] .shell {
+      grid-template-columns: 1fr;
+    }
+
+    .phone[data-layout="drawer"] .rail,
+    .phone[data-layout="drawer"] .flyout {
+      display: none;
+    }
+
+    .phone[data-layout="rail"] .menu-toggle {
+      display: none;
+    }
+
+    .rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.55rem 0.35rem max(0.55rem, var(--safe-bottom));
+      border-inline-end: 1px solid var(--border);
+      background: #101218;
+    }
+
+    .rail-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #c9ccd1;
+      inline-size: 44px;
+      min-block-size: 44px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .rail-btn[aria-expanded="true"],
+    .rail-btn[aria-current="page"] {
+      color: var(--gold);
+      background: var(--gold-fill);
+      border-color: var(--gold);
+    }
+
+    .rail-btn .badge {
+      position: absolute;
+      inset-block-start: 4px;
+      inset-inline-end: 4px;
+      min-inline-size: 16px;
+      block-size: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      line-height: 16px;
+      font-weight: 700;
+    }
+
+    .rail-spacer { flex: 1; }
+
+    .flyout {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: var(--rail);
+      inline-size: min(240px, calc(100% - var(--rail)));
+      background: #12141a;
+      border-inline-end: 1px solid var(--border);
+      box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
+      padding: 0.85rem 0.7rem max(0.85rem, var(--safe-bottom));
+      overflow: auto;
+      z-index: 3;
+      transform: translateX(-8px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+
+    .flyout.is-open {
+      transform: none;
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .flyout h3 {
+      margin: 0 0 0.7rem;
+      font-size: 0.95rem;
+      text-wrap: balance;
+    }
+
+    .sub-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.3rem;
+    }
+
+    .sub-list[hidden] {
+      display: none;
+    }
+
+    .sub-link {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      min-block-size: var(--target);
+      padding: 0.45rem 0.65rem;
+      border-radius: 12px;
+      color: var(--text);
+      text-decoration: none;
+      border: 1px solid transparent;
+    }
+
+    .sub-link[aria-current="page"] {
+      color: #f8e7a2;
+      background: var(--gold-fill);
+      border-color: var(--gold);
+    }
+
+    .main {
+      min-inline-size: 0;
+      overflow: auto;
+      padding: 1rem 0.95rem max(1rem, var(--safe-bottom));
+      scroll-padding-bottom: calc(1rem + var(--safe-bottom));
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 0.9rem;
+      margin-block-end: 0.75rem;
+    }
+
+    .card p {
+      margin: 0.35rem 0 0;
+      color: var(--muted);
+      text-wrap: pretty;
+      line-height: 1.45;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .settings-group {
+      display: grid;
+      gap: 0.55rem;
+    }
+
+    .layout-option {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.4rem 0.8rem;
+      align-items: center;
+      min-block-size: var(--target);
+      padding: 0.75rem 0.85rem;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      text-align: start;
+      cursor: pointer;
+    }
+
+    .layout-option[aria-pressed="true"] {
+      border-color: var(--gold);
+      background: var(--gold-fill);
+    }
+
+    .layout-option small {
+      grid-column: 1 / -1;
+      color: var(--muted);
+    }
+
+    .drawer {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: none;
+    }
+
+    .phone[data-layout="drawer"] .drawer.is-open {
+      display: block;
+    }
+
+    .drawer-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .drawer-panel {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      inline-size: min(300px, 82%);
+      background: #101218;
+      border-inline-end: 1px solid var(--border);
+      padding: 0.9rem 0.75rem max(0.9rem, var(--safe-bottom));
+      overflow: auto;
+    }
+
+    .drawer-head,
+    .drawer-item {
+      appearance: none;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      min-block-size: var(--target);
+      padding: 0.45rem 0.6rem;
+      border-radius: 12px;
+      cursor: pointer;
+      text-align: start;
+    }
+
+    .drawer-head { color: var(--muted); font-weight: 650; }
+
+    .drawer-item[aria-current="page"] {
+      color: #f8e7a2;
+      background: var(--gold-fill);
+    }
+
+    .svg {
+      inline-size: 22px;
+      block-size: 22px;
+      flex: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flyout { transition: none; }
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 0; place-items: stretch; }
+      .intro { display: none; }
+      .stage { inline-size: 100%; gap: 0; }
+      .phone {
+        inline-size: 100%;
+        block-size: 100dvh;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+      }
+    }
+
+    @media (forced-colors: active) {
+      .rail-btn[aria-expanded="true"],
+      .rail-btn[aria-current="page"],
+      .sub-link[aria-current="page"],
+      .layout-option[aria-pressed="true"] {
+        outline: 2px solid CanvasText;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <header class="intro">
+      <h1>Mobile Icon Rail Example</h1>
+      <p>
+        Left side pe 6 icons hamesha dikhte hain. Icon tap karo, uske sub-parts expand honge.
+        Settings se Icon Rail aur Classic Sidebar switch karke compare kar sakte ho.
+        Yeh sirf example hai, app abhi change nahi hui.
+      </p>
+    </header>
+
+    <div class="phone" id="phone" data-layout="rail">
+      <header class="topbar">
+        <button class="icon-btn menu-toggle" id="menuToggle" type="button" aria-label="Open Sidebar" aria-expanded="false" aria-controls="classicDrawer">
+          <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+        <h2 id="screenTitle">Chat</h2>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings">
+          <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="shell">
+        <nav class="rail" aria-label="Primary">
+          <button class="rail-btn" type="button" data-section="chat" aria-label="Chat" aria-expanded="false" aria-controls="sectionFlyout" aria-current="page">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 1 1 18 0z"/>
+            </svg>
+            <span class="badge" aria-hidden="true">3</span>
+          </button>
+          <button class="rail-btn" type="button" data-section="arena" aria-label="Esports Arena" aria-expanded="false" aria-controls="sectionFlyout">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4z"/>
+              <path d="M7 6H5a2 2 0 0 0 0 4h2M17 6h2a2 2 0 0 1 0 4h-2"/>
+            </svg>
+          </button>
+          <button class="rail-btn" type="button" data-section="organization" aria-label="Organization" aria-expanded="false" aria-controls="sectionFlyout">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 21V7l8-4 8 4v14"/>
+              <path d="M9 21v-6h6v6M9 10h.01M15 10h.01M9 14h.01M15 14h.01"/>
+            </svg>
+          </button>
+          <button class="rail-btn" type="button" data-section="guild" aria-label="Guild" aria-expanded="false" aria-controls="sectionFlyout">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4z"/>
+            </svg>
+          </button>
+          <button class="rail-btn" type="button" data-section="streaming" aria-label="Streaming" aria-expanded="false" aria-controls="sectionFlyout">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="2"/>
+              <path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/>
+            </svg>
+          </button>
+          <button class="rail-btn" type="button" data-section="tracker" aria-label="Tracker" aria-expanded="false" aria-controls="sectionFlyout">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M4 19V5M4 19h16"/>
+              <path d="M8 15v-4M12 15V8M16 15v-6"/>
+            </svg>
+          </button>
+          <div class="rail-spacer"></div>
+          <button class="rail-btn" type="button" id="railSettings" aria-label="Settings">
+            <svg class="svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+            </svg>
+          </button>
+        </nav>
+
+        <aside class="flyout" id="sectionFlyout" hidden>
+          <h3 id="flyoutTitle">Chat</h3>
+          <ul class="sub-list" id="flyoutList" role="list"></ul>
+        </aside>
+
+        <main class="main" id="main">
+          <section class="card">
+            <strong>Team Chat</strong>
+            <p>Icon rail default layout hai. Sidebar kholne ki zarurat nahi. Chat icon tap karke uska sub-part dekho.</p>
+          </section>
+          <p class="hint">Try: Esports Arena icon, phir Roster.</p>
+        </main>
+      </div>
+
+      <div class="drawer" id="classicDrawer">
+        <button class="drawer-backdrop" id="drawerBackdrop" type="button" aria-label="Close Sidebar"></button>
+        <nav class="drawer-panel" aria-label="Classic Sidebar">
+          <div id="drawerBody"></div>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SECTIONS = {
+      chat: {
+        label: "Chat",
+        items: [{ id: "teamChat", label: "Chat" }],
+      },
+      arena: {
+        label: "Esports Arena",
+        items: [
+          { id: "roster", label: "Roster" },
+          { id: "media", label: "Media" },
+          { id: "stats", label: "Stats & Schedule" },
+          { id: "maps", label: "Maps" },
+          { id: "ruleBook", label: "Rule Book" },
+          { id: "pointsTable", label: "Points Table" },
+        ],
+      },
+      organization: {
+        label: "Organization",
+        items: [
+          { id: "orgLinks", label: "Org Links" },
+          { id: "creators", label: "Content Creators" },
+          { id: "employees", label: "Employees" },
+          { id: "tryouts", label: "Tryout Requests" },
+          { id: "orgSettings", label: "Org Settings" },
+        ],
+      },
+      guild: {
+        label: "Guild",
+        items: [
+          { id: "announcements", label: "Announcements" },
+          { id: "achievements", label: "Achievements" },
+          { id: "guildRoster", label: "Guild Roster" },
+          { id: "games", label: "Games" },
+        ],
+      },
+      streaming: {
+        label: "Streaming",
+        items: [
+          { id: "goLive", label: "Go Live" },
+          { id: "recorder", label: "Recorder" },
+          { id: "editing", label: "Editing" },
+        ],
+      },
+      tracker: {
+        label: "Tracker",
+        items: [
+          { id: "health", label: "Health" },
+          { id: "planner", label: "Day Planner" },
+        ],
+      },
+    };
+
+    const phone = document.getElementById("phone");
+    const flyout = document.getElementById("sectionFlyout");
+    const flyoutTitle = document.getElementById("flyoutTitle");
+    const flyoutList = document.getElementById("flyoutList");
+    const main = document.getElementById("main");
+    const screenTitle = document.getElementById("screenTitle");
+    const drawer = document.getElementById("classicDrawer");
+    const drawerBody = document.getElementById("drawerBody");
+    const menuToggle = document.getElementById("menuToggle");
+
+    let layout = "rail";
+    let openSection = null;
+    let currentItem = "teamChat";
+    let currentSection = "chat";
+
+    function findItem(itemId) {
+      for (const [sectionId, section] of Object.entries(SECTIONS)) {
+        const item = section.items.find((entry) => entry.id === itemId);
+        if (item) return { sectionId, section, item };
+      }
+      return null;
+    }
+
+    function setRailState() {
+      document.querySelectorAll(".rail-btn[data-section]").forEach((btn) => {
+        const id = btn.dataset.section;
+        const expanded = openSection === id;
+        btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        if (currentSection === id && currentItem !== "settings") {
+          btn.setAttribute("aria-current", "page");
+        } else {
+          btn.removeAttribute("aria-current");
+        }
+      });
+    }
+
+    function closeFlyout() {
+      openSection = null;
+      flyout.classList.remove("is-open");
+      flyout.hidden = true;
+      setRailState();
+    }
+
+    function openFlyout(sectionId) {
+      const section = SECTIONS[sectionId];
+      openSection = sectionId;
+      flyout.hidden = false;
+      flyoutTitle.textContent = section.label;
+      flyoutList.replaceChildren();
+      section.items.forEach((item) => {
+        const li = document.createElement("li");
+        const link = document.createElement("a");
+        link.className = "sub-link";
+        link.href = "#" + item.id;
+        link.textContent = item.label;
+        if (item.id === currentItem) link.setAttribute("aria-current", "page");
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          goTo(item.id);
+        });
+        li.append(link);
+        flyoutList.append(li);
+      });
+      requestAnimationFrame(() => flyout.classList.add("is-open"));
+      setRailState();
+    }
+
+    function renderMain(title, body) {
+      screenTitle.textContent = title;
+      main.replaceChildren();
+      const card = document.createElement("section");
+      card.className = "card";
+      const strong = document.createElement("strong");
+      strong.textContent = title;
+      const p = document.createElement("p");
+      p.textContent = body;
+      card.append(strong, p);
+      main.append(card);
+    }
+
+    function renderSettings() {
+      currentItem = "settings";
+      currentSection = "settings";
+      closeFlyout();
+      closeDrawer();
+      screenTitle.textContent = "Settings";
+      main.replaceChildren();
+
+      const card = document.createElement("section");
+      card.className = "card";
+      const heading = document.createElement("strong");
+      heading.textContent = "Layout";
+      const copy = document.createElement("p");
+      copy.textContent = "Icon Rail default hai. Classic Sidebar purana hamburger menu hai.";
+      card.append(heading, copy);
+      main.append(card);
+
+      const group = document.createElement("div");
+      group.className = "settings-group";
+
+      [
+        {
+          id: "rail",
+          title: "Icon Rail",
+          detail: "Icons hamesha left pe. Tap karke sub-parts expand. Sidebar open nahi karna.",
+        },
+        {
+          id: "drawer",
+          title: "Classic Sidebar",
+          detail: "Hamburger se words wali sidebar khulti hai, jaise abhi app mein hai.",
+        },
+      ].forEach((option) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "layout-option";
+        btn.setAttribute("aria-pressed", layout === option.id ? "true" : "false");
+        const title = document.createElement("span");
+        title.textContent = option.title;
+        const mark = document.createElement("span");
+        mark.textContent = layout === option.id ? "On" : "";
+        const small = document.createElement("small");
+        small.textContent = option.detail;
+        btn.append(title, mark, small);
+        btn.addEventListener("click", () => {
+          layout = option.id;
+          phone.dataset.layout = layout;
+          renderSettings();
+        });
+        group.append(btn);
+      });
+
+      main.append(group);
+      setRailState();
+    }
+
+    function goTo(itemId) {
+      const found = findItem(itemId);
+      if (!found) return;
+      currentItem = itemId;
+      currentSection = found.sectionId;
+      closeFlyout();
+      closeDrawer();
+      renderMain(
+        found.item.label,
+        found.section.label + " → " + found.item.label + ". Example screen, actual data nahi hai.",
+      );
+      setRailState();
+    }
+
+    function buildDrawer() {
+      drawerBody.replaceChildren();
+      Object.entries(SECTIONS).forEach(([sectionId, section]) => {
+        const head = document.createElement("button");
+        head.type = "button";
+        head.className = "drawer-head";
+        head.textContent = section.label;
+        head.setAttribute("aria-expanded", "false");
+        const list = document.createElement("ul");
+        list.className = "sub-list";
+        list.setAttribute("role", "list");
+        list.hidden = true;
+        section.items.forEach((item) => {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "drawer-item";
+          btn.textContent = item.label;
+          if (item.id === currentItem) btn.setAttribute("aria-current", "page");
+          btn.addEventListener("click", () => goTo(item.id));
+          li.append(btn);
+          list.append(li);
+        });
+        head.addEventListener("click", () => {
+          const open = head.getAttribute("aria-expanded") === "true";
+          head.setAttribute("aria-expanded", open ? "false" : "true");
+          list.hidden = open;
+        });
+        drawerBody.append(head, list);
+      });
+    }
+
+    function openDrawer() {
+      buildDrawer();
+      drawer.classList.add("is-open");
+      menuToggle.setAttribute("aria-expanded", "true");
+    }
+
+    function closeDrawer() {
+      drawer.classList.remove("is-open");
+      menuToggle.setAttribute("aria-expanded", "false");
+    }
+
+    document.querySelectorAll(".rail-btn[data-section]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.section;
+        if (openSection === id) closeFlyout();
+        else openFlyout(id);
+      });
+    });
+
+    document.getElementById("settingsBtn").addEventListener("click", renderSettings);
+    document.getElementById("railSettings").addEventListener("click", renderSettings);
+    menuToggle.addEventListener("click", () => {
+      if (drawer.classList.contains("is-open")) closeDrawer();
+      else openDrawer();
+    });
+    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeFlyout();
+        closeDrawer();
+      }
+    });
+
+    flyout.addEventListener("click", (event) => event.stopPropagation());
+    main.addEventListener("click", () => {
+      if (openSection) closeFlyout();
+    });
+  </script>
+</body>
+</html>

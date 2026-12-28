@@ -24,6 +24,7 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { HomeSwipeTabs } from './HomeSwipeTabs';
+import { useSectionLayout } from '../layout/SectionLayoutContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'GuildHome'>;
 
@@ -37,6 +38,8 @@ export function GuildHomeScreen({ navigation }: Props) {
   const [detail, setDetail] = useState<GuildDetail | null>(null);
   const { exitModalVisible, confirmExit, cancelExit } = useBlockExitOnRoot(navigation);
   const { startRecording } = useRecording();
+  const { layout } = useSectionLayout();
+  const classicDrawer = layout === 'drawer';
 
   // Guild-only members see the same top identity as roster members:
   // the org code and guild UID, for every member.
@@ -161,13 +164,15 @@ export function GuildHomeScreen({ navigation }: Props) {
         />
       </View>
 
-      <SideDrawer
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        title="Sacred Esports"
-        subtitle={guild?.name ?? user?.name}
-        sections={drawerSections}
-      />
+      {classicDrawer ? (
+        <SideDrawer
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          title="Sacred Esports"
+          subtitle={guild?.name ?? user?.name}
+          sections={drawerSections}
+        />
+      ) : null}
 
       <ExitConfirmModal
         visible={exitModalVisible}

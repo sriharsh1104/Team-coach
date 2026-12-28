@@ -85,6 +85,7 @@ export function SocialFooter() {
         ))}
       </div>
       <nav className="legal-footer-links" aria-label="Legal">
+        <a href="/download">Install</a>
         <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms</a>
         <a href="/delete-account">Delete Account</a>

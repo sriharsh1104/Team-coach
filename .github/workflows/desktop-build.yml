@@ -7,9 +7,12 @@ name: Desktop app (Tauri)
 #   Linux:   sacred-esports-linux-x64.deb, sacred-esports-linux-x64.AppImage
 #   Windows: sacred-esports-windows-x64-setup.exe
 #
-# Trigger:
-#   - manually from the Actions tab (workflow_dispatch) → artifacts on the run
-#   - pushing a tag like  desktop-v1.0.0  → a published GitHub Release
+# Trigger (same idea as the Android APK workflow):
+#   - push to development or main that touches web/ → rebuild + replace the
+#     installers on GitHub's latest desktop release, so update commands pick
+#     up the new build with no extra tag
+#   - pushing a tag like desktop-v1.0.0 → a named GitHub Release
+#   - manually from the Actions tab (workflow_dispatch)
 #
 # Secrets (Settings → Secrets → Actions):
 #   VITE_API_BASE_URL       e.g. https://api.sacredesports.com   (required)
@@ -18,14 +21,38 @@ name: Desktop app (Tauri)
 on:
   workflow_dispatch: {}
   push:
-    tags:
-      - 'desktop-v*'
+    # Path filters do not apply to tag pushes, so desktop-v* tags still build.
+    # Branch pushes rebuild only when web/ or this workflow changes.
+    paths:
+      - 'web/**'
+      - '.github/workflows/desktop-build.yml'
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    # Path-only push runs on every branch and tag; ship installers only from
+    # development, main, desktop-v* tags, or a manual dispatch.
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/desktop-v* ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref }}" = "refs/heads/development" ] || [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +87,34 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: web/src-tauri -> target
+
+      - name: Stamp a newer package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/desktop-v* ]]; then
+            VERSION="${GITHUB_REF_NAME#desktop-v}"
+          else
+            # Branch builds must outrank older 1.0.x / 1.1.x installs so
+            # `apt install` upgrades instead of saying "already newest".
+            VERSION="1.2.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "DESKTOP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          node -e "
+            const fs = require('fs');
+            const version = process.env.DESKTOP_VERSION;
+            const confPath = 'src-tauri/tauri.conf.json';
+            const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
+            conf.version = version;
+            fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n');
+            const cargoPath = 'src-tauri/Cargo.toml';
+            const cargo = fs.readFileSync(cargoPath, 'utf8').replace(
+              /^version = \"[^\"]+\"/m,
+              'version = \"' + version + '\"',
+            );
+            fs.writeFileSync(cargoPath, cargo);
+          "
+          echo "Desktop version $VERSION"
 
       - name: Linux system deps (WebKitGTK etc.)
         if: matrix.name == 'linux'
@@ -118,10 +173,8 @@ jobs:
           path: release-assets/*
 
   release:
-    # Only when triggered by a desktop-v* tag: publish (not draft) so that
-    # /releases/latest/download/<name> on the website resolves immediately.
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
-    needs: build
+    needs: [gate, build]
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download all installers
@@ -133,8 +186,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Sacred Esports Desktop ${{ github.ref_name }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && github.ref_name || 'desktop-latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && format('Sacred Esports Desktop {0}', github.ref_name) || 'Sacred Esports Desktop' }}
           body: |
             Desktop installers for Sacred Esports.
 
@@ -142,9 +195,12 @@ jobs:
             - Linux (any distro): `sacred-esports-linux-x64.AppImage` — `chmod +x` then run
             - Windows 10/11: `sacred-esports-windows-x64-setup.exe`
 
+            Update, install, and uninstall commands: https://sacredesports.com/download
+
             Go Live includes a bundled `ffmpeg` — no separate install needed.
           files: release-assets/*
           fail_on_unmatched_files: true
           make_latest: true
           draft: false
           prerelease: false
+          target_commitish: ${{ github.sha }}

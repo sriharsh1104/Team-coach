@@ -29,20 +29,14 @@ import {
   setDesktopLiveOwner,
   upsertPreset,
 } from '../../live/streamKeys';
+import { Link } from 'react-router-dom';
+import {
+  ANDROID_APK_URL,
+  DESKTOP_LINUX_DEB_URL,
+  DESKTOP_WINDOWS_URL,
+} from '../../lib/desktopDownloads';
 import { isDesktopApp } from '../../lib/platform';
 import { SesLoader } from '../../ui/SesLoader';
-
-const RELEASES_LATEST =
-  'https://github.com/sriharsh1104/Team-coach/releases/latest/download';
-const LINUX_URL =
-  import.meta.env.VITE_DESKTOP_LINUX_URL?.trim() ||
-  `${RELEASES_LATEST}/sacred-esports-linux-x64.deb`;
-const WINDOWS_URL =
-  import.meta.env.VITE_DESKTOP_WINDOWS_URL?.trim() ||
-  `${RELEASES_LATEST}/sacred-esports-windows-x64-setup.exe`;
-const APK_URL =
-  import.meta.env.VITE_APK_URL?.trim() ||
-  'https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk';
 
 /**
  * Go Live inside the installed Sacred Esports desktop app (Linux/Windows).
@@ -314,15 +308,26 @@ export function GoLivePage() {
             Android APK for mobile Go Live.
           </p>
           <div className="go-live-download-row">
-            <a className="btn btn-primary" href={WINDOWS_URL} rel="noreferrer">
+            <a
+              className="btn btn-primary"
+              href={DESKTOP_WINDOWS_URL}
+              rel="noreferrer"
+            >
               Download for Windows
             </a>
-            <a className="btn btn-primary" href={LINUX_URL} rel="noreferrer">
+            <a
+              className="btn btn-primary"
+              href={DESKTOP_LINUX_DEB_URL}
+              rel="noreferrer"
+            >
               Download for Linux
             </a>
-            <a className="btn" href={APK_URL} rel="noreferrer">
+            <a className="btn" href={ANDROID_APK_URL} rel="noreferrer">
               Download Android APK
             </a>
+            <Link className="btn" to="/download">
+              Install with command
+            </Link>
           </div>
         </div>
       </div>

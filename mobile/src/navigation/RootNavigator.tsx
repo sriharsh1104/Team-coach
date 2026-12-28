@@ -46,9 +46,8 @@ import { ChatNotificationBridge } from '../notifications/ChatNotificationBridge'
 import { VoiceNotificationBridge } from '../notifications/VoiceNotificationBridge';
 import { RoutineAlarmBridge } from '../tracker/RoutineAlarmBridge';
 import { InviteLinkBridge } from '../invite/InviteLinkBridge';
-import { SideDrawer } from '../ui/SideDrawer';
 import { SectionStackHeader } from '../ui/SectionStackHeader';
-import { EdgeSwipe } from '../ui/edgeSwipe';
+import { SectionNavShell } from '../ui/SectionNavShell';
 import { FloatingTabBarHost } from './FloatingTabBarHost';
 import { useAdminDrawer, useGuildDrawer, useOrgDrawer } from './useAppDrawer';
 import {
@@ -60,28 +59,6 @@ import {
 import { titleCase } from '../utils/titleCase';
 import { colors } from '../theme';
 import { navigationRef, notifyFocusedRouteChanged } from './navigationRef';
-
-/** Left-edge → back; right-edge → open the matching sidebar. */
-function withEdgeGestures(
-  openWith: (nav: any) => void,
-  children: React.ReactNode,
-) {
-  return (
-    <EdgeSwipe
-      onSwipeRight={() => {
-        if (navigationRef.isReady() && navigationRef.canGoBack()) {
-          navigationRef.goBack();
-        }
-      }}
-      onSwipeLeft={() => {
-        if (!navigationRef.isReady()) return;
-        openWith(navigationRef);
-      }}
-    >
-      {children}
-    </EdgeSwipe>
-  );
-}
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const OrgSetupStack = createNativeStackNavigator<OrgSetupStackParamList>();
@@ -234,6 +211,9 @@ export function RootNavigator() {
           guildDrawer.setRouteName(name);
           adminDrawer.setRouteName(name);
         }
+        orgDrawer.bindNavigation(navigationRef as any);
+        guildDrawer.bindNavigation(navigationRef as any);
+        adminDrawer.bindNavigation(navigationRef as any);
         notifyFocusedRouteChanged();
       }}
       onStateChange={() => {
@@ -243,6 +223,9 @@ export function RootNavigator() {
         orgDrawer.setRouteName(name);
         guildDrawer.setRouteName(name);
         adminDrawer.setRouteName(name);
+        orgDrawer.bindNavigation(navigationRef as any);
+        guildDrawer.bindNavigation(navigationRef as any);
+        adminDrawer.bindNavigation(navigationRef as any);
         notifyFocusedRouteChanged();
       }}
     >
@@ -273,9 +256,11 @@ export function RootNavigator() {
         // hamburger on the left, settings gear (Theme / Security / Logout)
         // on the right — because otherwise this account has no route to any
         // of those at all: they all live behind an org or guild it lacks.
-        <>
-          {withEdgeGestures(
-            adminDrawer.openWith,
+        <SectionNavShell
+          drawer={adminDrawer}
+          title="Sacred Esports"
+          subtitle="Platform Admin"
+        >
             <MainStack.Navigator screenOptions={mainScreenOptions}>
             <MainStack.Screen
               name="Admin"
@@ -354,16 +339,8 @@ export function RootNavigator() {
                 title: titleCase(route.params.name),
               }))}
             />
-          </MainStack.Navigator>,
-          )}
-          <SideDrawer
-            open={adminDrawer.open}
-            onClose={adminDrawer.close}
-            title="Sacred Esports"
-            subtitle="Platform admin"
-            sections={adminDrawer.sections}
-          />
-        </>
+          </MainStack.Navigator>
+        </SectionNavShell>
       ) : !user.profileComplete ? (
         <ProfileSetupStack.Navigator screenOptions={{ headerShown: false }}>
           <ProfileSetupStack.Screen name="CompleteProfile">
@@ -378,9 +355,12 @@ export function RootNavigator() {
         </OrgSetupStack.Navigator>
       ) : !org && guild ? (
         <>
+          <SectionNavShell
+            drawer={guildDrawer}
+            title="Sacred Esports"
+            subtitle={guild?.name ?? user?.name}
+          >
           <FloatingTabBarHost home="GuildHome" routeName={guildDrawer.routeName}>
-          {withEdgeGestures(
-            guildDrawer.openWith,
             <MainStack.Navigator
               initialRouteName="GuildHome"
               screenOptions={mainScreenOptions}
@@ -637,16 +617,9 @@ export function RootNavigator() {
               component={CallHistoryScreen}
               options={detailOptions(() => ({ title: 'Call History' }))}
             />
-          </MainStack.Navigator>,
-          )}
+          </MainStack.Navigator>
           </FloatingTabBarHost>
-          <SideDrawer
-            open={guildDrawer.open}
-            onClose={guildDrawer.close}
-            title="Sacred Esports"
-            subtitle={guild?.name ?? user?.name}
-            sections={guildDrawer.sections}
-          />
+          </SectionNavShell>
           <GameInviteBridge />
           <ChatNotificationBridge />
           <AnnouncementNotificationBridge />
@@ -656,9 +629,12 @@ export function RootNavigator() {
         </>
       ) : (
         <>
+          <SectionNavShell
+            drawer={orgDrawer}
+            title="Sacred Esports"
+            subtitle={org?.name ?? user?.name}
+          >
           <FloatingTabBarHost home="OrgHome" routeName={orgDrawer.routeName}>
-          {withEdgeGestures(
-            orgDrawer.openWith,
           <MainStack.Navigator
             initialRouteName="OrgHome"
             screenOptions={mainScreenOptions}
@@ -1027,16 +1003,9 @@ export function RootNavigator() {
               component={CallHistoryScreen}
               options={detailOptions(() => ({ title: 'Call History' }))}
             />
-          </MainStack.Navigator>,
-          )}
+          </MainStack.Navigator>
           </FloatingTabBarHost>
-          <SideDrawer
-            open={orgDrawer.open}
-            onClose={orgDrawer.close}
-            title="Sacred Esports"
-            subtitle={org?.name ?? user?.name}
-            sections={orgDrawer.sections}
-          />
+          </SectionNavShell>
           <GameInviteBridge />
           <ChatNotificationBridge />
           <AnnouncementNotificationBridge />

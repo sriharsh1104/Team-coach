@@ -28,6 +28,8 @@ function useDrawerHeader() {
     navigation,
     routeName,
     setRouteName,
+    bindNavigation: (nav: MainNav) =>
+      setNavigation((prev) => prev ?? nav),
     openWith: (nav: MainNav) => {
       setNavigation(nav);
       setOpen(true);
@@ -48,8 +50,15 @@ export function useOrgDrawer() {
   // Display only — /admin is authorised server-side on every request.
   const isAdmin = !!user?.isPlatformAdmin;
   const { startRecording } = useRecording();
-  const { open, navigation, openWith, close, routeName, setRouteName } =
-    useDrawerHeader();
+  const {
+    open,
+    navigation,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  } = useDrawerHeader();
   const unreadAnnouncements = useUnreadAnnouncements(open, routeName);
 
   const sections = useMemo((): SideDrawerSection[] => {
@@ -152,6 +161,15 @@ export function useOrgDrawer() {
           ...(isOwner
             ? [
                 {
+                  key: 'tryoutRequests',
+                  label: 'Tryout Requests',
+                  icon: 'person-add' as const,
+                  onPress: () =>
+                    goToSection(navigation, 'OrgHome', {
+                      screen: 'TryoutRequests',
+                    }),
+                },
+                {
                   key: 'orgSettings',
                   label: 'Org Settings',
                   icon: 'settings-outline' as const,
@@ -243,7 +261,15 @@ export function useOrgDrawer() {
     startRecording,
   ]);
 
-  return { open, sections, openWith, close, routeName, setRouteName };
+  return {
+    open,
+    sections,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  };
 }
 
 // Same sections GuildHomeScreen shows (guild-only members have no org).
@@ -251,8 +277,15 @@ export function useGuildDrawer() {
   const { user } = useAuth();
   const isAdmin = !!user?.isPlatformAdmin;
   const { startRecording } = useRecording();
-  const { open, navigation, openWith, close, routeName, setRouteName } =
-    useDrawerHeader();
+  const {
+    open,
+    navigation,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  } = useDrawerHeader();
   const unreadAnnouncements = useUnreadAnnouncements(open, routeName);
 
   const sections = useMemo((): SideDrawerSection[] => {
@@ -333,7 +366,15 @@ export function useGuildDrawer() {
     );
   }, [navigation, isAdmin, routeName, unreadAnnouncements, startRecording]);
 
-  return { open, sections, openWith, close, routeName, setRouteName };
+  return {
+    open,
+    sections,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  };
 }
 
 /**
@@ -346,8 +387,15 @@ export function useGuildDrawer() {
  * play on it.
  */
 export function useAdminDrawer() {
-  const { open, navigation, openWith, close, routeName, setRouteName } =
-    useDrawerHeader();
+  const {
+    open,
+    navigation,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  } = useDrawerHeader();
 
   const sections = useMemo((): SideDrawerSection[] => {
     if (!navigation) return [];
@@ -385,5 +433,13 @@ export function useAdminDrawer() {
     );
   }, [navigation, routeName]);
 
-  return { open, sections, openWith, close, routeName, setRouteName };
+  return {
+    open,
+    sections,
+    openWith,
+    close,
+    routeName,
+    setRouteName,
+    bindNavigation,
+  };
 }

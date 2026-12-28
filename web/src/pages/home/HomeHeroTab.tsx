@@ -1,23 +1,11 @@
+import { Link } from 'react-router-dom';
+import {
+  ANDROID_APK_URL,
+  DESKTOP_LINUX_DEB_URL,
+  DESKTOP_WINDOWS_URL,
+} from '../../lib/desktopDownloads';
 import { isDesktopApp } from '../../lib/platform';
 import { GuildLoginTab } from './GuildLoginTab';
-
-// Desktop installers are published by .github/workflows/desktop-build.yml to
-// GitHub Releases under STABLE file names, so "latest/download/<name>" always
-// points at the newest build. Override per deploy via env if you host them
-// elsewhere (see web/DESKTOP.md "Website download links").
-const RELEASES_LATEST =
-  'https://github.com/sriharsh1104/Team-coach/releases/latest/download';
-const LINUX_URL =
-  import.meta.env.VITE_DESKTOP_LINUX_URL?.trim() ||
-  `${RELEASES_LATEST}/sacred-esports-linux-x64.deb`;
-const WINDOWS_URL =
-  import.meta.env.VITE_DESKTOP_WINDOWS_URL?.trim() ||
-  `${RELEASES_LATEST}/sacred-esports-windows-x64-setup.exe`;
-// android-apk.yml republishes this exact asset on every mobile push.
-// sacredesports.com/app-release.apk redirects here (in-app updates use that).
-const APK_URL =
-  import.meta.env.VITE_APK_URL?.trim() ||
-  'https://github.com/sriharsh1104/Team-coach/releases/download/mobile-latest/SacredTeamCoach.apk';
 
 function DownloadCta({ label, href }: { label: string; href: string }) {
   if (!href) {
@@ -52,14 +40,22 @@ export function HomeHeroTab() {
         <div className="landing-cta-row">
           {!inDesktop && (
             <>
-              <DownloadCta label="Download for Linux (.deb)" href={LINUX_URL} />
+              <DownloadCta
+                label="Download for Linux (.deb)"
+                href={DESKTOP_LINUX_DEB_URL}
+              />
               <DownloadCta
                 label="Download for Windows (.exe)"
-                href={WINDOWS_URL}
+                href={DESKTOP_WINDOWS_URL}
               />
             </>
           )}
-          <DownloadCta label="Download Android APK" href={APK_URL} />
+          <DownloadCta label="Download Android APK" href={ANDROID_APK_URL} />
+          {!inDesktop && (
+            <Link className="landing-cta-ghost" to="/download">
+              Install with command
+            </Link>
+          )}
         </div>
       </div>
       <aside className="landing-home-auth" aria-label="Sign in">

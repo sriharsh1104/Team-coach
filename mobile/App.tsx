@@ -14,6 +14,7 @@ import { ConfirmModalHost } from './src/ui/ConfirmModal';
 import { AppErrorHost } from './src/ui/AppError';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { DateTimeFormatProvider } from './src/datetime/DateTimeFormatContext';
+import { SectionLayoutProvider } from './src/layout/SectionLayoutContext';
 import { RecordingProvider } from './src/recording/RecordingContext';
 import { RecordingWidget } from './src/recording/RecordingWidget';
 import { LiveProvider } from './src/live/LiveContext';
@@ -115,7 +116,9 @@ export default function App() {
       <AppErrorBoundary>
         <ThemeProvider>
           <DateTimeFormatProvider>
-            <AppShell />
+            <SectionLayoutProvider>
+              <AppShell />
+            </SectionLayoutProvider>
           </DateTimeFormatProvider>
         </ThemeProvider>
       </AppErrorBoundary>

@@ -7,6 +7,13 @@ import { useAuth } from '../../auth/AuthContext';
 
 jest.mock('../../api/org');
 jest.mock('../../auth/AuthContext');
+jest.mock('../../layout/SectionLayoutContext', () => ({
+  useSectionLayout: () => ({
+    layout: 'drawer',
+    setLayout: jest.fn(),
+    ready: true,
+  }),
+}));
 jest.mock('../../ui/toastBus', () => ({
   emitToast: jest.fn(),
 }));

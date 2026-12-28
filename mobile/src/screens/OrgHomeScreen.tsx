@@ -27,6 +27,7 @@ import { useBlockExitOnRoot } from '../navigation/useBlockExitOnRoot';
 import { ExitConfirmModal } from '../ui/ExitConfirmModal';
 import { useRecording } from '../recording/RecordingContext';
 import { HomeSwipeTabs } from './HomeSwipeTabs';
+import { useSectionLayout } from '../layout/SectionLayoutContext';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'OrgHome'>;
 
@@ -38,6 +39,8 @@ export function OrgHomeScreen({ navigation }: Props) {
   const isOwner = !!org?.isOwner;
   const { exitModalVisible, confirmExit, cancelExit } = useBlockExitOnRoot(navigation);
   const { startRecording } = useRecording();
+  const { layout } = useSectionLayout();
+  const classicDrawer = layout === 'drawer';
 
   const load = useCallback(async (opts?: { force?: boolean }) => {
     try {
@@ -301,13 +304,15 @@ export function OrgHomeScreen({ navigation }: Props) {
         />
       </View>
 
-      <SideDrawer
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        title="Sacred Esports"
-        subtitle={org?.name ?? detail?.name ?? user?.name}
-        sections={drawerSections}
-      />
+      {classicDrawer ? (
+        <SideDrawer
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          title="Sacred Esports"
+          subtitle={org?.name ?? detail?.name ?? user?.name}
+          sections={drawerSections}
+        />
+      ) : null}
 
       <ExitConfirmModal
         visible={exitModalVisible}

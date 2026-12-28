@@ -7,6 +7,7 @@ import { MenuButton } from './SideDrawer';
 import { SectionFlowHeader } from './SectionFlowHeader';
 import { useTheme } from '../theme/ThemeContext';
 import { GlassSurface } from './glass';
+import { useSectionLayout } from '../layout/SectionLayoutContext';
 
 type Props = {
   navigation: { canGoBack: () => boolean; goBack: () => void };
@@ -27,6 +28,7 @@ export function SectionStackHeader({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const { layout } = useSectionLayout();
   const canPop = navigation.canGoBack();
 
   return (
@@ -40,7 +42,9 @@ export function SectionStackHeader({
       ]}
     >
       <View style={[styles.topRow, { borderBottomColor: colors.glassBorder }]}>
-        <MenuButton onPress={() => openWith(navigation)} />
+        {layout === 'drawer' ? (
+          <MenuButton onPress={() => openWith(navigation)} />
+        ) : null}
         <View style={styles.titleWrap}>
           <HeaderOrgInfo fallbackTitle={sectionTitle} />
         </View>

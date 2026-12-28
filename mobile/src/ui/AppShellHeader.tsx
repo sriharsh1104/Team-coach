@@ -6,6 +6,7 @@ import { SoftPressable } from './SoftPressable';
 import { useTheme } from '../theme/ThemeContext';
 import { PingLabel } from './PingLabel';
 import { GlassSurface } from './glass';
+import { useSectionLayout } from '../layout/SectionLayoutContext';
 
 type Props = {
   title: string;
@@ -32,6 +33,7 @@ export function AppShellHeader({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const { layout } = useSectionLayout();
   return (
     <GlassSurface
       intensity={32}
@@ -43,7 +45,7 @@ export function AppShellHeader({
         },
       ]}
     >
-      <MenuButton onPress={onMenu} />
+      {layout === 'drawer' ? <MenuButton onPress={onMenu} /> : null}
       <View style={styles.titleBlock}>
         <View style={styles.titleRow}>
           <Text

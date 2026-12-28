@@ -83,7 +83,8 @@ Sirf ek chahiye to: `npm run desktop:build:deb` ya `npm run desktop:build:appima
 2. Actions tab → **Desktop app (Tauri)** → Run workflow
 3. Run ke neeche artifacts: `sacred-esports-windows-latest` (`.exe` + `.msi`) aur `sacred-esports-ubuntu-22.04`
 
-Release banana ho to tag push karo — draft GitHub Release ban jayegi jisme sab installers attach honge:
+`web/` change `development` / `main` pe push karo — latest installers replace ho jaate hain.
+Named release chahiye to tag push karo:
 
 ```bash
 git tag desktop-v1.0.0 && git push origin desktop-v1.0.0
@@ -158,7 +159,8 @@ web/
 ## 7) Website download links (home page buttons)
 
 Home page pe **Download for Linux (.deb)** aur **Download for Windows (.exe)** real links hain
-(koi "coming soon" nahi). Default mein yeh GitHub Releases ke *latest* release pe jaate hain,
+(koi "coming soon" nahi). Command se install ka guide **`/download`** pe hai
+(home → **Install with command**, footer → **Install**). Default mein yeh GitHub Releases ke *latest* release pe jaate hain,
 stable file names ke saath — isliye har nayi release pe website change nahi karni padti:
 
 ```
@@ -167,16 +169,20 @@ https://github.com/sriharsh1104/Team-coach/releases/latest/download/sacred-espor
 https://github.com/sriharsh1104/Team-coach/releases/latest/download/sacred-esports-windows-x64-setup.exe
 ```
 
-Yeh files `.github/workflows/desktop-build.yml` banata hai — tag push karte hi release publish:
+Yeh files `.github/workflows/desktop-build.yml` banata hai. `development` / `main` pe
+`web/` change push karte hi latest installers replace ho jaate hain (Android APK jaisa).
+Named release chahiye to tag push karo:
 
 ```bash
 git tag desktop-v1.0.0 && git push origin desktop-v1.0.0
 ```
 
+`/download` pe install, update, aur uninstall commands hain.
+
 Jab tak pehli release nahi hui, links 404 denge — isliye pehla tag jaldi push karo
 (secret `VITE_API_BASE_URL` pehle set ho). Kahin aur host karna ho (jaise website ke
 `public/downloads/`) to `.env.production` mein `VITE_DESKTOP_LINUX_URL` /
-`VITE_DESKTOP_WINDOWS_URL` set karo.
+`VITE_DESKTOP_LINUX_APPIMAGE_URL` / `VITE_DESKTOP_WINDOWS_URL` set karo.
 
 Desktop app ke andar yeh buttons nahi dikhte, aur app seedha sign-in / sign-up section
 (`/signin`) pe khulti hai — landing tabs (Home / What We Provide / Record / Roster) sirf browser pe.

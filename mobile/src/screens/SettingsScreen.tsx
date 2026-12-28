@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
 import {
   Modal,
-  Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
-import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
 import { MainStackParamList } from '../navigation/types';
@@ -38,10 +34,20 @@ import {
   exportLocalBackup,
   importLocalBackup,
 } from '../chat/localDb';
+import {
+  parseChatBackupJson,
+  pickChatBackupJson,
+  saveChatBackupFile,
+} from '../chat/chatBackupFile';
 import { DEFERRED_CHAT_FEATURES } from '../chat/statusStories';
 import { emitToast } from '../ui/toastBus';
 import { apiErrorMessage } from '../api/apiErrorMessage';
 import { opaqueDialogColor } from '../ui/dialogSurface';
+import { useSectionLayout } from '../layout/SectionLayoutContext';
+import {
+  SECTION_LAYOUT_OPTIONS,
+  SectionLayoutId,
+} from '../layout/sectionLayout';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Settings'>;
 
@@ -100,13 +106,16 @@ export function SettingsScreen({ navigation }: Props) {
   const { colors, preference, setTheme, themeId } = useTheme();
   const { dateFormat, timeFormat, setDateFormat, setTimeFormat } =
     useDateTimeFormat();
+  const { layout, setLayout } = useSectionLayout();
   const styles = useThemedStyles(makeStyles);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [dateTimePickerOpen, setDateTimePickerOpen] = useState(false);
+  const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);
   const [infoDialog, setInfoDialog] = useState<{
     title: string;
     message: string;
   } | null>(null);
+  const [chatBackupBusy, setChatBackupBusy] = useState(false);
 
   const themeLabel =
     THEME_PREFERENCE_OPTIONS.find((o) => o.id === preference)?.label ??
@@ -115,6 +124,8 @@ export function SettingsScreen({ navigation }: Props) {
     DATE_FORMAT_OPTIONS.find((o) => o.id === dateFormat)?.label ?? 'DD/MM/YYYY';
   const timeLabel =
     TIME_FORMAT_OPTIONS.find((o) => o.id === timeFormat)?.label ?? '12-Hour';
+  const layoutLabel =
+    SECTION_LAYOUT_OPTIONS.find((o) => o.id === layout)?.label ?? 'Icon Rail';
 
   return (
     <Screen>
@@ -196,6 +207,13 @@ export function SettingsScreen({ navigation }: Props) {
             label="Date & Time Format"
             value={`${dateLabel} · ${timeLabel}`}
             onPress={() => setDateTimePickerOpen(true)}
+          />
+          <SettingsRow
+            icon="home-outline"
+            label="Section Layout"
+            subtitle="Icon Rail or Classic Sidebar"
+            value={layoutLabel}
+            onPress={() => setLayoutPickerOpen(true)}
             last
           />
         </View>
@@ -205,28 +223,28 @@ export function SettingsScreen({ navigation }: Props) {
           <SettingsRow
             icon="download-outline"
             label="Export chat backup"
-            subtitle="Save local message history as JSON"
+            subtitle="Save a JSON file you can restore later"
             onPress={() => {
+              if (chatBackupBusy) return;
               void (async () => {
+                setChatBackupBusy(true);
                 try {
                   const backup = await exportLocalBackup();
                   if (!backup) {
                     emitToast('Backup not available on this device');
                     return;
                   }
-                  const body = JSON.stringify(backup);
-                  const path = `${FileSystem.cacheDirectory ?? ''}team-coach-chat-backup.json`;
-                  await FileSystem.writeAsStringAsync(path, body);
-                  await Share.share(
-                    Platform.OS === 'ios'
-                      ? { url: path, message: 'Team Coach chat backup' }
-                      : { message: body.slice(0, 200_000), title: 'Chat backup' },
-                  );
+                  const saved = await saveChatBackupFile(JSON.stringify(backup));
+                  if (saved.status !== 'saved') return;
                   emitToast(
-                    `Exported ${backup.messages.length} messages`,
+                    backup.messages.length === 1
+                      ? 'Saved 1 message'
+                      : `Saved ${backup.messages.length} messages`,
                   );
                 } catch (err) {
-                  emitToast(apiErrorMessage(err, 'Export failed'));
+                  emitToast(apiErrorMessage(err, 'Could not save chat backup'));
+                } finally {
+                  setChatBackupBusy(false);
                 }
               })();
             }}
@@ -234,28 +252,23 @@ export function SettingsScreen({ navigation }: Props) {
           <SettingsRow
             icon="cloud-upload-outline"
             label="Restore chat backup"
-            subtitle="Import a previously exported JSON file"
+            subtitle="Pick the exported JSON file"
             onPress={() => {
+              if (chatBackupBusy) return;
               void (async () => {
+                setChatBackupBusy(true);
                 try {
-                  const picked = await DocumentPicker.getDocumentAsync({
-                    type: 'application/json',
-                    copyToCacheDirectory: true,
-                  });
-                  if (picked.canceled || !picked.assets?.[0]) return;
-                  const raw = await FileSystem.readAsStringAsync(
-                    picked.assets[0].uri,
-                  );
-                  const parsed = JSON.parse(raw) as {
-                    messages?: unknown[];
-                    outbox?: unknown[];
-                  };
+                  const raw = await pickChatBackupJson();
+                  if (raw == null) return;
+                  const parsed = parseChatBackupJson(raw);
                   const result = await importLocalBackup(
                     parsed as Parameters<typeof importLocalBackup>[0],
                   );
                   emitToast(`Restored ${result.imported} messages`);
                 } catch (err) {
                   emitToast(apiErrorMessage(err, 'Restore failed'));
+                } finally {
+                  setChatBackupBusy(false);
                 }
               })();
             }}
@@ -388,6 +401,48 @@ export function SettingsScreen({ navigation }: Props) {
                     ]}
                   />
                   <Text style={styles.themeLabel}>{opt.label}</Text>
+                  {active ? (
+                    <Text style={[styles.themeCheck, { color: colors.link }]}>
+                      ✓
+                    </Text>
+                  ) : null}
+                </SoftPressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={layoutPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLayoutPickerOpen(false)}
+      >
+        <View style={styles.modalRoot}>
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => setLayoutPickerOpen(false)}
+            accessibilityLabel="Close Section Layout Picker"
+          />
+          <View style={styles.modalPanel}>
+            <Text style={styles.modalHeading}>Section Layout</Text>
+            {SECTION_LAYOUT_OPTIONS.map((opt) => {
+              const active = layout === opt.id;
+              return (
+                <SoftPressable
+                  key={opt.id}
+                  style={styles.themeRow}
+                  onPress={() => {
+                    setLayout(opt.id as SectionLayoutId);
+                    setLayoutPickerOpen(false);
+                  }}
+                  pressScale={0.97}
+                >
+                  <View style={styles.rowBody}>
+                    <Text style={styles.themeLabel}>{opt.label}</Text>
+                    <Text style={styles.rowSub}>{opt.detail}</Text>
+                  </View>
                   {active ? (
                     <Text style={[styles.themeCheck, { color: colors.link }]}>
                       ✓

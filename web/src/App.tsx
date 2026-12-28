@@ -17,6 +17,7 @@ import {
   CreateOrgPage,
   DeleteAccountPage,
   DirectVoicePage,
+  DownloadPage,
   ForgotPasswordPage,
   GameRoomPage,
   GamesHubPage,
@@ -150,6 +151,7 @@ function PlayerApp() {
       />
       <Route path="/2fa" element={<TwoFactorPage />} />
       <Route path="/join/:token" element={<InviteJoinPage />} />
+      <Route path="/download" element={<DownloadPage />} />
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route path="/terms" element={<TermsOfServicePage />} />
       <Route path="/delete-account" element={<DeleteAccountPage />} />
