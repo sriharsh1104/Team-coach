@@ -105,7 +105,6 @@ const longText = document.querySelector('article').innerText;
 const summary = await summarizer.summarize(longText, {
   context: 'This article is intended for a tech-savvy audience.',
 });
-console.log(summary);
 ```
 
 ### 2. Stream Summarization

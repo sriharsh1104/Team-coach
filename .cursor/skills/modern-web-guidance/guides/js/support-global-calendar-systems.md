@@ -40,9 +40,6 @@ if (targetDate.calendarId !== calendarId) {
 }
 
 // 4. Log properties specific to the calendar
-console.log(`Calendar: ${targetDate.calendarId}`);
-console.log(`Year: ${targetDate.year}`);
-console.log(`Month Code: ${targetDate.monthCode}`); // Stable across leap years
 
 // 5. Safely iterate through months in the current year
 for (let m = 1; m <= targetDate.monthsInYear; m++) {

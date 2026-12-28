@@ -27,7 +27,6 @@ function createSession() {
 		monitor(m) {
 			// Inform the user while the model downloads so the UI doesn't appear frozen.
 			m.addEventListener('downloadprogress', (e) => {
-				console.log(`Downloaded ${e.loaded * 100}%`);
 				progressEl.value = e.loaded; // a <progress max="1"> with an accessible name
 			});
 		},

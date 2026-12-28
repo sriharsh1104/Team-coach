@@ -63,7 +63,6 @@ if (availability === 'available') {
       ...options,
       monitor(m) {
         m.addEventListener('downloadprogress', (e) => {
-          console.log(`Downloaded ${Math.round(e.loaded * 100)}%`);
         });
       },
     });
