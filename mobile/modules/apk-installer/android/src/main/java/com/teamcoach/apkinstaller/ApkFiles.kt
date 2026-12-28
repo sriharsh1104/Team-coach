@@ -1,6 +1,9 @@
 package com.teamcoach.apkinstaller
 
+import android.content.Context
+import android.content.pm.PackageInfo
 import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -44,5 +47,46 @@ internal object ApkFiles {
       }
     }
     return false
+  }
+
+  fun archiveInfo(context: Context, file: File): PackageInfo? {
+    if (!file.isFile) return null
+    return try {
+      val flags = 0
+      val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags) ?: return null
+      info.applicationInfo?.sourceDir = file.absolutePath
+      info.applicationInfo?.publicSourceDir = file.absolutePath
+      info
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun archiveVersionName(context: Context, file: File): String? =
+    archiveInfo(context, file)?.versionName?.trim()?.takeIf { it.isNotEmpty() }
+
+  fun archiveVersionCode(info: PackageInfo): Long =
+    if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
+  fun installedVersionCode(context: Context): Long {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    return archiveVersionCode(info)
+  }
+
+  /**
+   * Reuse a file already on disk only when it is a complete APK for this
+   * package and this offered version. A leftover APK from the previous
+   * update must be downloaded again — GitHub keeps the same download URL.
+   */
+  fun isReusableUpdate(context: Context, file: File, version: String): Boolean {
+    if (!isCompleteApk(file)) return false
+    val archived = archiveVersionName(context, file) ?: return false
+    return archived == version
+  }
+
+  fun isNewerThanInstalled(context: Context, file: File): Boolean {
+    val archive = archiveInfo(context, file) ?: return false
+    if (archive.packageName != null && archive.packageName != context.packageName) return false
+    return archiveVersionCode(archive) > installedVersionCode(context)
   }
 }

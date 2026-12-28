@@ -76,10 +76,17 @@ class ApkDownloadService : Service() {
   private fun runDownload(url: String, dest: File, version: String) {
     dest.parentFile?.mkdirs()
     val stored = ApkDownloadStore.read(this)
-    if (stored.url == url && stored.version == version && ApkFiles.isCompleteApk(dest)) {
+    // startApkDownload writes the *requested* version into prefs before this
+    // service runs, so stored.version cannot prove dest is the new APK.
+    // GitHub also keeps the same download URL across builds. Reuse dest only
+    // when the archive itself reports the offered version.
+    if (stored.url == url && ApkFiles.isReusableUpdate(this, dest, version)) {
       ApkDownloadStore.markDone(this, dest, version, url)
       notifyProgress("Update Ready", "Open the app to install.", 100, ongoing = false)
       return
+    }
+    if (dest.exists() && !ApkFiles.isReusableUpdate(this, dest, version)) {
+      dest.delete()
     }
     val part = File(dest.parentFile, ApkFiles.PART_NAME)
     var lastError = "download failed"
@@ -99,6 +106,11 @@ class ApkDownloadService : Service() {
         if (!ApkFiles.isCompleteApk(dest)) {
           dest.delete()
           throw IllegalStateException("downloaded update is empty")
+        }
+        val archived = ApkFiles.archiveVersionName(this, dest)
+        if (archived != null && archived != version) {
+          dest.delete()
+          throw IllegalStateException("downloaded update version mismatch")
         }
         ApkDownloadStore.markDone(this, dest, version, url)
         notifyProgress("Update Ready", "Open the app to install.", 100, ongoing = false)

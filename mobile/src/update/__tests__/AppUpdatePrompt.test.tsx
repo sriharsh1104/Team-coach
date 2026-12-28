@@ -75,7 +75,7 @@ describe('AppUpdatePrompt', () => {
     expect(fill.includes('rgba') || fill.includes('transparent')).toBe(false);
   });
 
-  it('Update now downloads the APK from the server link', async () => {
+  it('Download Now fetches the APK, then Install Now opens the installer', async () => {
     jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
     const download = jest
       .spyOn(appUpdate, 'downloadUpdate')
@@ -83,11 +83,36 @@ describe('AppUpdatePrompt', () => {
     const install = jest.spyOn(appUpdate, 'installDownloadedApk').mockResolvedValue('installer-opened');
     renderPrompt();
 
-    fireEvent.press(await screen.findByLabelText('Update now'));
+    expect(await screen.findByLabelText('Download Now')).toBeTruthy();
+    expect(screen.queryByLabelText('Install Now')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Download Now'));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(info.apkUrl, info.latestVersion, expect.any(Function)),
     );
+    expect(install).not.toHaveBeenCalled();
+    fireEvent.press(await screen.findByLabelText('Install Now'));
     await waitFor(() => expect(install).toHaveBeenCalledWith('file:///doc/sacred-update.apk'));
+  });
+
+  it('does not offer Install Now for a leftover APK from an older update', async () => {
+    jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
+    jest.spyOn(appUpdate, 'getCachedUpdate').mockResolvedValue(null);
+    renderPrompt();
+
+    await screen.findByLabelText('Download Now');
+    expect(screen.queryByText('Update Ready')).toBeNull();
+    expect(screen.queryByLabelText('Install Now')).toBeNull();
+  });
+
+  it('shows Install Now only after this offered version is already on disk', async () => {
+    jest.spyOn(appUpdate, 'checkForUpdate').mockResolvedValue(info);
+    jest.spyOn(appUpdate, 'getCachedUpdate').mockResolvedValue('file:///doc/sacred-update.apk');
+    renderPrompt();
+
+    await screen.findByText('Update Ready');
+    expect(screen.getByLabelText('Install Now')).toBeTruthy();
+    expect(screen.queryByLabelText('Download Now')).toBeNull();
   });
 
   it('picks up an APK download that kept running after the app was backgrounded', async () => {
@@ -115,7 +140,7 @@ describe('AppUpdatePrompt', () => {
     );
     renderPrompt();
 
-    fireEvent.press(await screen.findByLabelText('Update now'));
+    fireEvent.press(await screen.findByLabelText('Download Now'));
     fireEvent.press(await screen.findByLabelText('Continue in Background'));
     await waitFor(() => expect(screen.queryByText('Downloading Update')).toBeTruthy());
     expect(screen.getByLabelText('Downloading Update')).toBeTruthy();
@@ -319,5 +344,104 @@ describe('native background APK download', () => {
       appUpdate.downloadUpdate('https://example.com/app.apk', '1.0.3'),
     ).resolves.toEqual({ ok: true, uri: 'file:///doc/sacred-update.apk' });
     expect(FileSystem.createDownloadResumable).toHaveBeenCalled();
+  });
+
+  it('ignores a finished download of an older version even when the URL is unchanged', async () => {
+    finished = true;
+    native.getApkDownloadState.mockReturnValue({
+      status: 'done',
+      progress: 1,
+      url: 'https://example.com/app.apk',
+      version: '1.0.2',
+      uri: 'file:///doc/sacred-update.apk',
+      error: null,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (String(uri).endsWith('.json')) return { exists: true };
+      if (String(uri).endsWith('sacred-update.apk')) return { exists: true, size: 4096 };
+      return { exists: false };
+    });
+    FileSystem.readAsStringAsync.mockResolvedValue(
+      JSON.stringify({
+        version: '1.0.2',
+        apkUrl: 'https://example.com/app.apk',
+        uri: 'file:///doc/sacred-update.apk',
+      }),
+    );
+
+    await expect(
+      appUpdate.getCachedUpdate('1.0.3', 'https://example.com/app.apk'),
+    ).resolves.toBeNull();
+  });
+
+  it('returns the cached APK only when the finished download matches the offered version', async () => {
+    finished = true;
+    native.getApkDownloadState.mockReturnValue({
+      status: 'done',
+      progress: 1,
+      url: 'https://example.com/app.apk',
+      version: '1.0.3',
+      uri: 'file:///doc/sacred-update.apk',
+      error: null,
+    });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (String(uri).endsWith('.json')) return { exists: true };
+      if (String(uri).endsWith('sacred-update.apk')) return { exists: true, size: 4096 };
+      return { exists: false };
+    });
+    FileSystem.readAsStringAsync.mockResolvedValue(
+      JSON.stringify({
+        version: '1.0.3',
+        apkUrl: 'https://example.com/app.apk',
+        uri: 'file:///doc/sacred-update.apk',
+      }),
+    );
+
+    await expect(
+      appUpdate.getCachedUpdate('1.0.3', 'https://example.com/app.apk'),
+    ).resolves.toBe('file:///doc/sacred-update.apk');
+  });
+
+  it('does not treat a leftover APK as ready when the archive version is older', async () => {
+    finished = true;
+    (native as { getApkArchiveVersion?: (uri: string) => string | null }).getApkArchiveVersion =
+      jest.fn(() => '1.0.2');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.getInfoAsync.mockImplementation(async (uri: string) => {
+      if (String(uri).endsWith('.json')) return { exists: true };
+      if (String(uri).endsWith('sacred-update.apk')) return { exists: true, size: 4096 };
+      return { exists: false };
+    });
+    FileSystem.readAsStringAsync.mockResolvedValue(
+      JSON.stringify({
+        version: '1.0.3',
+        apkUrl: 'https://example.com/app.apk',
+        uri: 'file:///doc/sacred-update.apk',
+      }),
+    );
+
+    await expect(
+      appUpdate.getCachedUpdate('1.0.3', 'https://example.com/app.apk'),
+    ).resolves.toBeNull();
+  });
+
+  it('refuses to install a downloaded APK that is not newer than the running app', async () => {
+    finished = true;
+    (native as { getApkArchiveVersion?: (uri: string) => string | null }).getApkArchiveVersion =
+      jest.fn(() => '1.0.0');
+    native.installApk.mockResolvedValue('installer-opened');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const FileSystem = require('expo-file-system');
+    FileSystem.getInfoAsync.mockResolvedValue({ exists: true, size: 4096 });
+
+    await expect(appUpdate.installDownloadedApk('file:///doc/sacred-update.apk')).resolves.toBe(
+      'failed',
+    );
+    expect(native.installApk).not.toHaveBeenCalled();
   });
 });

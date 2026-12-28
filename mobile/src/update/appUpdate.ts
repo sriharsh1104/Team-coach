@@ -71,6 +71,7 @@ type NativeApkInstaller = {
   installApk: (fileUri: string) => Promise<'installer-opened' | 'permission-required'>;
   startApkDownload?: (url: string, destUri: string, version: string) => boolean;
   getApkDownloadState?: () => NativeDownloadState;
+  getApkArchiveVersion?: (fileUri: string) => string | null;
 };
 
 function nativeInstaller(): NativeApkInstaller | null {
@@ -144,11 +145,34 @@ async function apkLooksComplete(uri: string): Promise<boolean> {
   }
 }
 
+/**
+ * Version baked into the APK on disk. Undefined when this build has no native
+ * reader; null when the file is not a readable package archive.
+ */
+function nativeArchiveVersion(uri: string): string | null | undefined {
+  const native = nativeInstaller();
+  if (!native?.getApkArchiveVersion) return undefined;
+  try {
+    const version = native.getApkArchiveVersion(uri);
+    return version?.trim() ? version.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function apkMatchesOffer(uri: string, version: string): Promise<boolean> {
+  if (!(await apkLooksComplete(uri))) return false;
+  const archived = nativeArchiveVersion(uri);
+  // Older APKs, or a file the package manager cannot parse, fall back to size.
+  if (archived === undefined || archived === null) return true;
+  return archived === version;
+}
+
 /** Returns the already-downloaded APK when it matches this offered version. */
 export async function getCachedUpdate(version: string | null, apkUrl: string | null): Promise<string | null> {
   if (!version || !apkUrl) return null;
   const meta = await readMeta();
-  if (meta && meta.version === version && meta.apkUrl === apkUrl && (await apkLooksComplete(meta.uri))) {
+  if (meta && meta.version === version && meta.apkUrl === apkUrl && (await apkMatchesOffer(meta.uri, version))) {
     return meta.uri;
   }
   // The native downloader writes the same meta file when it finishes, but a
@@ -158,9 +182,9 @@ export async function getCachedUpdate(version: string | null, apkUrl: string | n
     if (
       state?.status === 'done' &&
       state.uri &&
-      (!state.version || state.version === version) &&
-      (!state.url || state.url === apkUrl) &&
-      (await apkLooksComplete(state.uri))
+      state.version === version &&
+      state.url === apkUrl &&
+      (await apkMatchesOffer(state.uri, version))
     ) {
       await writeMeta({ version, apkUrl, uri: state.uri });
       return state.uri;
@@ -261,8 +285,10 @@ async function downloadViaNative(
     if (state.status === 'running' || state.status === 'done') {
       onProgress?.(state.status === 'done' ? 1 : Math.max(0, Math.min(1, state.progress || 0)));
     }
-    if (state.status === 'done' && state.uri && (!state.url || state.url === apkUrl)) {
-      if (!(await apkLooksComplete(state.uri))) throw new Error('downloaded update is empty');
+    if (state.status === 'done' && state.uri && state.url === apkUrl && state.version === version) {
+      if (!(await apkMatchesOffer(state.uri, version))) {
+        throw new Error('downloaded update is not the offered version');
+      }
       await writeMeta({ version, apkUrl, uri: state.uri });
       onProgress?.(1);
       return { ok: true, uri: state.uri };
@@ -270,7 +296,9 @@ async function downloadViaNative(
     if (state.status === 'failed' && (!state.url || state.url === apkUrl)) {
       throw new Error(state.error || 'download failed');
     }
-    const staleDone = state.status === 'done' && !!state.url && state.url !== apkUrl;
+    const staleDone =
+      state.status === 'done' &&
+      ((!!state.url && state.url !== apkUrl) || (!!state.version && state.version !== version));
     // Give the foreground service time to boot. A short 8s window used to
     // fail the update the moment Android paused JS after the user left the app.
     if ((state.status === 'idle' || staleDone) && Date.now() - startedAt > 25_000) {
@@ -330,7 +358,9 @@ export async function downloadUpdate(
           if (!result || result.status !== 200) {
             throw new Error(`download failed (${result?.status})`);
           }
-          if (!(await apkLooksComplete(result.uri))) throw new Error('downloaded update is empty');
+          if (!(await apkMatchesOffer(result.uri, version))) {
+            throw new Error('downloaded update is not the offered version');
+          }
           await writeMeta({ version, apkUrl, uri: result.uri });
           onProgress?.(1);
           await postUpdateDownloadNotification(1, true);
@@ -360,12 +390,17 @@ export async function downloadUpdate(
 export async function installDownloadedApk(fileUri: string): Promise<InstallResult> {
   try {
     if (!(await apkLooksComplete(fileUri))) throw new Error('downloaded update is empty');
+    const archived = nativeArchiveVersion(fileUri);
+    if (archived && archived === currentAppVersion()) {
+      throw new Error('downloaded update is not newer than the installed app');
+    }
     const installer = nativeInstaller();
     if (installer) {
       try {
         return await installer.installApk(fileUri);
       } catch (err) {
-        if (String(err).includes('incomplete')) throw err;
+        const message = String(err);
+        if (message.includes('incomplete') || message.includes('not newer')) throw err;
         console.warn('Package installer session failed, opening the installer directly:', err);
       }
     }

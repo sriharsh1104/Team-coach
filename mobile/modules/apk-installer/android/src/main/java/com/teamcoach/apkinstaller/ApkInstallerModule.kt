@@ -35,14 +35,18 @@ class ApkInstallerModule : Module() {
       val context = appContext.reactContext ?: return@Function false
       val dest = ApkFiles.fileFromUri(destUri)
       val current = ApkDownloadStore.read(context)
-      if (current.status == ApkDownloadStore.RUNNING && current.url == url && current.dest == dest.absolutePath) {
+      val sameOffer = current.url == url && current.version == version
+      if (current.status == ApkDownloadStore.RUNNING && sameOffer && current.dest == dest.absolutePath) {
         return@Function true
       }
       if (current.status != ApkDownloadStore.RUNNING) {
         dest.parentFile?.mkdirs()
-        if (dest.exists() && current.url != url) dest.delete()
-        File(dest.parentFile, ApkFiles.PART_NAME).let { part ->
-          if (part.exists() && current.url != url) part.delete()
+        val reusable = sameOffer && ApkFiles.isReusableUpdate(context, dest, version)
+        if (!reusable) {
+          if (dest.exists()) dest.delete()
+          File(dest.parentFile, ApkFiles.PART_NAME).let { part ->
+            if (part.exists()) part.delete()
+          }
         }
       }
       ApkDownloadStore.markRunning(context, url, version, dest)
@@ -78,6 +82,12 @@ class ApkInstallerModule : Module() {
       )
     }
 
+    Function("getApkArchiveVersion") { fileUri: String ->
+      val context = appContext.reactContext ?: return@Function null
+      val apk = ApkFiles.fileFromUri(fileUri)
+      ApkFiles.archiveVersionName(context, apk)
+    }
+
     AsyncFunction("installApk") { fileUri: String ->
       val context = appContext.reactContext
         ?: throw IllegalStateException("App is not ready to install the update")
@@ -86,6 +96,9 @@ class ApkInstallerModule : Module() {
       val apk = File(path)
       if (!ApkFiles.isCompleteApk(apk)) {
         throw IllegalStateException("Downloaded update is incomplete")
+      }
+      if (!ApkFiles.isNewerThanInstalled(context, apk)) {
+        throw IllegalStateException("Downloaded update is not newer than the installed app")
       }
 
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&

@@ -33,7 +33,7 @@ type PromptMode = 'offer' | 'downloading' | 'ready';
  * "Update Available" popup for APK-shared builds. Checked on launch and
  * whenever the app comes back to the foreground.
  *
- * Download Later postpones the offer. Update Now fetches the APK; Continue
+ * Download Later postpones the offer. Download Now fetches the APK; Continue
  * in Background lets the user keep using the app, switch to another app, or
  * lock the phone while that download keeps running. After the file is ready,
  * Install Now opens the installer and Install Later leaves a banner until
@@ -50,8 +50,6 @@ export function AppUpdatePrompt() {
   const [backgrounded, setBackgrounded] = useState(false);
   const [installLater, setInstallLater] = useState(false);
   const lastCheck = useRef(0);
-  const backgroundedRef = useRef(false);
-  backgroundedRef.current = backgrounded;
   const downloading = progress !== null && !downloadedUri;
   const installing = progress !== null && !!downloadedUri;
   const downloadingRef = useRef(false);
@@ -67,6 +65,12 @@ export function AppUpdatePrompt() {
       setDownloadedUri(cached);
       setInstallLater(false);
       setBackgrounded(false);
+      return;
+    }
+    // A leftover APK from the previous update is not this offer. Keep the
+    // Download Now step until this version has actually been fetched.
+    if (!downloadingRef.current && !wantDownloadRef.current) {
+      setDownloadedUri(null);
     }
   }, []);
 
@@ -125,7 +129,7 @@ export function AppUpdatePrompt() {
     return () => sub.remove();
   }, [check, applyOffer, resumeDownload]);
 
-  const startDownload = async (thenInstall: boolean) => {
+  const startDownload = async () => {
     if (!info?.apkUrl || !info.latestVersion || downloading || installing) return;
     setBackgrounded(false);
     setInstallLater(false);
@@ -140,12 +144,6 @@ export function AppUpdatePrompt() {
     }
     wantDownloadRef.current = false;
     setDownloadedUri(result.uri);
-    const appState = AppState.currentState;
-    const appAway = appState === 'background' || appState === 'inactive';
-    if (thenInstall && !appAway && !backgroundedRef.current) {
-      await runInstall(result.uri);
-      return;
-    }
     setProgress(null);
     setBackgrounded(false);
   };
@@ -307,11 +305,11 @@ export function AppUpdatePrompt() {
                 ) : null}
                 <Pressable
                   style={styles.primary}
-                  onPress={() => void startDownload(true)}
+                  onPress={() => void startDownload()}
                   accessibilityRole="button"
-                  accessibilityLabel="Update now"
+                  accessibilityLabel="Download Now"
                 >
-                  <Text style={styles.primaryText}>Update now</Text>
+                  <Text style={styles.primaryText}>Download Now</Text>
                 </Pressable>
                 {!info.forced && (
                   <Pressable
