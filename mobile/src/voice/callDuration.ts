@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react';
+import {
+  getDirectCallAnsweredAt,
+  markDirectCallAnswered,
+  subscribeDirectCallSession,
+} from './directCallSession';
+import type { VoiceChannelController } from './types';
 
 /** Discord-style call timer: 0:05, 12:04, 1:02:03. */
 export function formatCallDuration(elapsedMs: number): string {
@@ -30,4 +36,42 @@ export function useCallDuration(
   }, [live, connectedAt]);
   if (!live || !connectedAt) return null;
   return formatCallDuration(now - connectedAt);
+}
+
+export function useDirectCallAnsweredAt(): number | null {
+  const [answeredAt, setAnsweredAt] = useState(getDirectCallAnsweredAt);
+  useEffect(
+    () => subscribeDirectCallSession(() => setAnsweredAt(getDirectCallAnsweredAt())),
+    [],
+  );
+  return answeredAt;
+}
+
+/**
+ * 1-on-1 timer. Starts when the other person picks up — on the caller's
+ * phone too, which joins the room first and must not count ringing time.
+ * Every mounted call surface marks the same shared start, so the call
+ * screen, video stage and floating pill agree.
+ */
+export function useDirectCallDuration(
+  voice: Pick<VoiceChannelController, 'status' | 'participants'> | null | undefined,
+  options: { enabled?: boolean; peerId?: string | null } = {},
+): string | null {
+  const enabled = options.enabled ?? true;
+  const peerId = options.peerId ?? null;
+  const peerIn =
+    enabled &&
+    voice?.status === 'connected' &&
+    (peerId
+      ? voice.participants.some((p) => p.id === peerId)
+      : voice.participants.length > 0);
+  const answeredAt = useDirectCallAnsweredAt();
+
+  useEffect(() => {
+    if (peerIn) markDirectCallAnswered();
+  }, [peerIn]);
+
+  const live =
+    enabled && (voice?.status === 'connected' || voice?.status === 'connecting');
+  return useCallDuration(answeredAt, live);
 }

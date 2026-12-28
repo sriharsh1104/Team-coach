@@ -26,6 +26,26 @@ describe('parseVoiceDeepLink', () => {
     });
   });
 
+  it('carries Answer / Decline from the ringing call notification', () => {
+    expect(
+      parseVoiceDeepLink(
+        'teamcoach://voice/direct?peerId=u9&peerName=Riya&video=1&ring=1&action=accept',
+      ),
+    ).toEqual({
+      room: 'direct',
+      peerId: 'u9',
+      peerName: 'Riya',
+      video: true,
+      action: 'accept',
+    });
+    expect(
+      parseVoiceDeepLink('teamcoach://voice/direct?peerId=u9&ring=1&action=decline'),
+    ).toEqual({ room: 'direct', peerId: 'u9', action: 'decline' });
+    expect(
+      parseVoiceDeepLink('teamcoach://voice/direct?peerId=u9&action=bogus'),
+    ).toEqual({ room: 'direct', peerId: 'u9' });
+  });
+
   it('rejects a game/direct link missing its id — nothing to route to', () => {
     expect(parseVoiceDeepLink('teamcoach://voice/game')).toBeNull();
     expect(parseVoiceDeepLink('teamcoach://voice/direct')).toBeNull();

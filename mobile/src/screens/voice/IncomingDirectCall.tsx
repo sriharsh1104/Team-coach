@@ -24,6 +24,7 @@ import {
 } from '../../voice/directCallSession';
 import { navigateToVoice } from '../../navigation/navigationRef';
 import { unwrapPushData } from '../../notifications/unwrapPushData';
+import { dismissIncomingCallNotifications } from '../../notifications/incomingCallNotification';
 import { useVoiceContext } from '../../voice/VoiceContext';
 import { useOrgRealtimeOptional } from '../../realtime/OrgRealtimeProvider';
 import * as voiceApi from '../../api/voice';
@@ -188,6 +189,7 @@ export function IncomingDirectCallHost() {
 
   useEffect(() => {
     if (!incoming) return;
+    void dismissIncomingCallNotifications();
     Vibration.vibrate([0, 500, 400, 500, 400], true);
     let cancelled = false;
     void (async () => {
@@ -249,7 +251,13 @@ export function IncomingDirectCallHost() {
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={decline}>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={decline}
+    >
       <View
         style={[
           styles.root,

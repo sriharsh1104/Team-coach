@@ -20,6 +20,7 @@ import { androidVoiceAudioConfig } from './voiceAudioProfile';
 import { connectVoiceSocket, logVoiceJoin, VoiceRoomKind } from '../api/voice';
 import { isDirectCallVideo } from './directCallIntent';
 import { getDirectCallSession } from './directCallSession';
+import { useDirectCallAnsweredAt } from './callDuration';
 import { emitToast } from '../ui/toastBus';
 import {
   addVoiceNotificationActionListener,
@@ -1466,6 +1467,7 @@ export function useSelfHostedVoiceChannel(
 
   // FGS when connected + background. connectedAt is sticky across mute toggles.
   const voiceBgConnectedAtRef = useRef<number | null>(null);
+  const directAnsweredAt = useDirectCallAnsweredAt();
   useEffect(() => {
     if (status !== 'connected') {
       voiceBgConnectedAtRef.current = null;
@@ -1475,6 +1477,9 @@ export function useSelfHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
+    // 1-on-1: 0 keeps the notification on "Calling…" until the peer picks up.
+    const notificationStartMs =
+      room === 'direct' ? directAnsweredAt ?? 0 : voiceBgConnectedAtRef.current;
     const peerName = getDirectCallSession().peer?.name ?? '';
     const title =
       room === 'guild'
@@ -1499,7 +1504,7 @@ export function useSelfHostedVoiceChannel(
         room,
         gameRoomId: gameRoomId ?? undefined,
         peerId: peerId ?? undefined,
-        connectedAtMs: voiceBgConnectedAtRef.current ?? Date.now(),
+        connectedAtMs: notificationStartMs,
         peerName,
       });
     };
@@ -1530,7 +1535,7 @@ export function useSelfHostedVoiceChannel(
       sub.remove();
       if (graceTimer) clearTimeout(graceTimer);
     };
-  }, [status, isMuted, isDeafened, room, gameRoomId, peerId]);
+  }, [status, isMuted, isDeafened, room, gameRoomId, peerId, directAnsweredAt]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).
   useEffect(() => {

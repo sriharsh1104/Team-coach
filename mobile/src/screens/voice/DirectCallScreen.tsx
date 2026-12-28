@@ -14,7 +14,7 @@ import { haptic } from '../../ui/haptics';
 import { emitToast } from '../../ui/toastBus';
 import { ChannelAvatar } from '../chat/ChannelAvatar';
 import { AudioOutputPicker } from './AudioOutputPicker';
-import { useCallDuration } from '../../voice/callDuration';
+import { useDirectCallDuration } from '../../voice/callDuration';
 import {
   endDirectCallSession,
   getDirectCallSession,
@@ -52,10 +52,7 @@ export function DirectCallScreen({
     voice.participants.find((p) => p.id === peer.id)?.avatarUrl ??
     null;
   const remoteJoined = voice.participants.some((p) => p.id === peer.id);
-  const duration = useCallDuration(
-    voice.connectedAt,
-    voice.status === 'connected' && remoteJoined,
-  );
+  const duration = useDirectCallDuration(voice, { peerId: peer.id });
 
   useEffect(() => {
     navigation.setOptions({ headerShown: false });

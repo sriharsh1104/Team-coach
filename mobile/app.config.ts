@@ -213,6 +213,9 @@ const expoConfig: ExpoConfig = {
     // attach. Expo then blanks title/message; the native reader restores the
     // sender text, channel, tag, and actions from the wrapped JSON.
     './plugins/withChatNotificationActions',
+    // Incoming 1-on-1 call while backgrounded / locked: ringtone on loop,
+    // full-screen over the lock screen, Decline / Answer actions.
+    './plugins/withIncomingCallNotification',
   ],
   extra: {
     // Release APKs must reach the public API. Localhost is only a development fallback.

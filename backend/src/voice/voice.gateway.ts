@@ -518,6 +518,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
         collapseId: `direct-call:${data.roomKey}`,
         channelId: 'voice',
         priority: 'high',
+        // The app turns this into a ringing full-screen call (Android).
+        androidDataOnly: true,
       });
     }
     if (messages.length) await this.push.send(messages);
@@ -627,6 +629,8 @@ export class VoiceGateway implements OnGatewayInit, OnGatewayDisconnect {
           video: video ? '1' : '0',
         },
         collapseId: `missed-call:${caller.userId}`,
+        // Same tag as the ring, so this replaces it and the ringtone stops.
+        tag: `direct-call:${caller.roomKey}`,
         channelId: 'missed-calls',
         priority: 'high',
       });

@@ -3,7 +3,9 @@ import {
   beginOutgoingDirectCall,
   declineIncomingDirectCall,
   endDirectCallSession,
+  getDirectCallAnsweredAt,
   getDirectCallSession,
+  markDirectCallAnswered,
   presentIncomingDirectCall,
   shouldAutoJoinDirectCall,
 } from '../directCallSession';
@@ -30,6 +32,21 @@ describe('directCallSession', () => {
     acceptIncomingDirectCall();
     expect(getDirectCallSession().role).toBe('accepted');
     expect(shouldAutoJoinDirectCall('p2')).toBe(true);
+  });
+
+  it('keeps the first pick-up time and clears it for the next call', () => {
+    beginOutgoingDirectCall({ id: 'p4', name: 'Riya' });
+    expect(getDirectCallAnsweredAt()).toBeNull();
+    markDirectCallAnswered(1_000);
+    markDirectCallAnswered(5_000);
+    expect(getDirectCallAnsweredAt()).toBe(1_000);
+
+    endDirectCallSession();
+    expect(getDirectCallAnsweredAt()).toBeNull();
+
+    markDirectCallAnswered(2_000);
+    beginOutgoingDirectCall({ id: 'p5', name: 'Aman' });
+    expect(getDirectCallAnsweredAt()).toBeNull();
   });
 
   it('clears the session on Decline', () => {

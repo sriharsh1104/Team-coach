@@ -22,7 +22,7 @@ import {
   loadVideoView,
 } from '../screens/voice/VoiceChannelScreen';
 import { localPreviewMirror } from './cameraSwitch';
-import { useCallDuration } from './callDuration';
+import { useCallDuration, useDirectCallDuration } from './callDuration';
 
 const BAR_HEIGHT = 56;
 const BAR_WIDTH = 280;
@@ -63,14 +63,20 @@ export function VoiceFloatingWidget() {
   const onGame = isGameRoute(focusedRoute);
 
   const isConnected = controller?.status === 'connected';
-  const duration = useCallDuration(
-    controller?.connectedAt,
-    controller?.status === 'connected' ||
-      (controller?.status === 'connecting' && !!controller?.connectedAt),
-  );
   const room = activationRoom ?? controller?.room ?? 'team';
   const isGuild = room === 'guild';
   const isDirect = room === 'direct';
+  const roomDuration = useCallDuration(
+    controller?.connectedAt,
+    !isDirect &&
+      (controller?.status === 'connected' ||
+        (controller?.status === 'connecting' && !!controller?.connectedAt)),
+  );
+  const directDuration = useDirectCallDuration(controller, {
+    enabled: isDirect,
+    peerId: activationPeerId,
+  });
+  const duration = isDirect ? directDuration : roomDuration;
   const isGameVoice = room === 'game';
   const isOrganization = room === 'organization';
   // Peer's camera takes priority; fall back to our own while waiting.

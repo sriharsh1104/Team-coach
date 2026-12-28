@@ -27,6 +27,7 @@ import {
   stopVoiceBackground,
 } from './voiceBackground';
 import { getDirectCallSession } from './directCallSession';
+import { useDirectCallAnsweredAt } from './callDuration';
 import {
   VoiceChannelController,
   VoiceChannelStatus,
@@ -1236,6 +1237,7 @@ export function useHostedVoiceChannel(
   // Keep-alive FGS after connected + background. Never start on Join.
   // connectedAt sticky so mute toggles don't reset the grace window.
   const voiceBgConnectedAtRef = useRef<number | null>(null);
+  const directAnsweredAt = useDirectCallAnsweredAt();
   useEffect(() => {
     if (status !== 'connected') {
       voiceBgConnectedAtRef.current = null;
@@ -1245,6 +1247,10 @@ export function useHostedVoiceChannel(
     if (voiceBgConnectedAtRef.current == null) {
       voiceBgConnectedAtRef.current = Date.now();
     }
+    // 1-on-1: 0 keeps the notification on "Calling…" until the peer picks up.
+    const notificationStartMs = isDirect
+      ? directAnsweredAt ?? 0
+      : voiceBgConnectedAtRef.current;
     const peerName = getDirectCallSession().peer?.name ?? '';
     const title = isGuild ? 'Guild Voice' : isDirect ? peerName || 'Call' : 'Team Voice';
     const text = isDirect
@@ -1262,7 +1268,7 @@ export function useHostedVoiceChannel(
         deafened: isDeafened,
         room,
         peerId,
-        connectedAtMs: voiceBgConnectedAtRef.current ?? Date.now(),
+        connectedAtMs: notificationStartMs,
         peerName,
       });
     };
@@ -1290,7 +1296,7 @@ export function useHostedVoiceChannel(
       sub.remove();
       if (graceTimer) clearTimeout(graceTimer);
     };
-  }, [status, isMuted, isDeafened, isGuild, isDirect, voiceRoom, peerId]);
+  }, [status, isMuted, isDeafened, isGuild, isDirect, voiceRoom, peerId, directAnsweredAt]);
 
   // Mute / Deafen / Leave tapped on the notification itself (app backgrounded).
   useEffect(() => {

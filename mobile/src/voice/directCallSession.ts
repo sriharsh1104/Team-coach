@@ -15,6 +15,8 @@ export type DirectCallSession = {
 };
 
 let session: DirectCallSession = { role: 'idle', peer: null };
+/** When both phones were first in the room — the call timer counts from here. */
+let answeredAt: number | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -29,6 +31,9 @@ function emit() {
 
 function setSession(next: DirectCallSession) {
   session = next;
+  if (next.role === 'idle' || next.role === 'outgoing' || next.role === 'incoming') {
+    answeredAt = null;
+  }
   setDirectCallVideo(!!next.peer?.video && next.role !== 'idle' && next.role !== 'incoming');
   emit();
 }
@@ -92,8 +97,19 @@ export function markDirectCallActive() {
 }
 
 export function endDirectCallSession() {
-  if (session.role === 'idle' && !session.peer) return;
+  if (session.role === 'idle' && !session.peer && answeredAt === null) return;
   setSession({ role: 'idle', peer: null });
+}
+
+/** The other person picked up. Later calls keep the first timestamp. */
+export function markDirectCallAnswered(at: number = Date.now()) {
+  if (answeredAt !== null) return;
+  answeredAt = at;
+  emit();
+}
+
+export function getDirectCallAnsweredAt(): number | null {
+  return answeredAt;
 }
 
 /** Outgoing caller, or callee who already tapped Accept. */

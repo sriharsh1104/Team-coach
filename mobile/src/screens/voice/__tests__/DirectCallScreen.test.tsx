@@ -89,6 +89,49 @@ describe('DirectCallHost', () => {
     expect(screen.getByText('Ringing…')).toBeTruthy();
   });
 
+  it('starts the timer when the other person picks up, not when ringing began', () => {
+    jest.useFakeTimers();
+    try {
+      beginOutgoingDirectCall({ id: 'peer-1', name: 'Riya' });
+      const ringingSince = Date.now();
+      const props = {
+        peer: { id: 'peer-1', name: 'Riya' },
+        onHangup: jest.fn(),
+        renderVideo: () => null,
+      };
+      const view = render(
+        <DirectCallHost
+          {...props}
+          voice={controller({ status: 'connected', connectedAt: ringingSince })}
+        />,
+      );
+      act(() => {
+        jest.advanceTimersByTime(20_000);
+      });
+      expect(screen.getByText('Ringing…')).toBeTruthy();
+
+      view.rerender(
+        <DirectCallHost
+          {...props}
+          voice={controller({
+            status: 'connected',
+            connectedAt: ringingSince,
+            participants: [
+              { id: 'peer-1', name: 'Riya' } as VoiceChannelController['participants'][number],
+            ],
+          })}
+        />,
+      );
+      expect(screen.getByText('0:00')).toBeTruthy();
+      act(() => {
+        jest.advanceTimersByTime(3_000);
+      });
+      expect(screen.getByText('0:03')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('does not join an incoming call before Accept', () => {
     presentIncomingDirectCall({ id: 'peer-1', name: 'Riya' });
     const voice = controller();

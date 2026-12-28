@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { Linking, Platform } from 'react-native';
+import { BackHandler, Linking, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { navigationRef, navigateToGameRoom, navigateToVoice } from '../navigation/navigationRef';
 import {
@@ -8,7 +8,14 @@ import {
   requestOpenVoice,
   subscribeOpenVoice,
 } from './openVoiceChannel';
-import { presentIncomingDirectCall } from '../voice/directCallSession';
+import {
+  acceptIncomingDirectCall,
+  declineIncomingDirectCall,
+  presentIncomingDirectCall,
+} from '../voice/directCallSession';
+import * as voiceApi from '../api/voice';
+import { dismissIncomingCallNotifications } from './incomingCallNotification';
+import { unwrapPushData } from './unwrapPushData';
 
 /** Process-wide so remounts don't re-open the same notification / link. */
 const handledKeys = new Set<string>();
@@ -44,11 +51,21 @@ export function VoiceNotificationBridge() {
         return;
       }
       if (req.room === 'direct') {
+        if (req.action) void dismissIncomingCallNotifications();
+        if (req.action === 'decline') {
+          declineIncomingDirectCall();
+          // Opened only to say no from the lock screen / shade — go back there.
+          void voiceApi
+            .declineDirectCall(req.peerId)
+            .finally(() => BackHandler.exitApp());
+          return;
+        }
         presentIncomingDirectCall({
           id: req.peerId,
           name: req.peerName ?? 'Call',
           video: req.video,
         });
+        if (req.action === 'accept') acceptIncomingDirectCall();
         navigateToVoice('direct', {
           peerId: req.peerId,
           peerName: req.peerName,
@@ -90,7 +107,7 @@ export function VoiceNotificationBridge() {
         notification: { request: { identifier: string; content: { data?: Record<string, unknown> } } };
       } | null | undefined) => {
         if (!response) return;
-        const data = response.notification.request.content.data;
+        const data = unwrapPushData(response.notification.request.content.data);
         const roomRaw = data?.voiceRoom ?? data?.room;
         const type = typeof data?.type === 'string' ? data.type : '';
         const isVoicePush =

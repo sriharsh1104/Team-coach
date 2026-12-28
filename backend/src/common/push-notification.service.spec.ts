@@ -102,6 +102,39 @@ describe('PushNotificationService', () => {
     });
   });
 
+  it('sends Android incoming calls as data-only so the app can ring full-screen', async () => {
+    fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
+    const call: Omit<PushMessage, 'to'> = {
+      title: 'Riya',
+      body: 'Incoming voice call',
+      channelId: 'voice',
+      collapseId: 'direct-call:a:b',
+      androidDataOnly: true,
+      data: { type: 'voice_invite', voiceRoom: 'direct', peerId: 'u1' },
+    };
+    await new PushNotificationService().send([
+      { ...call, to: `${A}~android` },
+      { ...call, to: `${B}~ios` },
+    ]);
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0][1] as RequestInit).body as string,
+    ) as Array<{
+      title?: string;
+      data?: Record<string, unknown>;
+    }>;
+    expect(body[0].title).toBeUndefined();
+    expect(body[0].data).toMatchObject({
+      type: 'voice_invite',
+      voiceRoom: 'direct',
+      title: 'Riya',
+      message: 'Incoming voice call',
+      channelId: 'voice',
+      tag: 'direct-call:a:b',
+      sound: 'default',
+    });
+    expect(body[1].title).toBe('Riya');
+  });
+
   it('keeps the visible alert on iOS chat pushes', async () => {
     fetchMock.mockResolvedValue(res(200, '{"data":[]}'));
     await new PushNotificationService().send([

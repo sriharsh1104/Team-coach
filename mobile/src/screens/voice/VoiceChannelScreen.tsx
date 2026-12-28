@@ -35,7 +35,7 @@ import { ensureLiveKitGlobals } from '../../voice/ensureLiveKitGlobals';
 import { useVoiceOccupancy } from '../../voice/useVoiceOccupancy';
 import { VoiceChannelController, VoiceParticipant, ConnectionQualityLevel } from '../../voice/types';
 import { localPreviewMirror } from '../../voice/cameraSwitch';
-import { useCallDuration } from '../../voice/callDuration';
+import { useCallDuration, useDirectCallDuration } from '../../voice/callDuration';
 import { Screen } from '../../brand/Screen';
 import { AppIcon } from '../../ui/AppIcon';
 import { haptic } from '../../ui/haptics';
@@ -490,11 +490,12 @@ function FullscreenVideoCall({
   const [swapped, setSwapped] = useState(false);
   const lastPipTapAt = useRef(0);
   const remoteJoined = voice.participants.length > 0;
-  const duration = useCallDuration(
+  const roomDuration = useCallDuration(
     voice.connectedAt,
-    (voice.status === 'connected' || voice.status === 'connecting') &&
-      (!isDirect || remoteJoined),
+    !isDirect && (voice.status === 'connected' || voice.status === 'connecting'),
   );
+  const directDuration = useDirectCallDuration(voice, { enabled: isDirect });
+  const duration = isDirect ? directDuration : roomDuration;
   const directStatus =
     isDirect && voice.status === 'connected' && !remoteJoined
       ? 'Ringing…'

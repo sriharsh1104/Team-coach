@@ -24,6 +24,11 @@ export interface PushMessage {
   badge?: number;
   /** Android delivery priority — high wakes Doze promptly. */
   priority?: 'default' | 'normal' | 'high';
+  /**
+   * Android: data-only, so the app draws the tray entry itself. Needed for
+   * anything the OS-drawn notification cannot do (full-screen call ring).
+   */
+  androidDataOnly?: boolean;
 }
 
 type ExpoMessage = {
@@ -135,7 +140,10 @@ export class PushNotificationService {
       // background with the sender text and none of Reply / Mark as read /
       // Mute. A data-only payload wakes expo-notifications so those
       // category actions can be added. iOS still needs the alert fields.
-      if (platform === 'android' && m.categoryId === 'chat_reply') {
+      if (
+        platform === 'android' &&
+        (m.categoryId === 'chat_reply' || m.androidDataOnly)
+      ) {
         list.push({
           to,
           data: {
