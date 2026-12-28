@@ -14,18 +14,23 @@ name: Desktop app (Tauri)
 #   - pushing a tag like desktop-v1.0.0 → a named GitHub Release
 #   - manually from the Actions tab (workflow_dispatch)
 #
+# Paused: Ubuntu/Linux (and this whole desktop workflow) is failing, so
+# automatic runs are off. Android APK stays the only release workflow so
+# in-app updates keep publishing. Re-enable by restoring the push triggers
+# below once desktop CI is healthy again.
+#
 # Secrets (Settings → Secrets → Actions):
 #   VITE_API_BASE_URL       e.g. https://api.sacredesports.com   (required)
 #   VITE_GOOGLE_CLIENT_ID   public Web OAuth client (desktop Google uses the website bridge)
 
 on:
   workflow_dispatch: {}
-  push:
-    # Path filters do not apply to tag pushes, so desktop-v* tags still build.
-    # Branch pushes rebuild only when web/ or this workflow changes.
-    paths:
-      - 'web/**'
-      - '.github/workflows/desktop-build.yml'
+  # push:
+  #   # Path filters do not apply to tag pushes, so desktop-v* tags still build.
+  #   # Branch pushes rebuild only when web/ or this workflow changes.
+  #   paths:
+  #     - 'web/**'
+  #     - '.github/workflows/desktop-build.yml'
 
 permissions:
   contents: write
