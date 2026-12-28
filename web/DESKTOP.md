@@ -114,10 +114,14 @@ Bina iske desktop app se API calls CORS pe fail hongi (dev mein `*` hai to theek
 
 ## 6) Known limits
 
-- **Google sign-in desktop app mein off hai.** Google Identity Services sirf
-  registered http(s) origins allow karta hai; `tauri://localhost` reject hota hai.
-  App mein button dikhega par message dega — email + password se login karo.
-  Agar chahiye to baad mein system-browser OAuth + deep-link flow add karna padega.
+- **Google sign-in desktop app mein system browser se hota hai.** Google Identity
+  Services Tauri origin (`tauri://localhost` / `http://tauri.localhost`) reject
+  karta hai, isliye **Continue with Google** default browser mein
+  `https://www.sacredesports.com/desktop-google` kholta hai. Wahan GIS ID token
+  deta hai, page us token ko app ke loopback listener (`127.0.0.1`) pe POST
+  karta hai, aur app `/auth/google` se session banata hai. Website deploy ke
+  baad hi yeh bridge page live hota hai. `tauri dev` local
+  `http://localhost:5173/desktop-google` use karta hai.
 - **Team / Guild / 1-on-1 voice (mediasoup) desktop + browser pe chal sakta
   hai** — sidebar: **Team Voice**, **Guild Voice**, aur (permission ho to)
   **1-on-1 Voice** (`/app/voice/direct`). Same Contabo SFU as the Android app,

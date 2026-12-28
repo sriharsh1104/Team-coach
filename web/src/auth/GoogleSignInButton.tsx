@@ -1,5 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isDesktopApp } from '../lib/platform';
+import {
+  desktopGoogleErrorMessage,
+  requestDesktopGoogleIdToken,
+} from './desktopGoogleAuth';
 
 type CredentialResponse = { credential?: string };
 
@@ -68,6 +72,7 @@ export function GoogleSignInButton({ disabled, onCredential, onError }: Props) {
   const slotRef = useRef<HTMLDivElement>(null);
   const onCredentialRef = useRef(onCredential);
   const onErrorRef = useRef(onError);
+  const [desktopBusy, setDesktopBusy] = useState(false);
   onCredentialRef.current = onCredential;
   onErrorRef.current = onError;
 
@@ -105,24 +110,31 @@ export function GoogleSignInButton({ disabled, onCredential, onError }: Props) {
     };
   }, []);
 
-  // Google Identity Services only accepts http(s) origins that are listed as
-  // "Authorized JavaScript origins" on the OAuth client. The Tauri desktop app
-  // runs on tauri://localhost (Linux) / http://tauri.localhost (Windows), which
-  // Google rejects — so the GSI button would render and then fail on click.
-  // Show a plain button with a clear message instead.
+  async function onDesktopGoogle() {
+    setDesktopBusy(true);
+    try {
+      const idToken = await requestDesktopGoogleIdToken();
+      onCredentialRef.current(idToken);
+    } catch (err) {
+      onErrorRef.current(desktopGoogleErrorMessage(err));
+    } finally {
+      setDesktopBusy(false);
+    }
+  }
+
+  // Google Identity Services only accepts http(s) origins listed on the OAuth
+  // client. The Tauri window uses tauri://localhost / http://tauri.localhost,
+  // so desktop sign-in opens the system browser on the website bridge page.
   if (isDesktopApp()) {
     return (
       <button
         type="button"
         className="team-google-fallback"
-        disabled={disabled}
-        onClick={() =>
-          onError(
-            'Google sign-in is not available in the desktop app yet. Use email + password, or sign in on sacredesports.com.',
-          )
-        }
+        disabled={disabled || desktopBusy}
+        aria-busy={desktopBusy}
+        onClick={() => void onDesktopGoogle()}
       >
-        Continue with Google
+        {desktopBusy ? 'Waiting for Google…' : 'Continue with Google'}
       </button>
     );
   }

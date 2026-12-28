@@ -53,6 +53,7 @@ const loaders = {
   resetPassword: () => import('../pages/ResetPasswordPage'),
   inviteJoin: () => import('../pages/InviteJoinPage'),
   download: () => import('../pages/DownloadPage'),
+  desktopGoogle: () => import('../pages/DesktopGooglePage'),
   privacy: () => import('../pages/legal/PrivacyPolicyPage'),
   terms: () => import('../pages/legal/TermsOfServicePage'),
   deleteAccount: () => import('../pages/legal/DeleteAccountPage'),
@@ -107,6 +108,10 @@ export const ForgotPasswordPage = lazyNamed(loaders.forgotPassword, 'ForgotPassw
 export const ResetPasswordPage = lazyNamed(loaders.resetPassword, 'ResetPasswordPage');
 export const InviteJoinPage = lazyNamed(loaders.inviteJoin, 'InviteJoinPage');
 export const DownloadPage = lazyNamed(loaders.download, 'DownloadPage');
+export const DesktopGooglePage = lazyNamed(
+  loaders.desktopGoogle,
+  'DesktopGooglePage',
+);
 export const PrivacyPolicyPage = lazyNamed(loaders.privacy, 'PrivacyPolicyPage');
 export const TermsOfServicePage = lazyNamed(loaders.terms, 'TermsOfServicePage');
 export const DeleteAccountPage = lazyNamed(loaders.deleteAccount, 'DeleteAccountPage');

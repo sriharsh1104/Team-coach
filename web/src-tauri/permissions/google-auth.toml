@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-google-auth"
+description = "Desktop Google sign-in via the system browser and a loopback callback"
+commands.allow = ["google_auth_start", "google_auth_wait", "google_auth_cancel"]

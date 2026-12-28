@@ -16,7 +16,7 @@ name: Desktop app (Tauri)
 #
 # Secrets (Settings → Secrets → Actions):
 #   VITE_API_BASE_URL       e.g. https://api.sacredesports.com   (required)
-#   VITE_GOOGLE_CLIENT_ID   optional — Google sign-in is disabled inside the desktop app
+#   VITE_GOOGLE_CLIENT_ID   public Web OAuth client (desktop Google uses the website bridge)
 
 on:
   workflow_dispatch: {}
