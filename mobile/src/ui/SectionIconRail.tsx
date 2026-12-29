@@ -15,6 +15,7 @@ import { ThemeId } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../auth/AuthContext';
 import { SECTION_RAIL_WIDTH } from '../layout/sectionLayout';
+import { useSectionChromeOptional } from '../layout/SectionChromeContext';
 
 export { SECTION_RAIL_WIDTH };
 
@@ -67,6 +68,8 @@ export function SectionIconRail({
   const { logout } = useAuth();
   const gold = ACTIVE_GOLD[themeId];
   const insets = useSafeAreaInsets();
+  const chrome = useSectionChromeOptional();
+  const aboveTabBar = (chrome?.tabBarHeight ?? 0) > 0;
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   const visible = useMemo(
@@ -148,7 +151,8 @@ export function SectionIconRail({
 
   const railChrome = {
     paddingTop: 8,
-    paddingBottom: Math.max(insets.bottom, 8),
+    // Tab bar already owns the home-indicator inset when it is docked.
+    paddingBottom: aboveTabBar ? 8 : Math.max(insets.bottom, 8),
     borderRightColor: colors.border,
     backgroundColor: colors.bg,
   };
@@ -175,7 +179,10 @@ export function SectionIconRail({
             style={[
               styles.wrap,
               railChrome,
-              { paddingTop: Math.max(insets.top, 8) },
+              {
+                paddingTop: Math.max(insets.top, 8),
+                paddingBottom: Math.max(insets.bottom, 8),
+              },
             ]}
           >
             {railButtons}
@@ -262,6 +269,8 @@ export function SectionIconRail({
 
 const styles = StyleSheet.create({
   wrap: {
+    flex: 1,
+    height: '100%',
     width: SECTION_RAIL_WIDTH,
     alignSelf: 'stretch',
     borderRightWidth: StyleSheet.hairlineWidth,

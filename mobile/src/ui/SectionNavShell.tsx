@@ -21,10 +21,14 @@ type DrawerHandle = {
 function RailOverlay({ sections }: { sections: SideDrawerSection[] }) {
   const chrome = useSectionChromeOptional();
   const top = chrome?.headerHeight ?? 0;
+  const bottom = chrome?.tabBarHeight ?? 0;
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.railOverlay, { top, width: SECTION_RAIL_WIDTH }]}
+      style={[
+        styles.railOverlay,
+        { top, bottom, width: SECTION_RAIL_WIDTH },
+      ]}
     >
       <SectionIconRail sections={sections} />
     </View>
@@ -99,7 +103,6 @@ const styles = StyleSheet.create({
   railOverlay: {
     position: 'absolute',
     left: 0,
-    bottom: 0,
     zIndex: 4,
   },
 });

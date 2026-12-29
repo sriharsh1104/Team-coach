@@ -14,6 +14,9 @@ type SectionChromeContextValue = {
   rail: boolean;
   headerHeight: number;
   setHeaderHeight: (height: number) => void;
+  /** Docked tab bar height so the rail can stop above it. */
+  tabBarHeight: number;
+  setTabBarHeight: (height: number) => void;
   /** Left inset so screen content sits beside the overlay rail. */
   contentInset: number;
 };
@@ -37,10 +40,16 @@ export function SectionChromeProvider({
   const [headerHeight, setHeaderHeightState] = useState(
     () => insets.top + 58,
   );
+  const [tabBarHeight, setTabBarHeightState] = useState(0);
 
   const setHeaderHeight = useCallback((height: number) => {
     if (height <= 0) return;
     setHeaderHeightState((prev) => (prev === height ? prev : height));
+  }, []);
+
+  const setTabBarHeight = useCallback((height: number) => {
+    if (height < 0) return;
+    setTabBarHeightState((prev) => (prev === height ? prev : height));
   }, []);
 
   const value = useMemo(
@@ -48,9 +57,11 @@ export function SectionChromeProvider({
       rail,
       headerHeight,
       setHeaderHeight,
+      tabBarHeight,
+      setTabBarHeight,
       contentInset: rail ? SECTION_RAIL_WIDTH : 0,
     }),
-    [rail, headerHeight, setHeaderHeight],
+    [rail, headerHeight, setHeaderHeight, tabBarHeight, setTabBarHeight],
   );
 
   return (

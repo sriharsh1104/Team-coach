@@ -44,15 +44,24 @@ export function FloatingTabBarHost({
 
   const hide = chatOpen || !showFloatingTabForRoute(leaf);
   const { colors } = useTheme();
-  const chrome = useSectionChromeOptional();
-  const tabInset = chrome?.contentInset ?? 0;
+  const setTabBarHeight = useSectionChromeOptional()?.setTabBarHeight;
+
+  useEffect(() => {
+    if (!setTabBarHeight) return;
+    if (hide) setTabBarHeight(0);
+    return () => setTabBarHeight(0);
+  }, [hide, setTabBarHeight]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <GlassBackdrop />
       <View style={styles.body}>{children}</View>
       {!hide ? (
-        <View style={tabInset ? { paddingLeft: tabInset } : null}>
+        <View
+          onLayout={(event) => {
+            setTabBarHeight?.(event.nativeEvent.layout.height);
+          }}
+        >
           <FloatingMainTabBar
             docked
             navigation={navigationRef as any}
